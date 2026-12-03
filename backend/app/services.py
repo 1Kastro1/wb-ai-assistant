@@ -1052,6 +1052,12 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         # Built-in praise already rotates instantly and receives a fresh local
         # verdict. Keep that route rather than alternating older library items.
         learned = None
+        if same_answer(formatted(local_positive), previous_text):
+            for offset in (1, 2):
+                variant = positive_template(review, memories, generation_revision + offset, product=product)
+                if variant and not same_answer(formatted(variant), previous_text):
+                    local_positive = variant
+                    break
     shared = None
     if not (learned or edited or requested_instruction.strip() or (initial_draft and local_positive)):
         from .rule_execution import verified_positive_reply
