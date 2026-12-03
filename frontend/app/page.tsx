@@ -447,7 +447,7 @@ export default function App() {
 
       {page === 'Главная' && <section className="home-dashboard">
         <HomeWelcome store={activeStore.name} busy={busy} onReviews={openReviews} onRefresh={()=>runWithResult(async()=>{setHomeChartRefresh(value=>value+1);await refresh()})}/>
-        {activeStore.id&&<HomeIncoming storeId={activeStore.id} refreshToken={homeChartRefresh}/>}
+        {activeStore.id&&<HomeIncoming storeId={activeStore.id} refreshToken={homeChartRefresh} questionsSync={activeSync.questions}/>}
         <div className="home-section-heading home-load-heading"><h2>В работе</h2>{sectionLoading&&<span role="status">Обновляем показатели…</span>}</div>
         <div className="readiness-grid">
           <button className="readiness-card" onClick={()=>{setFilter('all');setPage('Отзывы')}}><span className="readiness-icon neutral"><AppIcon name="Отзывы"/></span><div><small>Нужны ответы</small><strong><AnimatedNumber value={stats.unanswered}/></strong><p>Отзывы без опубликованного ответа</p></div><b>→</b></button>
