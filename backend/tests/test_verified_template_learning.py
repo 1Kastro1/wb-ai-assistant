@@ -227,6 +227,40 @@ def test_verified_review_is_shared_as_candidate_for_matching_reviews(client):
         assert generated['text'] == answer and generated['quality']['owner_rules']['passed']
 
 
+def test_historical_review_proof_becomes_shared_without_owner_action(client):
+    from sqlalchemy import delete
+    from app.learned_reply_templates import backfill_shared_replies, shared_candidate
+
+    with Session() as db:
+        jid, answer = seed(db, 'Приятный запах.')
+    asyncio.run(recheck_step(jid))
+    with Session() as db:
+        db.execute(delete(VerifiedReplyContext).where(VerifiedReplyContext.kind == 'shared_candidate'))
+        db.commit()
+        assert not backfill_shared_replies(db, limit=1)['done']
+        db.commit()
+
+    with Session() as db:
+        progress = backfill_shared_replies(db, limit=1)
+        assert progress['done'] and progress['indexed'] == 1
+        assert backfill_shared_replies(db) == progress
+        product = db.get(Product, 'p')
+        rules = matching_owner_rules(db, product)
+        review = Review(marketplace='ozon', text='Приятный запах.', rating=5, risk='NORMAL')
+        assert shared_candidate(db, review, product, rules, lambda value: {'passed': value == answer}) == answer
+        assert not load_template(db, review, product, rules, [], lambda value: {'passed': True})
+        db.commit()
+
+    template_url = '/review-library/templates'
+    item = client.get(template_url, params={'marketplace': 'yandex', 'q': answer[:40]}).json()['items'][0]
+    edited = 'Здравствуйте! Спасибо, что поделились впечатлением об аромате.'
+    assert client.patch(template_url+'/'+item['id'], json={'text': edited, 'revision': 0}).status_code == 200
+    with Session() as db:
+        product = db.get(Product, 'p')
+        review = Review(marketplace='yandex', text='Приятный запах.', rating=5, risk='NORMAL')
+        assert shared_candidate(db, review, product, [], lambda value: {'passed': value == edited}) == edited
+
+
 def test_successful_separate_recheck_is_learned_and_reused_after_new_session(client,monkeypatch):
     from app.integrations import ollama
     def no_model(*a,**k): raise AssertionError('Audited learned praise must not call model')

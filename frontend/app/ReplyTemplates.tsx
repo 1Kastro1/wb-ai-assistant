@@ -9,16 +9,16 @@ const complaintCategory = 'По описанию жалобы';
 type Template = {
  id:string; text:string; marketplaces:string[]; verified_at:string|null;
  revision:number; categories:string[]; products:string[]; ratings:number[]; brands?:string[]; manual?:boolean;
- complaint?:string; fixedComplaint?:boolean; shared?:boolean;
+ complaint?:string; fixedComplaint?:boolean;
 };
 type Options = {brands:string[];categories:string[]};
 type TemplatePage = {items:Template[];total:number;filters?:Options};
 
-function NewTemplate({source,onCancel,onSaved}:{source?:Template;onCancel:()=>void;onSaved:()=>void}){
+function NewTemplate({onCancel,onSaved}:{onCancel:()=>void;onSaved:()=>void}){
  const [options,setOptions]=useState<Options|null>(null);
- const [brand,setBrand]=useState(source?.brands?.length===1?source.brands[0]:'');
- const [category,setCategory]=useState(source?.categories.length===1?source.categories[0]:'');
- const [text,setText]=useState(source?.text??'');
+ const [brand,setBrand]=useState('');
+ const [category,setCategory]=useState('');
+ const [text,setText]=useState('');
  const [complaint,setComplaint]=useState('');
  const [saving,setSaving]=useState(false),[error,setError]=useState('');
  const [attempt,setAttempt]=useState(0);
@@ -37,7 +37,7 @@ function NewTemplate({source,onCancel,onSaved}:{source?:Template;onCancel:()=>vo
   finally{setSaving(false)}
  }
  return <form className="template-card template-create" onSubmit={event=>{event.preventDefault();void save()}}>
-  <h3>{source?'Шаблон для всех площадок':'Новый шаблон'}</h3>
+  <h3>Новый шаблон</h3>
   <div className="template-create-fields">
    <label>Бренд<select autoFocus disabled={saving||!options} value={brand} onChange={event=>setBrand(event.target.value)}>
     <option value="">{options?'Все бренды':'Загружаем бренды…'}</option>
@@ -69,7 +69,6 @@ export default function ReplyTemplates(){
  const [input,setInput]=useState(''),[search,setSearch]=useState(''),[market,setMarket]=useState('');
  const [brand,setBrand]=useState(''),[category,setCategory]=useState('');
  const [creating,setCreating]=useState(false);
- const [source,setSource]=useState<Template>();
  const [offset,setOffset]=useState(0),[result,setResult]=useState<TemplatePage|null>(null);
  const [error,setError]=useState(''),[loading,setLoading]=useState(true),[feedback,setFeedback]=useState('');
  const [reload,setReload]=useState(0);
@@ -102,14 +101,14 @@ export default function ReplyTemplates(){
   <div className="template-intro">
    <div>
     <h2>Шаблоны ответов</h2>
-    <p>Готовые формулировки и ситуации, для которых они были сохранены.</p>
+    <p>Шаблоны подбираются автоматически для подходящих отзывов на всех площадках.</p>
    </div>
    <div className="template-intro-actions">
     {!loading&&!error&&<span className="template-count">{total.toLocaleString('ru-RU')} в списке</span>}
-    <button className="primary" type="button" disabled={creating||editor!==null} onClick={()=>{setFeedback('');setSource(undefined);setCreating(true)}}>Новый шаблон</button>
+    <button className="primary" type="button" disabled={creating||editor!==null} onClick={()=>{setFeedback('');setCreating(true)}}>Новый шаблон</button>
    </div>
   </div>
-  {creating&&<NewTemplate source={source} onCancel={()=>setCreating(false)} onSaved={()=>{setCreating(false);clearFilters();setFeedback('Шаблон доступен на всех площадках.');setReload(value=>value+1)}}/>}
+  {creating&&<NewTemplate onCancel={()=>setCreating(false)} onSaved={()=>{setCreating(false);clearFilters();setFeedback('Шаблон добавлен.');setReload(value=>value+1)}}/>}
   <form className="card library-template-filters" onSubmit={event=>{event.preventDefault();setFeedback('');setSearch(input.trim());setOffset(0);setReload(value=>value+1)}}>
    <label>Ответ или жалоба<input type="search" disabled={editor!==null} value={input} maxLength={120} onChange={event=>setInput(event.target.value)} placeholder="Найти фразу в шаблоне"/></label>
    <label>Маркетплейс<select disabled={editor!==null} value={market} onChange={event=>{setFeedback('');setMarket(event.target.value);setOffset(0)}}><option value="">Все площадки</option>{Object.entries(markets).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
@@ -134,8 +133,7 @@ export default function ReplyTemplates(){
    </header>
    <div className="template-meta">
     <span>{item.brands?.length?<><strong>{item.brands.length===1?'Бренд':'Бренды'}</strong> {item.brands.join(' · ')}</>:item.manual?'Все бренды':'Бренд не указан'}</span>
-    <span>{item.manual?'Все площадки':<>Проверен на {item.marketplaces.map(id=>markets[id]||id).join(' · ')}</>}</span>
-    {!item.manual&&item.shared&&<span>Доступен на всех площадках</span>}
+    {!item.manual&&<span>Проверен на {item.marketplaces.map(id=>markets[id]||id).join(' · ')}</span>}
     {item.products.length>0&&<details><summary>Категории товаров ({item.products.length})</summary>{item.products.join(' · ')}</details>}
    </div>
    {item.complaint&&<p className="template-complaint"><strong>Жалоба</strong> {item.complaint}</p>}
@@ -160,7 +158,6 @@ export default function ReplyTemplates(){
      <small className="muted">{item.manual?'Добавлен вручную · проверяется при использовании':item.revision>0?'Изменён владельцем · проверяется при использовании':item.verified_at?`Последняя проверка ${new Date(item.verified_at).toLocaleDateString('ru-RU')}`:''}</small>
      <div className="button-row">
       <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(item.text);setFeedback('Шаблон скопирован.')}catch{setFeedback('Не удалось скопировать. Текст можно выделить вручную.')}}}>Копировать</button>
-      {!item.manual&&<button type="button" disabled={creating||editor!==null} onClick={()=>{setFeedback('');setSource(item);setCreating(true)}}>Использовать на всех площадках</button>}
       <button className="template-edit-button" type="button" disabled={editor!==null||creating}
        onClick={()=>{setEditor({id:item.id,text:item.text,revision:item.revision,
         complaint:item.manual&&!item.fixedComplaint?(item.complaint??''):undefined});setSaveError('')}}>Редактировать</button>

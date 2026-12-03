@@ -1470,6 +1470,12 @@ def queue_scheduled_jobs(current=None):
 
 async def scheduler_maintenance():
     try:
+        def index_existing_review_templates():
+            from .learned_reply_templates import backfill_shared_replies
+            with Session() as db:
+                backfill_shared_replies(db)
+                db.commit()
+        await asyncio.to_thread(index_existing_review_templates)
         with Session() as db:
             schedule = normalize_schedule(setting(db, 'automation_schedule', {}))
         current = time.time()

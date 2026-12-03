@@ -320,7 +320,8 @@ def remember(db,key,kind,answer,verdict,source='',marketplace='',verified_at=Non
         'presentation':patches,'source_review_id':source,'source_marketplace':marketplace,
         'verified_at':time.time() if verified_at is None else verified_at}
     db.execute(insert()(VerifiedReplyContext).values(id=cid,**values)
-        .on_conflict_do_update(index_elements=['id'],set_=values))
+        .on_conflict_do_update(index_elements=['id'],set_=values,
+            where=VerifiedReplyContext.verified_at <= values['verified_at'] if kind == 'shared_candidate' else None))
     if kind not in ('legacy', 'shared_candidate'):
         db.execute(delete(VerifiedReplyContext).where(VerifiedReplyContext.context_key==key,
             VerifiedReplyContext.template_id==tid,VerifiedReplyContext.kind=='legacy'))

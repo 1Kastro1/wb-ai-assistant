@@ -215,19 +215,32 @@ def shared_review_key(review, product):
 
 
 def shared_candidate(db, review, product, rules, assess, *, previous=''):
+    from .db import setting
     from .owner_reply_policy import apply_local_preferences, apply_signature, local_issues
     from .safety import validate_reply
-    from .verified_reply_library import variants
+    from .verified_reply_library import EDITS_KEY, _template_aliases, variants
 
     key = shared_review_key(review, product)
     if not key:
         return None
-    for item in variants(db, key, 'shared_candidate', exclude_marketplace=review.marketplace):
+    candidates = variants(db, key, 'shared_candidate', exclude_marketplace=review.marketplace)
+    if not candidates:
+        return None
+    edits = setting(db, EDITS_KEY, {})
+    aliases = _template_aliases(edits)
+    for item in candidates:
         verdict = item['verdict']
         if (verdict.get('checked') is not True or verdict.get('passed') is not True
                 or verdict.get('technical_error') or verdict.get('issues')):
             continue
-        answer = item['answer']
+        template_id = item['template_id']
+        edit = edits.get(aliases.get(template_id, template_id), {})
+        if edit.get('manual'):
+            # Owner-selected scopes are evaluated by edited_candidate.
+            continue
+        answer = edit.get('text', item['answer'])
+        if _mentions_marketplace(answer):
+            continue
         source_signature = verdict.get('shared_template_signature')
         if source_signature and answer.endswith('\n' + source_signature):
             answer = answer.removesuffix('\n' + source_signature)
@@ -239,6 +252,26 @@ def shared_candidate(db, review, product, rules, assess, *, previous=''):
         if not same_answer(answer, previous) and not local_issues(answer, rules, review) and assess(answer)['passed']:
             return answer
     return None
+
+
+def _mentions_marketplace(answer):
+    return bool(re.search(r'wildberries|вайлдберриз|озон|ozon|яндекс|\bwb\b', answer, re.I))
+
+
+def _index_shared_reply(db, review, product, rules, answer, verdict, *, verified_at=None):
+    from .owner_reply_policy import anonymous_opening, constraints
+    from .verified_reply_library import remember
+
+    key = shared_review_key(review, product)
+    if not key or _mentions_marketplace(answer):
+        return False
+    name = str(getattr(review, 'buyer_name', '') or getattr(review, 'customer_name', '')).strip()
+    if name and re.search(r'(?<!\w)' + re.escape(name) + r'(?!\w)', anonymous_opening(answer), re.I):
+        return False
+    proof = {**verdict, 'shared_template_signature': constraints(rules)['signature']}
+    remember(db, key, 'shared_candidate', answer, proof, source=review.id,
+             marketplace=review.marketplace, verified_at=verified_at)
+    return True
 
 
 def remember_template(db, review, product, rules, facts, draft):
@@ -265,19 +298,53 @@ def remember_template(db, review, product, rules, facts, draft):
     if verified_positive_reply(draft.text,review,rules,product=product):
         grouped=context_key(review,product,rules,facts,praise_group=True)
         if grouped: keys.append((grouped,'positive'))
-    from .owner_reply_policy import anonymous_opening, constraints
-    shared = shared_review_key(review, product)
-    if shared and not re.search(r'wildberries|вайлдберриз|озон|ozon|яндекс|\bwb\b', draft.text, re.I):
-        body = anonymous_opening(draft.text)
-        name = str(getattr(review, 'buyer_name', '') or getattr(review, 'customer_name', '')).strip()
-        if not name or not re.search(r'(?<!\w)' + re.escape(name) + r'(?!\w)', body, re.I):
-            # Keep the originating text unchanged so all proofs share one body.
-            keys.append((shared, 'shared_candidate'))
     for key,kind in keys:
-        proof = ({**verdict, 'shared_template_signature': constraints(rules)['signature']}
-                 if kind == 'shared_candidate' else verdict)
-        remember(db,key,kind,draft.text,proof,source=review.id,marketplace=review.marketplace)
+        remember(db,key,kind,draft.text,verdict,source=review.id,marketplace=review.marketplace)
+    _index_shared_reply(db, review, product, rules, draft.text, verdict)
     return True
+
+
+def backfill_shared_replies(db, *, limit=250):
+    """Resume indexing historical proofs without changing any source approval."""
+    from .db import VerifiedReplyContext, VerifiedReplyText, Review, Product, set_setting, setting
+    from .owner_reply_policy import saved_rule_quality
+    from .owner_reply_rules import matching_owner_rules
+    from .review_context import context_current
+    from .services import review_verified_facts
+    from .verified_reply_library import REVIEW_MARKETS, render
+
+    progress_key = 'shared_review_template_backfill_v1'
+    progress = setting(db, progress_key, {})
+    if progress.get('done'):
+        return progress
+    proof = VerifiedReplyContext
+    rows = db.execute(select(proof, Review, Product, VerifiedReplyText.text)
+        .join(Review, Review.id == proof.source_review_id)
+        .join(Product, Product.id == Review.product_id)
+        .join(VerifiedReplyText, VerifiedReplyText.id == proof.template_id)
+        .where(proof.kind == 'exact', proof.id > progress.get('cursor', ''),
+               Review.marketplace.in_(REVIEW_MARKETS))
+        .order_by(proof.id).limit(limit)).all()
+    indexed = progress.get('indexed', 0)
+    for entry, review, product, text in rows:
+        verdict = entry.verdict or {}
+        if (verdict.get('checked') is not True or verdict.get('passed') is not True
+                or verdict.get('technical_error') or verdict.get('issues')):
+            continue
+        answer = render(text, entry.presentation)
+        if _mentions_marketplace(answer) or not context_current(review, answer, verdict):
+            continue
+        rules = matching_owner_rules(db, product)
+        facts = review_verified_facts(db, review, product, rules)
+        if (entry.context_key == context_key(review, product, rules, facts)
+                and saved_rule_quality(answer, rules, verdict, review=review)['passed']
+                and _index_shared_reply(db, review, product, rules, answer, verdict, verified_at=entry.verified_at)):
+            indexed += 1
+    progress = {'cursor': rows[-1][0].id if rows else progress.get('cursor', ''),
+                'examined': progress.get('examined', 0) + len(rows),
+                'indexed': indexed, 'done': len(rows) < limit}
+    set_setting(db, progress_key, progress)
+    return progress
 
 
 def backfill_equivalent_templates(db):
