@@ -1,27 +1,25 @@
-from .review_cases import specific_review_case
-from .fitment_catalog import VIN, vehicle_identifiers, fitment_answer, oem_numbers
-from .product_guidance import usage_excerpt, product_usage_reply, battery_voltage_answer, is_cleaner
-from .plain_text import plain_text
-from .verified_instructions import prefer_manufacturer_instructions
-from .assortment_questions import assortment_question_answer, review_vent_holder
-import difflib
-import asyncio
-import time
-import json
+"""One reply body, independent approvals; similar examples never confer approval."""
+from copy import deepcopy
+from difflib import SequenceMatcher
+import hashlib
 import re
-from collections import Counter
-from pathlib import Path
-from urllib.parse import urlsplit
-from uuid import uuid4
-from datetime import datetime, timedelta, timezone
-from sqlalchemy import select, func, case, or_, not_, text as sql_text
-from .db import *
-from .safety import rule_reply, review_intent, safe_fallback_reply, validate_reply, mask_vin, cleaner_effectiveness_complaint, fresh_reply_variants
-from .integrations import ollama, wb, web_research, provider_for
-from .generation_budget import GenerationBudget, cpu_request_seconds
-from .generation_control import exclusive_generation, FastPathUnavailable, GenerationBusy, ReviewSkipped, record_outcome
-from .owner_reply_rules import matching_owner_rules, owner_business_facts
-from .owne…27870 tokens truncated…datetime import datetime, timezone
+import time
+import unicodedata
+from sqlalchemy import select, delete, func, case, and_, or_
+from sqlalchemy.orm import load_only
+from .db import VerifiedReplyText,VerifiedReplyContext,Setting,Review,Product,IS_SQLITE,setting
+
+REVIEW_MARKETS = ('wb', 'ozon', 'yandex')
+EDITS_KEY = 'review-template-edits'
+COMPLAINT_CATEGORY = 'По описанию жалобы'
+
+
+def _review_market(proof):
+    return func.coalesce(func.nullif(proof.source_marketplace, ''), Review.marketplace)
+
+
+def _iso(timestamp):
+    from datetime import datetime, timezone
     return datetime.fromtimestamp(timestamp, timezone.utc).isoformat()
 
 
