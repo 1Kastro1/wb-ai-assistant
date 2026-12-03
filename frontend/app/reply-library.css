@@ -41,7 +41,9 @@
 .template-create h3 { margin:0 0 16px; }
 .template-create-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
 .template-create label { display:grid; gap:6px; margin-bottom:14px; }
-.template-create :is(textarea,select) { width:100%; }
+.template-create :is(textarea,select,input),.template-editor input { width:100%; }
+.template-complaint { margin:12px 0 0; color:#503576; overflow-wrap:anywhere; }
+.template-complaint strong { margin-right:6px; }
 @media(max-width:1120px){
   .saved-templates .library-template-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }

@@ -69,6 +69,8 @@ async def lifespan(app):
     cfg.set_main_option('script_location', str(Path(__file__).parent.parent / 'migrations'))
     command.upgrade(cfg, 'head')
     with Session() as db:
+        from .verified_reply_library import install_default_complaint_templates
+        install_default_complaint_templates(db)
         db.merge(StoreProfile(id='owner', name='Мой магазин', provider='wb'))
         legacy_hash = setting(db, 'password_hash')
         if legacy_hash and not db.scalar(select(func.count()).select_from(User)):
@@ -3313,12 +3315,14 @@ def review_library_templates(auth: OWNER, db: DB, marketplace: Literal['', 'wb',
 class ReviewTemplateEdit(Payload):
     text: str = Field(min_length=1, max_length=5000)
     revision: int = Field(ge=0)
+    complaint: str | None = Field(default=None, max_length=240)
 
 
 class ReviewTemplateCreate(Payload):
     text: str = Field(min_length=1, max_length=5000)
-    brand: str = Field(min_length=1, max_length=160)
+    brand: str = Field(default='', max_length=160)
     category: str = Field(min_length=1, max_length=160)
+    complaint: str = Field(default='', max_length=240)
 
 
 @app.get('/review-library/template-options')
@@ -3331,7 +3335,7 @@ def review_library_template_options(auth: OWNER, db: DB):
 def review_library_template_create(body: ReviewTemplateCreate, auth: OWNER, db: DB):
     from .verified_reply_library import create_template, TemplateConflict
     try:
-        result = create_template(db, body.text, body.brand, body.category)
+        result = create_template(db, body.text, body.brand, body.category, body.complaint)
     except TemplateConflict as error:
         raise HTTPException(409, str(error)) from error
     except ValueError as error:
@@ -3344,7 +3348,7 @@ def review_library_template_create(body: ReviewTemplateCreate, auth: OWNER, db: 
 def review_library_template_edit(template_id: str, body: ReviewTemplateEdit, auth: OWNER, db: DB):
     from .verified_reply_library import edit_template, TemplateConflict
     try:
-        result = edit_template(db, template_id, body.text, body.revision)
+        result = edit_template(db, template_id, body.text, body.revision, body.complaint)
     except TemplateConflict as error:
         raise HTTPException(409, str(error)) from error
     except LookupError as error:

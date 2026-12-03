@@ -12,7 +12,7 @@ import AppIcon from './AppIcon';
 import OperationsCenter from './OperationsCenter';
 import NotificationInbox from './NotificationInbox';
 import {topicLabels} from './operations.mjs';
-import HomeWelcome,{HomeQualityScore} from './HomeWelcome';
+import HomeWelcome from './HomeWelcome';
 import ReviewFilters from './ReviewFilters';
 import ReviewAnswerTabs from './ReviewAnswerTabs';
 import {emptyReviewFilters,normalizeReviewFilters,negativeProductFilters,reviewFilterParams,reviewFilterCount,legacyReviewFilters,reviewAnswerFilters} from './review-filters.mjs';
@@ -64,6 +64,7 @@ import {batchProgressJob} from './batch-progress.mjs';
 import './operations.css';
 import './reviews-workspace.css';
 import './workspace-unified.css';
+import './home-questions.css';
 import ScopeField from './ScopeField';
 import AccessEditor from './AccessEditor';
 import {publicationModeText,permissionLabel,scopeLabel} from './presentation.mjs';
@@ -181,7 +182,7 @@ export default function App() {
     const resources=workspaceResources({page:target,settingsTab,owner:actorRole==='owner',days:overviewDays,productQuery,productKnowledge});
     const results=await workspaceLoader.current.load(resources,(key:string,value:any,meta:Row)=>{setters[key]?.(value);if(meta)setResourceTimes(old=>({...old,[key]:meta}))},{force});
     const failures=results.filter((result:PromiseSettledResult<any>)=>result.status==='rejected');
-    const names:Row={stats:'Сводка отзывов',quality:'Качество ответов',overview:'Аналитика маркетплейсов',system:'Состояние сервера',sync:'Синхронизация',actions:'Операции',notifications:'Уведомления',security:'Доступ',stores:'Магазины',assistant:'Настройки ассистента'};
+    const names:Row={stats:'Сводка отзывов',questionStats:'Сводка вопросов',quality:'Качество ответов',overview:'Аналитика маркетплейсов',system:'Состояние сервера',sync:'Синхронизация',actions:'Операции',notifications:'Уведомления',security:'Доступ',stores:'Магазины',assistant:'Настройки ассистента'};
     if(failures.length)setSectionError('Не удалось обновить: '+resources.filter((_:any,i:number)=>results[i].status==='rejected').map(([key]:string[])=>names[key]||key).join(', ')+'. Сохранены последние доступные данные.');else setSectionError('');
     if(results.length&&failures.length===results.length)throw failures[0].reason;
   }
@@ -427,6 +428,15 @@ export default function App() {
   const productSync=syncSummary('products'),reviewSync=syncSummary('reviews'),questionSync=syncSummary('questions');
   const reviewsStale = !lastReviewsAt || Date.now() - lastReviewsAt.getTime() > 24 * 3600 * 1000;
   const openReviews = () => { const view=context.last_result_ids?.length?'context':filter; if(view==='context')setFilter(view);setPage('Отзывы');void run(()=>findReviews(0,false,view)); };
+  function openQuestionQueue(status:'unanswered'|'draft') {
+    viewPreferences.current.scroll={...viewPreferences.current.scroll,'Вопросы':0};
+    setQuestionQuery('');
+    setQuestionFilter(status);
+    setQuestionKind('');
+    setSelectedQuestions([]);
+    setPage('Вопросы');
+  }
+  const homeQuestionStats:Row = viewReady===viewKey ? questionStats : {};
   const openAttention = () => { setFilter('negative'); setPage('Отзывы'); void run(()=>findReviews(0,false,'negative')); };
 
   if (!ready) return <StartupScreen phase={startupPhase} error={startupError} onRetry={()=>window.location.reload()}/>;
@@ -451,12 +461,27 @@ export default function App() {
           <button className="readiness-card" onClick={()=>{setSettingsTab('connections');setPage('Настройки')}}><span className={'readiness-icon '+(stats.failed_jobs?'red':'neutral')}><AppIcon name="История действий"/></span><div><small>Ошибки обработки</small><strong><AnimatedNumber value={stats.failed_jobs}/></strong><p>Неуспешные задания магазина</p></div><b>→</b></button>
         </div>
 
-        <div className="two-columns today-columns"><div className="card priority-card"><div className="section-title"><div><h3>Что сделать дальше</h3><p className="muted">Задачи расположены по важности.</p></div></div>
-          {stats.manual>0&&<button className="task-row urgent" onClick={()=>{setFilter('manual');setPage('Отзывы')}}><span>1</span><div><b>Проверить сложные отзывы</b><small>{stats.manual} требуют личного решения</small></div><strong>Открыть →</strong></button>}
-          {stats.without_draft>0&&<button className="task-row" onClick={openReviews}><span>{stats.manual>0?'2':'1'}</span><div><b>Подготовить ответы</b><small>{stats.without_draft} отзывов без черновика</small></div><strong>Открыть →</strong></button>}
-          {pending>0&&<button className="task-row" onClick={()=>setApprovalOpen(true)}><span>{stats.manual>0&&stats.unanswered>0?'3':'2'}</span><div><b>Подтвердить действия</b><small>{pending} операций готовы к вашей проверке</small></div><strong>Открыть →</strong></button>}
-          {stats.total!==undefined&&!stats.manual&&!stats.unanswered&&!pending&&<Empty title="На сегодня всё готово" text="Новых задач, требующих вашего решения, нет."/>}
-        {resourceTimes.stats&&<small className="muted">Сводка на {new Date(resourceTimes.stats.at).toLocaleString('ru-RU')}{resourceTimes.stats.stale?' · не обновлена':''}</small>}{stats.total===undefined&&<Empty title="Сводка ещё не загружена" text="Обновите данные, чтобы увидеть задачи магазина."/>}</div><div className="card home-quality-card"><div className="card-heading"><h3>Качество ответов</h3><span className="pill">Отзывы за последние {quality.period_days||30} дней</span></div>{resourceTimes.quality&&<small className="muted">Данные на {new Date(resourceTimes.quality.at).toLocaleString('ru-RU')}{resourceTimes.quality.stale?' · не обновлены':''}</small>}<HomeQualityScore score={quality.scored?quality.average_score:undefined} coverage={typeof quality.drafts==='number'?Math.round((quality.scored||0)/Math.max(1,quality.drafts)*1000)/10:undefined}/>{quality.needs_recheck>0&&<p className="muted">Ожидают актуальной проверки: {quality.needs_recheck}. Сводка использует сохранённые результаты и не изменяет ответы.</p>}<p className="quality-explanation muted">Оценено {quality.scored ?? '—'} из {quality.drafts ?? '—'} черновиков к отзывам за {quality.period_days||30} дней. Балл отражает автоматические проверки. Публикация зависит от настроек магазина.</p><div className="context-stat"><span>Прошли проверку</span><b>{quality.passed ?? '—'}/{quality.drafts ?? '—'}</b></div><div className="context-stat"><span>Ответов с ручными правками</span><b>{quality.edit_rate ?? '—'}%</b></div><button className="full" onClick={()=>setPage('Аналитика')}>Открыть подробную аналитику →</button></div></div>
+        {activeStore.id&&<section className="home-questions" aria-labelledby="home-questions-title">
+          <div className="home-questions-heading">
+            <span className="home-questions-icon"><AppIcon name="Вопросы"/></span>
+            <div>
+              <h2 id="home-questions-title">Вопросы покупателей</h2>
+              <p>{resourceTimes.questionStats?.stale?'Показаны данные последнего обновления':'Очередь выбранного магазина'}</p>
+            </div>
+          </div>
+          <div className="home-questions-queues">
+            <button type="button" className="home-question-queue" onClick={()=>openQuestionQueue('unanswered')}>
+              <span><b>Без ответа</b><small>Все неопубликованные</small></span>
+              {typeof homeQuestionStats.unanswered==='number'&&<strong>{homeQuestionStats.unanswered.toLocaleString('ru-RU')}</strong>}
+              <span className="home-question-arrow" aria-hidden="true">→</span>
+            </button>
+            <button type="button" className="home-question-queue" onClick={()=>openQuestionQueue('draft')}>
+              <span><b>С черновиком</b><small>Ответ уже подготовлен</small></span>
+              {typeof homeQuestionStats.drafts==='number'&&<strong>{homeQuestionStats.drafts.toLocaleString('ru-RU')}</strong>}
+              <span className="home-question-arrow" aria-hidden="true">→</span>
+            </button>
+          </div>
+        </section>}
         <OperationsCenter onAttention={(id)=>void run(async()=>{if(id!==stores.active){attentionStore.current=id;try{await selectStore(id)}catch(error){attentionStore.current='';throw error}return}setQuery('');setReviewFilters(emptyReviewFilters());setFilter('attention');setSelected([]);setPage('Отзывы')})} initial={system} stale={reviewsStale} lastSync={lastReviewsAt} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
       </section>}
 
