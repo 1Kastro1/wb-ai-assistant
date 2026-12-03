@@ -11,6 +11,7 @@ from .db import VerifiedReplyText,VerifiedReplyContext,Setting,Review,Product,IS
 
 REVIEW_MARKETS = ('wb', 'ozon', 'yandex')
 EDITS_KEY = 'review-template-edits'
+SHARED_ALIASES_KEY = 'review-template-shared-aliases'
 COMPLAINT_CATEGORY = 'По описанию жалобы'
 
 
@@ -45,6 +46,13 @@ def _review_categories(review):
 def _template_aliases(edits):
     return {alias: key for key, edit in edits.items()
             for alias in [*edit.get('aliases', ()), text_id(edit['text'])] if alias != key}
+
+
+def library_aliases(db, edits):
+    owner_aliases = _template_aliases(edits)
+    shared = setting(db, SHARED_ALIASES_KEY, {})
+    return {**{alias: owner_aliases.get(target, target) for alias, target in shared.items()
+               if alias not in edits}, **owner_aliases}
 
 
 def _brand_options(brands):
@@ -105,7 +113,7 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
     edits = setting(db, EDITS_KEY, {})
     proof = VerifiedReplyContext
     marketplace = _review_market(proof)
-    aliases = _template_aliases(edits)
+    aliases = library_aliases(db, edits)
     counts, filters, matching, shared_matching = _template_facets(
         db, aliases, market, brand.strip().casefold(), category.strip())
     manual = {key: item for key, item in edits.items() if item.get('manual')}
@@ -312,6 +320,71 @@ def render(answer,patches):
     return answer
 
 
+def _shared_wording(answer, signature):
+    from .rule_execution import (POSITIVE_BODIES, PREVIOUS_RATING_BODIES, SHORT_PRAISE_BODIES,
+                                 SCENT_PRAISE_BODIES, POSITIVE_THANKS, POSITIVE_ACKNOWLEDGEMENTS,
+                                 POSITIVE_WISHES)
+
+    if signature:
+        answer = answer.removesuffix('\n' + signature)
+    answer = ' '.join(unicodedata.normalize('NFKC', answer).casefold().split())
+    answer = re.sub(r'^(?:здравствуйте|добрый (?:день|вечер)|доброе утро)[!.:,\s]+', '', answer)
+    for label, bodies in [('praise', POSITIVE_BODIES + PREVIOUS_RATING_BODIES + SHORT_PRAISE_BODIES),
+                          ('scent', SCENT_PRAISE_BODIES)]:
+        if any(answer == body.casefold() for body in bodies):
+            return ('audited', label)
+    courtesy = {phrase.casefold() for phrase in POSITIVE_THANKS | POSITIVE_ACKNOWLEDGEMENTS | POSITIVE_WISHES}
+    # Strip only complete, known courtesy sentences. Keep every unknown clause,
+    # including punctuation within numbers, conditions and negations.
+    clauses = re.split(r'(?<=[.!])\s+', answer)
+    substantive = tuple(clause.rstrip('.!') for clause in clauses if clause.rstrip('.!') not in courtesy)
+    return ('body', substantive) if substantive else ('audited', 'praise')
+
+
+def remember_shared(db, key, answer, verdict, *, source, marketplace, verified_at=None):
+    tid = text_id(answer)
+    # Serialize choosing the first reusable wording across workers. The map is
+    # for library cards only; source proofs always reference their actual text.
+    db.execute(insert()(Setting).values(key=SHARED_ALIASES_KEY, value={}).on_conflict_do_nothing())
+    row = db.scalar(select(Setting).where(Setting.key == SHARED_ALIASES_KEY).with_for_update()
+                    .execution_options(populate_existing=True))
+    aliases = row.value or {}
+    edits = setting(db, EDITS_KEY, {})
+    protected = set(edits) | set(_template_aliases(edits))
+    proof = VerifiedReplyContext
+    signature = verdict.get('shared_template_signature', '')
+    wording = _shared_wording(answer, signature)
+    existing = db.execute(select(proof, VerifiedReplyText.text)
+        .join(VerifiedReplyText, VerifiedReplyText.id == proof.template_id)
+        .where(proof.kind == 'shared_candidate', proof.context_key == key)
+        .order_by(proof.verified_at, proof.id)).all()
+    canonical = aliases.get(tid, tid) if tid not in protected else tid
+    if tid == canonical and tid not in protected and tid not in aliases.values():
+        for entry, text in existing:
+            target = aliases.get(entry.template_id, entry.template_id)
+            if entry.template_id in protected or target in protected:
+                continue
+            body_text = render(text, entry.presentation)
+            if _shared_wording(body_text, entry.verdict.get('shared_template_signature', '')) == wording:
+                if target != tid:
+                    row.value = aliases = {**aliases, tid: target}
+                    canonical = target
+                break
+    siblings = [entry for entry, _ in existing if entry.source_marketplace == marketplace
+                and (entry.template_id if entry.template_id in protected else
+                     aliases.get(entry.template_id, entry.template_id)) == canonical]
+    if siblings:
+        # Older installations may already have indexed several variants. Keep
+        # one drafting example per family and market; exact proofs are separate.
+        keep = next((entry for entry in siblings if entry.template_id == canonical), siblings[0])
+        for entry in siblings:
+            if entry.id != keep.id:
+                db.delete(entry)
+        if keep.template_id != tid:
+            return
+    remember(db, key, 'shared_candidate', answer, verdict, source, marketplace, verified_at)
+
+
 def remember(db,key,kind,answer,verdict,source='',marketplace='',verified_at=None):
     tid,patches=body(db,answer)
     scope = ':' + marketplace if kind == 'shared_candidate' else ''
@@ -350,7 +423,9 @@ def variants(db,key,kind,*,exclude_marketplace=''):
 
 def statistics(db):
     proofs = VerifiedReplyContext.kind != 'shared_candidate'
-    return {'unique_templates':db.scalar(select(func.count()).select_from(VerifiedReplyText)) or 0,
+    aliases = library_aliases(db, setting(db, EDITS_KEY, {}))
+    return {'unique_templates':db.scalar(select(func.count()).select_from(VerifiedReplyText)
+            .where(VerifiedReplyText.id.not_in(aliases))) or 0,
         'contexts':db.scalar(select(func.count()).select_from(VerifiedReplyContext).where(proofs)) or 0,
         'markets':dict(db.execute(select(VerifiedReplyContext.source_marketplace,func.count())
             .where(proofs).group_by(VerifiedReplyContext.source_marketplace)).all())}

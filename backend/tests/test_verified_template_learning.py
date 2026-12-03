@@ -261,6 +261,78 @@ def test_historical_review_proof_becomes_shared_without_owner_action(client):
         assert shared_candidate(db, review, product, [], lambda value: {'passed': value == edited}) == edited
 
 
+def test_similar_shared_wordings_keep_one_card_and_their_own_proofs(client):
+    from app.learned_reply_templates import _index_shared_reply, shared_candidate
+    from app.verified_reply_library import remember, saved_review_templates, text_id, variants
+
+    first = 'Добрый день! Спасибо за отзыв! Талон находится в коробке.'
+    second = 'Здравствуйте! Благодарим Вас за отзыв. Талон находится в коробке!'
+    different = 'Добрый день! Талон не находится в коробке.'
+    proof = {'checked': True, 'passed': True}
+    with Session() as db:
+        product = Product(id='battery', name='Аккумулятор 60 Ач', brand='Марка')
+        db.add(product)
+        db.flush()
+        for index, (market, answer) in enumerate([('wb', first), ('ozon', second), ('wb', second),
+                                                  ('yandex', different)]):
+            rid = 'card-' + str(index)
+            review = Review(id=rid, wb_review_id=rid, product_id=product.id, marketplace=market,
+                            text='Где талон?', rating=3, risk='NORMAL')
+            db.add(review)
+            db.flush()
+            remember(db, rid, 'exact', answer, {**proof, 'original': answer}, source=rid, marketplace=market)
+            assert _index_shared_reply(db, review, product, [], answer, proof)
+            original, = variants(db, rid, 'exact')
+            assert original['answer'] == original['verdict']['original'] == answer
+        db.commit()
+        for market in ('wb', 'ozon', 'yandex'):
+            data = saved_review_templates(db, market=market, search='находится в коробке')
+            assert {item['text'] for item in data['items']} == {first, different}
+            near = next(item for item in data['items'] if item['id'] == text_id(first))
+            assert near['contexts'] == 3 and near['marketplaces'] == ['wb', 'ozon']
+            review.marketplace = market
+            assert shared_candidate(db, review, product, [], lambda text: {'passed': text in (first, second)})
+        sources = list(db.scalars(select(VerifiedReplyContext).where(VerifiedReplyContext.kind=='shared_candidate')))
+        assert len(sources) == 3
+
+
+def test_shared_wording_keeps_numbers_negation_and_new_information():
+    from app.verified_reply_library import _shared_wording
+    from app.rule_execution import SCENT_PRAISE_BODIES
+
+    def wording(text):
+        return _shared_wording(text, 'С уважением, магазин.')
+    assert len({wording(text) for text in SCENT_PRAISE_BODIES}) == 1
+    core = 'Гарантия на 12 месяцев.'
+    assert wording(core) == wording('Здравствуйте! Благодарим за отзыв. ' + core + '\nС уважением, магазин.')
+    for other in ['Гарантия на 24 месяца.', 'Гарантия не на 12 месяцев.',
+                  'Гарантия на 12 месяцев. Сохраните чек.', 'Гарантия на 1.2 месяцев.']:
+        assert wording(other) != wording(core)
+
+
+def test_reindex_removes_only_redundant_shared_examples_and_preserves_owner_cards():
+    from app.verified_reply_library import (EDITS_KEY, remember, remember_shared, saved_review_templates,
+                                            text_id, variants)
+    from app.db import set_setting
+
+    canonical = 'Добрый день! Спасибо за отзыв! В комплекте есть инструкция.'
+    duplicate = 'Здравствуйте! В комплекте есть инструкция!'
+    owned = 'Благодарим за отзыв! В комплекте есть инструкция.'
+    proof = {'checked': True, 'passed': True}
+    with Session() as db:
+        for index, text in enumerate([canonical, duplicate, owned]):
+            remember(db, 'exact-' + str(index), 'exact', text, proof, marketplace='wb', verified_at=index)
+            remember(db, 'same-context', 'shared_candidate', text, proof, marketplace='wb', verified_at=index)
+        set_setting(db, EDITS_KEY, {text_id(owned): {'revision': 1, 'text': owned}})
+        for index in (1, 0, 2, 1):
+            text = (canonical, duplicate, owned)[index]
+            remember_shared(db, 'same-context', text, proof, source='', marketplace='wb', verified_at=index)
+        cards = saved_review_templates(db, search='в комплекте')
+        assert {item['text'] for item in cards['items']} == {canonical, owned}
+        assert {item['answer'] for item in variants(db, 'same-context', 'shared_candidate')} == {canonical, owned}
+        assert variants(db, 'exact-1', 'exact')[0]['answer'] == duplicate
+
+
 def test_successful_separate_recheck_is_learned_and_reused_after_new_session(client,monkeypatch):
     from app.integrations import ollama
     def no_model(*a,**k): raise AssertionError('Audited learned praise must not call model')

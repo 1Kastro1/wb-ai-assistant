@@ -218,7 +218,7 @@ def shared_candidate(db, review, product, rules, assess, *, previous=''):
     from .db import setting
     from .owner_reply_policy import apply_local_preferences, apply_signature, local_issues
     from .safety import validate_reply
-    from .verified_reply_library import EDITS_KEY, _template_aliases, variants
+    from .verified_reply_library import EDITS_KEY, library_aliases, variants
 
     key = shared_review_key(review, product)
     if not key:
@@ -227,7 +227,7 @@ def shared_candidate(db, review, product, rules, assess, *, previous=''):
     if not candidates:
         return None
     edits = setting(db, EDITS_KEY, {})
-    aliases = _template_aliases(edits)
+    aliases = library_aliases(db, edits)
     for item in candidates:
         verdict = item['verdict']
         if (verdict.get('checked') is not True or verdict.get('passed') is not True
@@ -260,7 +260,7 @@ def _mentions_marketplace(answer):
 
 def _index_shared_reply(db, review, product, rules, answer, verdict, *, verified_at=None):
     from .owner_reply_policy import anonymous_opening, constraints
-    from .verified_reply_library import remember
+    from .verified_reply_library import remember_shared
 
     key = shared_review_key(review, product)
     if not key or _mentions_marketplace(answer):
@@ -269,8 +269,8 @@ def _index_shared_reply(db, review, product, rules, answer, verdict, *, verified
     if name and re.search(r'(?<!\w)' + re.escape(name) + r'(?!\w)', anonymous_opening(answer), re.I):
         return False
     proof = {**verdict, 'shared_template_signature': constraints(rules)['signature']}
-    remember(db, key, 'shared_candidate', answer, proof, source=review.id,
-             marketplace=review.marketplace, verified_at=verified_at)
+    remember_shared(db, key, answer, proof, source=review.id,
+                    marketplace=review.marketplace, verified_at=verified_at)
     return True
 
 
@@ -313,7 +313,7 @@ def backfill_shared_replies(db, *, limit=250):
     from .services import review_verified_facts
     from .verified_reply_library import REVIEW_MARKETS, render
 
-    progress_key = 'shared_review_template_backfill_v1'
+    progress_key = 'shared_review_template_backfill_v2'
     progress = setting(db, progress_key, {})
     if progress.get('done'):
         return progress

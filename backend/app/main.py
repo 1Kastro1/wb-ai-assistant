@@ -2134,6 +2134,15 @@ def stats(auth: AUTH, db: DB, days: int = 0, product_id: str = ''):
     return cached_read(db, ('analytics', store, days, product_id), lambda: analytics(db, days, product_id, store))
 
 
+@app.get('/dashboard/incoming')
+def dashboard_incoming(auth: AUTH, db: DB, store_id: str, period: Literal['today', 'week', 'month'] = 'today'):
+    from .incoming_volume import incoming_volume
+
+    if not db.get(StoreProfile, store_id):
+        raise HTTPException(404, 'Магазин не найден')
+    return incoming_volume(db, store_id, period)
+
+
 @app.get('/analytics/marketplaces')
 def marketplace_stats(auth: AUTH, db: DB, days: int = 0):
     key = ('marketplaces', max(0, min(days, 365)), auth['role'],

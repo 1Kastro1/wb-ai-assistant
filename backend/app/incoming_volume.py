@@ -1,0 +1,48 @@
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import select
+
+from .db import Review
+
+
+MOSCOW = timezone(timedelta(hours=3), 'Europe/Moscow')
+
+
+def incoming_volume(db, store_id, period, *, current=None):
+    current = datetime.now(MOSCOW) if current is None else current.astimezone(MOSCOW)
+    midnight = current.replace(hour=0, minute=0, second=0, microsecond=0)
+    if period == 'today':
+        start = midnight
+        step = timedelta(hours=1)
+        bucket_count = current.hour + 1
+    else:
+        bucket_count = {'week': 7, 'month': 30}[period]
+        step = timedelta(days=1)
+        start = midnight - (bucket_count - 1) * step
+
+    totals = {'reviews': 0, 'questions': 0}
+    buckets = [{'start': (start + index * step).isoformat(), **totals} for index in range(bucket_count)]
+
+    # Imports preserve marketplace timezone offsets. One extra date on either side keeps
+    # the store/date index usable, and the parsed timestamps enforce the exact bounds.
+    lower_date = (start.astimezone(timezone.utc).date() - timedelta(days=1)).isoformat()
+    upper_date = (current.astimezone(timezone.utc).date() + timedelta(days=2)).isoformat()
+    query = select(Review.created_at, Review.marketplace).where(
+        Review.wb_account_id == store_id,
+        Review.created_at >= lower_date,
+        Review.created_at < upper_date,
+    ).execution_options(yield_per=1000)
+    for created_at, marketplace in db.execute(query):
+        try:
+            timestamp = datetime.fromisoformat(created_at)
+        except ValueError:
+            continue
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
+        if start <= timestamp <= current:
+            key = 'questions' if marketplace.endswith('_question') else 'reviews'
+            buckets[(timestamp - start) // step][key] += 1
+            totals[key] += 1
+
+    return {'period': period, 'buckets': buckets, 'totals': totals,
+            'updated_at': current.isoformat(), 'timezone': MOSCOW.tzname(None)}
