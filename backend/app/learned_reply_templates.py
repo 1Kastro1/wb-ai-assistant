@@ -227,7 +227,11 @@ def shared_candidate(db, review, product, rules, assess, *, previous=''):
         if (verdict.get('checked') is not True or verdict.get('passed') is not True
                 or verdict.get('technical_error') or verdict.get('issues')):
             continue
-        answer, _ = apply_local_preferences(item['answer'], review, rules)
+        answer = item['answer']
+        source_signature = verdict.get('shared_template_signature')
+        if source_signature and answer.endswith('\n' + source_signature):
+            answer = answer.removesuffix('\n' + source_signature)
+        answer, _ = apply_local_preferences(answer, review, rules)
         try:
             answer = validate_reply(apply_signature(answer, rules))
         except ValueError:
@@ -261,7 +265,7 @@ def remember_template(db, review, product, rules, facts, draft):
     if verified_positive_reply(draft.text,review,rules,product=product):
         grouped=context_key(review,product,rules,facts,praise_group=True)
         if grouped: keys.append((grouped,'positive'))
-    from .owner_reply_policy import anonymous_opening
+    from .owner_reply_policy import anonymous_opening, constraints
     shared = shared_review_key(review, product)
     if shared and not re.search(r'wildberries|вайлдберриз|озон|ozon|яндекс|\bwb\b', draft.text, re.I):
         body = anonymous_opening(draft.text)
@@ -270,7 +274,9 @@ def remember_template(db, review, product, rules, facts, draft):
             # Keep the originating text unchanged so all proofs share one body.
             keys.append((shared, 'shared_candidate'))
     for key,kind in keys:
-        remember(db,key,kind,draft.text,verdict,source=review.id,marketplace=review.marketplace)
+        proof = ({**verdict, 'shared_template_signature': constraints(rules)['signature']}
+                 if kind == 'shared_candidate' else verdict)
+        remember(db,key,kind,draft.text,proof,source=review.id,marketplace=review.marketplace)
     return True
 
 
