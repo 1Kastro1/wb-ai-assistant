@@ -9,7 +9,7 @@ const complaintCategory = 'По описанию жалобы';
 type Template = {
  id:string; text:string; marketplaces:string[]; verified_at:string|null;
  revision:number; categories:string[]; products:string[]; ratings:number[]; brands?:string[]; manual?:boolean;
- complaint?:string; fixedComplaint?:boolean;
+ complaint?:string; fixedComplaint?:boolean; shared?:boolean;
 };
 type Options = {brands:string[];categories:string[]};
 type TemplatePage = {items:Template[];total:number;filters?:Options};
@@ -135,6 +135,7 @@ export default function ReplyTemplates(){
    <div className="template-meta">
     <span>{item.brands?.length?<><strong>{item.brands.length===1?'Бренд':'Бренды'}</strong> {item.brands.join(' · ')}</>:item.manual?'Все бренды':'Бренд не указан'}</span>
     <span>{item.manual?'Все площадки':<>Проверен на {item.marketplaces.map(id=>markets[id]||id).join(' · ')}</>}</span>
+    {!item.manual&&item.shared&&<span>Доступен на всех площадках</span>}
     {item.products.length>0&&<details><summary>Категории товаров ({item.products.length})</summary>{item.products.join(' · ')}</details>}
    </div>
    {item.complaint&&<p className="template-complaint"><strong>Жалоба</strong> {item.complaint}</p>}

@@ -197,6 +197,36 @@ def test_battery_warranty_templates_pick_the_reported_issue(client):
         assert warranty_cases('В коробке нет гарантийного талона.', Product(name='Клеммы для аккумулятора')) == set()
 
 
+def test_verified_review_is_shared_as_candidate_for_matching_reviews(client):
+    from app.learned_reply_templates import shared_candidate
+
+    with Session() as db:
+        jid, answer = seed(db, 'Приятный запах.')
+    asyncio.run(recheck_step(jid))
+    with Session() as db:
+        product = db.get(Product, 'p')
+        rules = matching_owner_rules(db, product)
+        target = Product(name=product.name, brand=product.brand, category=product.category, id='other-product')
+        for market in ('ozon', 'yandex'):
+            review = Review(marketplace=market, product_id=target.id, text='Приятный запах.', rating=5,
+                            risk='NORMAL', manual=False, safety_critical=False)
+            assert shared_candidate(db, review, target, rules, lambda value: {'passed': value == answer}) == answer
+            assert not load_template(db, review, target, rules, [], lambda value: {'passed': True})
+            assert not shared_candidate(db, review, target, rules, lambda value: {'passed': False})
+            review.text = 'Приятный запах. Но флакон протёк.'
+            assert not shared_candidate(db, review, target, rules, lambda value: {'passed': True})
+        item = client.get('/review-library/templates',
+                          params={'marketplace': 'yandex', 'brand': 'EIKOSHA', 'q': answer[:40]}).json()['items'][0]
+        assert item['shared'] and item['marketplaces'] == ['wb']
+        assert len(list(db.scalars(select(VerifiedReplyText).where(VerifiedReplyText.text == answer)))) == 1
+        review.id, review.wb_review_id, review.text = 'target', 'target', 'Приятный запах.'
+        db.add_all([target, review])
+        db.commit()
+        generated = asyncio.run(services.generate_draft(db, review.id))
+        assert generated['model'] == 'shared-review-template-1.0'
+        assert generated['text'] == answer and generated['quality']['owner_rules']['passed']
+
+
 def test_successful_separate_recheck_is_learned_and_reused_after_new_session(client,monkeypatch):
     from app.integrations import ollama
     def no_model(*a,**k): raise AssertionError('Audited learned praise must not call model')

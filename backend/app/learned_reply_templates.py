@@ -186,6 +186,57 @@ def similar_candidate(db, review, product, rules, facts, assess, *, previous='')
     return None
 
 
+def shared_review_key(review, product):
+    from .equivalent_reviews import VERSION, message_group
+    from .review_context import buyer_message
+    from .vehicle_identifiers import vehicle_identifiers
+    from .verified_reply_library import REVIEW_MARKETS
+
+    if (not product or review.marketplace not in REVIEW_MARKETS or review.manual
+            or review.safety_critical or review.risk != 'NORMAL'):
+        return None
+    message = buyer_message(review)
+    if vehicle_identifiers(message):
+        return None
+
+    def normalized(value):
+        return ' '.join(unicodedata.normalize('NFKC', value or '').casefold().split())
+
+    brand = normalized(product.brand)
+    article = normalized(product.part_number)
+    name = normalized(product.name)
+    if not (brand and article) and len(name) < 8:
+        return None
+    product_key = ('article', brand, article) if brand and article else ('name', brand, name)
+    group = message_group(message)
+    review_key = ('equivalent', VERSION, group) if group else ('exact', normalized(message))
+    payload = (product_key, review_key, review.rating)
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False).encode()).hexdigest()
+
+
+def shared_candidate(db, review, product, rules, assess, *, previous=''):
+    from .owner_reply_policy import apply_local_preferences, apply_signature, local_issues
+    from .safety import validate_reply
+    from .verified_reply_library import variants
+
+    key = shared_review_key(review, product)
+    if not key:
+        return None
+    for item in variants(db, key, 'shared_candidate', exclude_marketplace=review.marketplace):
+        verdict = item['verdict']
+        if (verdict.get('checked') is not True or verdict.get('passed') is not True
+                or verdict.get('technical_error') or verdict.get('issues')):
+            continue
+        answer, _ = apply_local_preferences(item['answer'], review, rules)
+        try:
+            answer = validate_reply(apply_signature(answer, rules))
+        except ValueError:
+            continue
+        if not same_answer(answer, previous) and not local_issues(answer, rules, review) and assess(answer)['passed']:
+            return answer
+    return None
+
+
 def remember_template(db, review, product, rules, facts, draft):
     from .owner_reply_policy import saved_rule_quality
     from .review_context import context_current
@@ -210,6 +261,14 @@ def remember_template(db, review, product, rules, facts, draft):
     if verified_positive_reply(draft.text,review,rules,product=product):
         grouped=context_key(review,product,rules,facts,praise_group=True)
         if grouped: keys.append((grouped,'positive'))
+    from .owner_reply_policy import anonymous_opening
+    shared = shared_review_key(review, product)
+    if shared and not re.search(r'wildberries|вайлдберриз|озон|ozon|яндекс|\bwb\b', draft.text, re.I):
+        body = anonymous_opening(draft.text)
+        name = str(getattr(review, 'buyer_name', '') or getattr(review, 'customer_name', '')).strip()
+        if not name or not re.search(r'(?<!\w)' + re.escape(name) + r'(?!\w)', body, re.I):
+            # Keep the originating text unchanged so all proofs share one body.
+            keys.append((shared, 'shared_candidate'))
     for key,kind in keys:
         remember(db,key,kind,draft.text,verdict,source=review.id,marketplace=review.marketplace)
     return True

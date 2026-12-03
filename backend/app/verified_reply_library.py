@@ -73,7 +73,7 @@ def _template_facets(db, aliases, market, brand, category):
                 .where(Review.marketplace.in_(REVIEW_MARKETS))
                 .options(load_only(Review.text, Review.sections, Review.rating, Review.marketplace)))
     counts, categories_by_review = {}, {}
-    brands, categories, matching = set(), set(), set()
+    brands, categories, matching, shared_matching = set(), set(), set(), set()
     for key, review, product_category, product_brand in db.execute(examples):
         template_id = aliases.get(key, key)
         fields = counts.setdefault(template_id, {'categories': set(), 'products': set(), 'ratings': set(), 'brands': set()})
@@ -90,12 +90,13 @@ def _template_facets(db, aliases, market, brand, category):
             brands.add(product_brand)
         if 1 <= review.rating <= 5:
             fields['ratings'].add(review.rating)
-        if ((not market or review.marketplace == market)
-                and (not brand or product_brand.casefold() == brand)
+        if ((not brand or product_brand.casefold() == brand)
                 and (not category or category in review_categories)):
-            matching.add(template_id)
+            shared_matching.add(template_id)
+            if not market or review.marketplace == market:
+                matching.add(template_id)
     filters = {'brands': _brand_options(brands), 'categories': sorted(categories, key=str.casefold)}
-    return counts, filters, matching
+    return counts, filters, matching, shared_matching
 
 
 def saved_review_templates(db, market='', search='', offset=0, limit=20, *, brand='', category=''):
@@ -105,7 +106,8 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
     proof = VerifiedReplyContext
     marketplace = _review_market(proof)
     aliases = _template_aliases(edits)
-    counts, filters, matching = _template_facets(db, aliases, market, brand.strip().casefold(), category.strip())
+    counts, filters, matching, shared_matching = _template_facets(
+        db, aliases, market, brand.strip().casefold(), category.strip())
     manual = {key: item for key, item in edits.items() if item.get('manual')}
     if manual:
         extra_brands, extra_categories = set(), set()
@@ -117,13 +119,16 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
                 extra_brands.add(item['brand'])
             extra_categories.add(item['category'])
             matching.discard(key)
+            shared_matching.discard(key)
             if ((not brand.strip() or not item['brand'] or brand.strip().casefold() == item['brand'].casefold())
                     and (not category.strip() or category.strip() == item['category'])):
                 matching.add(key)
         filters = {'brands': _brand_options(set(filters['brands']) | extra_brands),
                    'categories': sorted(set(filters['categories']) | extra_categories, key=str.casefold)}
     template = case(aliases, value=proof.template_id, else_=proof.template_id) if aliases else proof.template_id
-    grouped = select(template.label('template_id'), func.count().label('contexts'), func.max(proof.verified_at).label('verified_at'),
+    grouped = select(template.label('template_id'), func.count(case((proof.kind != 'shared_candidate', 1))).label('contexts'),
+        func.max(proof.verified_at).label('verified_at'),
+        func.max(case((proof.kind == 'shared_candidate', 1), else_=0)).label('shared'),
         *(func.max(case((marketplace == value, 1), else_=0)).label(value) for value in REVIEW_MARKETS)
     ).outerjoin(Review, and_(proof.source_marketplace == '', proof.source_review_id == Review.id)
     ).where(marketplace.in_(REVIEW_MARKETS)).group_by(template).subquery()
@@ -132,13 +137,14 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
     manual_id = VerifiedReplyText.id.in_(manual)
     sort_time = (case({key: item['created_at'] for key, item in manual.items()},
                       value=VerifiedReplyText.id, else_=grouped.c.verified_at) if manual else grouped.c.verified_at)
-    query = select(VerifiedReplyText.id, text.label('text'), grouped.c.contexts, grouped.c.verified_at,
+    query = select(VerifiedReplyText.id, text.label('text'), grouped.c.contexts, grouped.c.verified_at, grouped.c.shared,
         *(grouped.c[value] for value in REVIEW_MARKETS)).outerjoin(grouped, grouped.c.template_id == VerifiedReplyText.id
         ).where(or_(grouped.c.template_id.is_not(None), manual_id))
     if market:
-        query = query.where(or_(grouped.c[market] == 1, manual_id))
+        query = query.where(or_(grouped.c[market] == 1, grouped.c.shared == 1, manual_id))
     if brand.strip() or category.strip():
-        query = query.where(VerifiedReplyText.id.in_(matching))
+        query = query.where(or_(VerifiedReplyText.id.in_(matching),
+                                and_(grouped.c.shared == 1, VerifiedReplyText.id.in_(shared_matching))))
     if search.strip():
         complaint = (case({key: item.get('complaint', '') for key, item in manual.items()},
                           value=VerifiedReplyText.id, else_='') if manual else None)
@@ -158,6 +164,7 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
          'revision': edits.get(row['id'], {}).get('revision', 0), 'manual': row['id'] in manual,
          'complaint': manual.get(row['id'], {}).get('complaint', ''),
          'fixedComplaint': bool(manual.get(row['id'], {}).get('scenario')),
+         'shared': bool(row['shared']),
          **{key: sorted(counts.get(row['id'], {}).get(key, ())) for key in ('categories', 'products', 'ratings')},
          'brands': _brand_options(counts.get(row['id'], {}).get('brands', ()))}
         for row in rows
@@ -307,25 +314,31 @@ def render(answer,patches):
 
 def remember(db,key,kind,answer,verdict,source='',marketplace='',verified_at=None):
     tid,patches=body(db,answer)
-    cid=hashlib.sha256((key+':'+kind+':'+tid).encode()).hexdigest()
+    scope = ':' + marketplace if kind == 'shared_candidate' else ''
+    cid=hashlib.sha256((key+':'+kind+':'+tid+scope).encode()).hexdigest()
     values={'template_id':tid,'context_key':key,'kind':kind,'verdict':deepcopy(verdict),
         'presentation':patches,'source_review_id':source,'source_marketplace':marketplace,
         'verified_at':time.time() if verified_at is None else verified_at}
     db.execute(insert()(VerifiedReplyContext).values(id=cid,**values)
         .on_conflict_do_update(index_elements=['id'],set_=values))
-    if kind!='legacy':
+    if kind not in ('legacy', 'shared_candidate'):
         db.execute(delete(VerifiedReplyContext).where(VerifiedReplyContext.context_key==key,
             VerifiedReplyContext.template_id==tid,VerifiedReplyContext.kind=='legacy'))
     return tid
 
 
-def variants(db,key,kind):
+def variants(db,key,kind,*,exclude_marketplace=''):
     from .learned_reply_templates import MAX_AGE
-    rows=db.execute(select(VerifiedReplyContext,VerifiedReplyText.text)
+    kinds = (kind,) if kind == 'shared_candidate' else (kind, 'legacy')
+    query=(select(VerifiedReplyContext,VerifiedReplyText.text)
         .join(VerifiedReplyText,VerifiedReplyText.id==VerifiedReplyContext.template_id)
-        .where(VerifiedReplyContext.context_key==key,VerifiedReplyContext.kind.in_((kind,'legacy')))
+        .where(VerifiedReplyContext.context_key==key,VerifiedReplyContext.kind.in_(kinds))
         .order_by(VerifiedReplyContext.verified_at.desc(),VerifiedReplyContext.id).limit(12)
-        .execution_options(populate_existing=True)).all()
+        .execution_options(populate_existing=True))
+    if exclude_marketplace:
+        query=query.where(VerifiedReplyContext.source_marketplace.in_(REVIEW_MARKETS),
+                          VerifiedReplyContext.source_marketplace!=exclude_marketplace)
+    rows=db.execute(query).all()
     result=[]
     for entry,text in rows:
         if entry.kind=='legacy' and time.time()-entry.verified_at>MAX_AGE:continue
@@ -335,10 +348,11 @@ def variants(db,key,kind):
 
 
 def statistics(db):
+    proofs = VerifiedReplyContext.kind != 'shared_candidate'
     return {'unique_templates':db.scalar(select(func.count()).select_from(VerifiedReplyText)) or 0,
-        'contexts':db.scalar(select(func.count()).select_from(VerifiedReplyContext)) or 0,
+        'contexts':db.scalar(select(func.count()).select_from(VerifiedReplyContext).where(proofs)) or 0,
         'markets':dict(db.execute(select(VerifiedReplyContext.source_marketplace,func.count())
-            .group_by(VerifiedReplyContext.source_marketplace)).all())}
+            .where(proofs).group_by(VerifiedReplyContext.source_marketplace)).all())}
 
 
 def migrate_legacy(db):

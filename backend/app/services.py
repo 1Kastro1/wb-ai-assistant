@@ -1029,7 +1029,7 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     verified_facts = skills.run('product_knowledge', review_verified_facts, db, review, product, memories)
     context_memories, _ = select_rules(memories, review, product)
     generation_revision = initial_draft.revision if initial_draft else 0
-    from .learned_reply_templates import edited_candidate, load_template, remember_template, similar_candidate, same_answer
+    from .learned_reply_templates import edited_candidate, load_template, remember_template, shared_candidate, similar_candidate, same_answer
     from .owner_reply_policy import apply_local_preferences, apply_signature
     def formatted(value):
         value, _ = apply_local_preferences(value, review, memories)
@@ -1052,6 +1052,12 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         # Built-in praise already rotates instantly and receives a fresh local
         # verdict. Keep that route rather than alternating older library items.
         learned = None
+    shared = None
+    if not (learned or edited or requested_instruction.strip() or (initial_draft and local_positive)):
+        from .rule_execution import verified_positive_reply
+        shared = shared_candidate(db, review, product, memories, assess_template, previous=previous_text)
+        if shared and local_positive and not verified_positive_reply(shared, review, memories, product=product):
+            shared = None
     if fast_only and not learned and (edited or not local_positive):
         raise FastPathUnavailable('Нужна дополнительная проверка правил')
     rule_candidates = []
@@ -1104,6 +1110,9 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     elif edited:
         reply, forced_model = edited, 'owner-template-1.0'
         selection_note = 'Использована правка владельца. Ответ проверяется по актуальным правилам.'
+    elif shared:
+        reply, forced_model = shared, 'shared-review-template-1.0'
+        selection_note = 'Подобран шаблон с другой площадки. Ответ проверяется по актуальным правилам магазина.'
     elif not requested_instruction.strip():
         candidate = similar_candidate(db, review, product, memories, verified_facts,
             lambda value: assess_reply(review, product, value, verified_facts), previous=previous_text)
@@ -1248,7 +1257,7 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
             lambda value: assess_reply(review, product, value, verified_facts),
             protected=review.risk != 'NORMAL', allow_fast_positive=bool(local_positive), instruction=requested_instruction,
             local_only=fast_only, defer_semantic=model_outage, background_heavy=True,
-            require_review_context=bool(edited))
+            require_review_context=bool(edited or shared))
     # A reply already exists. Preserve it as an explicitly unverified manual
     # draft when the rule checker fails, instead of discarding it and spending
     # several full checker deadlines on the same review. Publication still
