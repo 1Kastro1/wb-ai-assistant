@@ -7,11 +7,12 @@ import {api} from './client';
 const periods = {today:'Сегодня',week:'Неделя',month:'Месяц'} as const;
 type Period = keyof typeof periods;
 type Bucket = {start:string;reviews:number;questions:number};
-type Incoming = {period:Period;buckets:Bucket[];totals:{reviews:number;questions:number};updated_at:string};
+type Incoming = {period:Period;buckets:Bucket[];totals:{reviews:number;questions:number}};
 const number = new Intl.NumberFormat('ru-RU');
 const hour = new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
 const day = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',timeZone:'Europe/Moscow'});
 const fullDay = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',timeZone:'Europe/Moscow'});
+const syncTime = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
 const series = [{key:'reviews',label:'Отзывы'},{key:'questions',label:'Вопросы'}] as const;
 
 function tickStep(max:number){
@@ -83,13 +84,16 @@ function TrafficPlot({buckets,period}:{buckets:Bucket[];period:Period}){
  </div>;
 }
 
-export default function HomeIncoming({storeId,refreshToken}:{storeId:string;refreshToken:number}){
+export default function HomeIncoming({storeId,refreshToken,questionsSync}:{
+ storeId:string;refreshToken:number;questionsSync?:{last_success_at?:string;state?:string};
+}){
  const [period,setPeriod]=useState<Period>('today');
  const [revision,setRevision]=useState(0);
  const [result,setResult]=useState<{key:string;data:Incoming}|null>(null);
  const [failed,setFailed]=useState('');
  const key=storeId+':'+period;
  const data=result?.key===key?result.data:null;
+ const lastQuestionSync=questionsSync?.last_success_at;
  useEffect(()=>{
   let active=true,running=false;
   async function load(){
@@ -106,7 +110,7 @@ export default function HomeIncoming({storeId,refreshToken}:{storeId:string;refr
   const timer=window.setInterval(load,60000);
   document.addEventListener('visibilitychange',load);
   return()=>{active=false;window.clearInterval(timer);document.removeEventListener('visibilitychange',load)};
- },[storeId,period,key,revision,refreshToken]);
+ },[storeId,period,key,revision,refreshToken,lastQuestionSync]);
  const error=failed===key;
  const empty=data&&data.totals.reviews===0&&data.totals.questions===0;
  return <section className="home-incoming" aria-labelledby="incoming-heading">
@@ -126,13 +130,21 @@ export default function HomeIncoming({storeId,refreshToken}:{storeId:string;refr
   {error&&<p className="incoming-error" role="status">{data?'Не удалось обновить график. Показаны последние данные.':'График временно недоступен.'}
    <button type="button" onClick={()=>{setFailed('');setRevision(value=>value+1)}}>Повторить</button></p>}
   {data?<TrafficPlot key={key} buckets={data.buckets} period={period}/>:!error&&<div className="incoming-loading" role="status">Загружаем обращения…</div>}
-  {data&&<footer className="incoming-footer">
-   <details><summary>Данные по {period==='today'?'часам':'дням'}</summary>
+  {(data||questionsSync)&&<footer className="incoming-footer">
+   {data&&<details><summary>Данные по {period==='today'?'часам':'дням'}</summary>
     <div className="incoming-table"><table><thead><tr><th scope="col">{period==='today'?'Время':'Дата'}</th><th scope="col">Отзывы</th><th scope="col">Вопросы</th></tr></thead>
      <tbody>{data.buckets.map(bucket=><tr key={bucket.start}><th scope="row">{(period==='today'?hour:day).format(new Date(bucket.start))}</th><td>{number.format(bucket.reviews)}</td><td>{number.format(bucket.questions)}</td></tr>)}</tbody>
     </table></div>
-   </details>
-   <span>{empty?'За период новых обращений нет':`Обновлено в ${hour.format(new Date(data.updated_at))}`}</span>
+   </details>}
+   <div className="incoming-sync">
+    {lastQuestionSync
+     ? <span>Вопросы загружены с площадки <time dateTime={lastQuestionSync}>{syncTime.format(new Date(lastQuestionSync))}</time> МСК</span>
+     : questionsSync&&<span>Успешных загрузок вопросов ещё нет</span>}
+    {questionsSync?.state==='running'&&<small>Идёт загрузка вопросов</small>}
+    {questionsSync?.state==='queued'&&<small>Загрузка вопросов в очереди</small>}
+    {questionsSync?.state==='failed'&&<small>Последняя попытка загрузки завершилась с ошибкой</small>}
+    {empty&&<small>За период в базе нет новых обращений</small>}
+   </div>
   </footer>}
  </section>;
 }

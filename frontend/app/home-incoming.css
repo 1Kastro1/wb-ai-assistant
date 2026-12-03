@@ -150,6 +150,9 @@
 }
 
 .incoming-footer details { flex: 1; min-width: 0; }
+.incoming-sync { display: grid; gap: 3px; margin-left: auto; text-align: right; }
+.incoming-sync small { font-size: inherit; }
+.incoming-sync time { font-weight: 600; }
 .incoming-footer summary { width: fit-content; color: #52369b; cursor: pointer; }
 .incoming-table { overflow: auto; margin: 10px 0 0; max-height: 240px; }
 .incoming-table table { width: min(440px, 100%); text-align: left; }
@@ -168,4 +171,5 @@
   .incoming-counts { margin-top: 14px; }
   .incoming-footer { flex-wrap: wrap; }
   .incoming-footer details { flex-basis: 100%; }
+  .incoming-sync { margin-left: 0; text-align: left; }
 }
