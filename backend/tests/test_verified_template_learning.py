@@ -21,13 +21,13 @@ def test_template_view_deduplicates_review_text_across_markets(client):
             remember(db, 'review-' + market, 'exact', 'Спасибо за Ваш отзыв!', {}, marketplace=market)
         remember(db, 'question', 'exact', 'Да, подходит.', {}, marketplace='wb_question')
         db.commit()
-    result = client.get('/review-library/templates', params={'marketplace': 'ozon', 'q': 'СПАСИБО'})
+    result = client.get('/review-library/templates', params={'marketplace': 'ozon', 'q': 'СПАСИБО ЗА ВАШ ОТЗЫВ'})
     assert result.status_code == 200
     data = result.json()
     assert data['total'] == 1
     assert data['items'][0]['marketplaces'] == ['wb', 'ozon']
     assert data['items'][0]['contexts'] == 2
-    assert client.get('/review-library/templates').json()['total'] == 1
+    assert client.get('/review-library/templates', params={'q': 'Ваш отзыв'}).json()['total'] == 1
 
 
 def test_template_filters_match_one_source_review_before_pagination(client):
@@ -79,7 +79,7 @@ def test_owner_edit_shows_review_categories_and_needs_fresh_proof(client):
     with Session() as db:
         jid, old = seed(db)
     asyncio.run(recheck_step(jid))
-    item = client.get('/review-library/templates').json()['items'][0]
+    item = client.get('/review-library/templates', params={'marketplace': 'wb', 'q': old.split('! ', 1)[1][:20]}).json()['items'][0]
     assert item['categories'] == ['Положительный отзыв']
     assert item['products'] == ['Ароматизаторы']
     assert item['brands'] == ['EIKOSHA']
@@ -102,7 +102,7 @@ def test_owner_edit_shows_review_categories_and_needs_fresh_proof(client):
         assert db.get(Draft, 'saved').text == old
         remember(db, 'independently-verified', 'exact', revised, {}, source=r.id, marketplace='wb')
         db.commit()
-    result = client.get('/review-library/templates').json()
+    result = client.get('/review-library/templates', params={'q': 'своим мнением'}).json()
     assert result['total'] == 1
     assert result['items'][0]['id'] == text_id(old)
 
@@ -141,6 +141,60 @@ def test_owner_creates_and_edits_a_scoped_unverified_template(client):
     assert len(items) == 1
     assert items[0]['text'] == revised and items[0]['manual']
     assert items[0]['brands'] == ['EIKOSHA'] and items[0]['verified_at'] is None
+
+
+def test_complaint_template_uses_existing_body_across_marketplaces(client):
+    from app.learned_reply_templates import edited_candidate
+    from app.verified_reply_library import COMPLAINT_CATEGORY, remember
+
+    text = 'Здравствуйте! Спасибо, что сообщили. Нам жаль, что крепления не оказалось в комплекте.'
+    with Session() as db:
+        _, _ = seed(db)
+        tid = remember(db, 'historical-context', 'exact', text, {}, marketplace='wb')
+        db.commit()
+    url = '/review-library/templates'
+    payload = {'text': text, 'category': COMPLAINT_CATEGORY, 'complaint': 'Нет крепления'}
+    assert client.post(url, json=payload).json()['id'] == tid
+    assert client.post(url, json={**payload, 'text': text.upper()}).status_code == 409
+    assert client.patch(url+'/'+tid, json={'text': text, 'revision': 0, 'complaint': 'Не хватает крепления'}).status_code == 200
+    with Session() as db:
+        review, product = db.get(Review, 'first'), db.get(Product, 'p')
+        assess = lambda value: {'passed': True}
+        for market in ('wb', 'ozon', 'yandex'):
+            data = client.get(url, params={'q': 'не хватает крепления', 'marketplace': market}).json()
+            assert data['total'] == 1
+            assert data['items'][0]['marketplaces'] == ['wb', 'ozon', 'yandex']
+            review.marketplace, review.text = market, 'Не хватает крепления.'
+            assert edited_candidate(db, review, product, [], [], assess) == text
+            assert load_template(db, review, product, [], [], assess, exact_answer=text) is None
+        review.text = 'Крепления хватает.'
+        assert edited_candidate(db, review, product, [], [], assess) is None
+
+
+def test_battery_warranty_templates_pick_the_reported_issue(client):
+    from app.complaint_templates import BATTERY_WARRANTY, warranty_cases
+    from app.learned_reply_templates import edited_candidate
+    from app.verified_reply_library import install_default_complaint_templates
+
+    url = '/review-library/templates'
+    for market in ('wb', 'ozon', 'yandex'):
+        items = client.get(url, params={'q': 'гарантийный талон', 'marketplace': market}).json()['items']
+        assert len(items) == 2 and all(item['manual'] and item['verified_at'] is None for item in items)
+    with Session() as db:
+        install_default_complaint_templates(db)
+        product = Product(name='Автомобильный аккумулятор 60 Ач', category='Аккумуляторы', brand='Test')
+        for market in ('wb', 'ozon', 'yandex'):
+            for kind, message in [('missing', 'Гарантийного талона в коробке нет.'),
+                                  ('blank', 'Гарантийный талон не заполнен.')]:
+                review = Review(marketplace=market, text=message, rating=2, risk='NORMAL', manual=False, safety_critical=False)
+                facts = services.review_verified_facts(db, review, product, [])
+                assert BATTERY_WARRANTY[kind][1] in [fact['text'] for fact in facts]
+                found = edited_candidate(db, review, product, [], facts,
+                                         lambda reply: services.assess_reply(review, product, reply, facts))
+                assert found == BATTERY_WARRANTY[kind][2]
+        assert warranty_cases('У аккумулятора нет мощности, а гарантийный талон заполнен.', product) == set()
+        assert warranty_cases('Если гарантийный талон не заполнен, куда обратиться?', product) == set()
+        assert warranty_cases('В коробке нет гарантийного талона.', Product(name='Клеммы для аккумулятора')) == set()
 
 
 def test_successful_separate_recheck_is_learned_and_reused_after_new_session(client,monkeypatch):
@@ -191,6 +245,7 @@ def test_failed_recheck_never_enters_library(client,monkeypatch):
 
 def test_template_body_is_shared_across_contexts_and_legacy_duplicates_compact(client):
     import time
+    from app.complaint_templates import BATTERY_WARRANTY
     from app.learned_reply_templates import remember_template,compact_library,_variants
     with Session() as db:jid,answer=seed(db)
     asyncio.run(recheck_step(jid))
@@ -206,7 +261,9 @@ def test_template_body_is_shared_across_contexts_and_legacy_duplicates_compact(c
                 {'answer':'  '+answer+'  ','at':time.time(),'verdict':d.quality['owner_rules']}]}}))
         db.flush();result=compact_library(db);db.commit()
         bodies=list(db.scalars(select(VerifiedReplyText.text)))
-        assert bodies==[answer] and result['unique_templates']==1
+        defaults = [entry[2] for entry in BATTERY_WARRANTY.values()]
+        assert sorted(bodies) == sorted([answer, *defaults])
+        assert result['unique_templates'] == 1 + len(defaults)
         assert not list(db.scalars(select(Setting).where(Setting.key.startswith('verified-replies:'))))
         contexts=list(db.scalars(select(VerifiedReplyContext)))
         assert contexts and len({(c.context_key,c.kind,c.template_id) for c in contexts})==len(contexts)

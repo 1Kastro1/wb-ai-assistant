@@ -5,16 +5,21 @@ import {api} from './client';
 
 const markets: Record<string,string> = {wb:'Wildberries',ozon:'Ozon',yandex:'Яндекс Маркет'};
 const pageSize = 20;
+const complaintCategory = 'По описанию жалобы';
 type Template = {
  id:string; text:string; marketplaces:string[]; verified_at:string|null;
  revision:number; categories:string[]; products:string[]; ratings:number[]; brands?:string[]; manual?:boolean;
+ complaint?:string; fixedComplaint?:boolean;
 };
 type Options = {brands:string[];categories:string[]};
 type TemplatePage = {items:Template[];total:number;filters?:Options};
 
-function NewTemplate({onCancel,onSaved}:{onCancel:()=>void;onSaved:()=>void}){
+function NewTemplate({source,onCancel,onSaved}:{source?:Template;onCancel:()=>void;onSaved:()=>void}){
  const [options,setOptions]=useState<Options|null>(null);
- const [brand,setBrand]=useState(''),[category,setCategory]=useState(''),[text,setText]=useState('');
+ const [brand,setBrand]=useState(source?.brands?.length===1?source.brands[0]:'');
+ const [category,setCategory]=useState(source?.categories.length===1?source.categories[0]:'');
+ const [text,setText]=useState(source?.text??'');
+ const [complaint,setComplaint]=useState('');
  const [saving,setSaving]=useState(false),[error,setError]=useState('');
  const [attempt,setAttempt]=useState(0);
  useEffect(()=>{
@@ -25,33 +30,36 @@ function NewTemplate({onCancel,onSaved}:{onCancel:()=>void;onSaved:()=>void}){
   return()=>{active=false};
  },[attempt]);
  async function save(){
-  if(!brand||!category||!text.trim()||saving)return;
+  if(!category||!text.trim()||(category===complaintCategory&&!complaint.trim())||saving)return;
   setSaving(true);setError('');
-  try{await api('/review-library/templates','POST',{brand,category,text});onSaved()}
+  try{await api('/review-library/templates','POST',{brand,category,text,complaint});onSaved()}
   catch(error){setError(error instanceof Error?error.message:'Не удалось добавить шаблон.')}
   finally{setSaving(false)}
  }
  return <form className="template-card template-create" onSubmit={event=>{event.preventDefault();void save()}}>
-  <h3>Новый шаблон</h3>
+  <h3>{source?'Шаблон для всех площадок':'Новый шаблон'}</h3>
   <div className="template-create-fields">
-   <label>Бренд нового шаблона<select autoFocus required disabled={saving||!options} value={brand} onChange={event=>setBrand(event.target.value)}>
-    <option value="">{options?'Выберите бренд':'Загружаем бренды…'}</option>
+   <label>Бренд<select autoFocus disabled={saving||!options} value={brand} onChange={event=>setBrand(event.target.value)}>
+    <option value="">{options?'Все бренды':'Загружаем бренды…'}</option>
     {options?.brands.map(value=><option key={value}>{value}</option>)}
    </select></label>
-   <label>Категория нового шаблона<select required disabled={saving||!options} value={category} onChange={event=>setCategory(event.target.value)}>
+   <label>Категория отзыва<select required disabled={saving||!options} value={category} onChange={event=>setCategory(event.target.value)}>
     <option value="">Выберите категорию отзыва</option>
     {options?.categories.map(value=><option key={value}>{value}</option>)}
    </select></label>
   </div>
-  {options?.brands.length===0&&<p className="muted">В каталоге товаров пока нет брендов.</p>}
-  <label>Текст нового шаблона<textarea rows={5} maxLength={5000} required value={text} disabled={saving} onChange={event=>setText(event.target.value)}/></label>
-  <p className="muted">Подходит для выбранных бренда и категории. Перед выгрузкой ответ пройдёт проверку по правилам.</p>
+  <label>На что жалуется покупатель
+   <input value={complaint} required={category===complaintCategory} maxLength={240} disabled={saving}
+    placeholder="Например, не хватает крепления" onChange={event=>setComplaint(event.target.value)}/>
+  </label>
+  <label>Текст ответа<textarea rows={5} maxLength={5000} required value={text} disabled={saving} onChange={event=>setText(event.target.value)}/></label>
+  <p className="muted">Шаблон доступен на Wildberries, Ozon и Яндекс Маркете. Перед публикацией ответ проверяется по правилам магазина.</p>
   {error&&<p role="alert" className="save-error">{error} {!options&&<button type="button" onClick={()=>{setError('');setAttempt(value=>value+1)}}>Повторить</button>}</p>}
   <div className="template-footer">
    <small className="muted">{text.length.toLocaleString('ru-RU')} / 5 000</small>
    <div className="button-row">
     <button type="button" disabled={saving} onClick={onCancel}>Отмена</button>
-    <button className="primary" type="submit" disabled={saving||!brand||!category||!text.trim()}>{saving?'Добавляем…':'Добавить шаблон'}</button>
+    <button className="primary" type="submit" disabled={saving||!category||!text.trim()||(category===complaintCategory&&!complaint.trim())}>{saving?'Добавляем…':'Добавить шаблон'}</button>
    </div>
   </div>
  </form>
@@ -61,10 +69,11 @@ export default function ReplyTemplates(){
  const [input,setInput]=useState(''),[search,setSearch]=useState(''),[market,setMarket]=useState('');
  const [brand,setBrand]=useState(''),[category,setCategory]=useState('');
  const [creating,setCreating]=useState(false);
+ const [source,setSource]=useState<Template>();
  const [offset,setOffset]=useState(0),[result,setResult]=useState<TemplatePage|null>(null);
  const [error,setError]=useState(''),[loading,setLoading]=useState(true),[feedback,setFeedback]=useState('');
  const [reload,setReload]=useState(0);
- const [editor,setEditor]=useState<{id:string;text:string;revision:number}|null>(null);
+ const [editor,setEditor]=useState<{id:string;text:string;revision:number;complaint?:string}|null>(null);
  const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState('');
  useEffect(()=>{
   let active=true;
@@ -82,7 +91,7 @@ export default function ReplyTemplates(){
   if(!editor||!editor.text.trim()||saving)return;
   setSaving(true);setSaveError('');setFeedback('');
   try{
-   await api('/review-library/templates/'+editor.id,'PATCH',{text:editor.text,revision:editor.revision});
+   await api('/review-library/templates/'+editor.id,'PATCH',{text:editor.text,revision:editor.revision,complaint:editor.complaint});
    setEditor(null);setFeedback('Шаблон сохранён. При использовании ответ пройдёт проверку по правилам.');
    setOffset(0);setReload(value=>value+1);
   }catch(error){
@@ -97,12 +106,12 @@ export default function ReplyTemplates(){
    </div>
    <div className="template-intro-actions">
     {!loading&&!error&&<span className="template-count">{total.toLocaleString('ru-RU')} в списке</span>}
-    <button className="primary" type="button" disabled={creating||editor!==null} onClick={()=>{setFeedback('');setCreating(true)}}>Новый шаблон</button>
+    <button className="primary" type="button" disabled={creating||editor!==null} onClick={()=>{setFeedback('');setSource(undefined);setCreating(true)}}>Новый шаблон</button>
    </div>
   </div>
-  {creating&&<NewTemplate onCancel={()=>setCreating(false)} onSaved={()=>{setCreating(false);clearFilters();setFeedback('Шаблон добавлен.');setReload(value=>value+1)}}/>}
+  {creating&&<NewTemplate source={source} onCancel={()=>setCreating(false)} onSaved={()=>{setCreating(false);clearFilters();setFeedback('Шаблон доступен на всех площадках.');setReload(value=>value+1)}}/>}
   <form className="card library-template-filters" onSubmit={event=>{event.preventDefault();setFeedback('');setSearch(input.trim());setOffset(0);setReload(value=>value+1)}}>
-   <label>Текст ответа<input type="search" disabled={editor!==null} value={input} maxLength={120} onChange={event=>setInput(event.target.value)} placeholder="Найти фразу в шаблоне"/></label>
+   <label>Ответ или жалоба<input type="search" disabled={editor!==null} value={input} maxLength={120} onChange={event=>setInput(event.target.value)} placeholder="Найти фразу в шаблоне"/></label>
    <label>Маркетплейс<select disabled={editor!==null} value={market} onChange={event=>{setFeedback('');setMarket(event.target.value);setOffset(0)}}><option value="">Все площадки</option>{Object.entries(markets).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
    <label>Бренд<select disabled={editor!==null} value={brand} onChange={event=>{setFeedback('');setBrand(event.target.value);setOffset(0)}}><option value="">Все бренды</option>{result?.filters?.brands.map(value=><option key={value}>{value}</option>)}</select></label>
    <label>Категория отзыва<select disabled={editor!==null} value={category} onChange={event=>{setFeedback('');setCategory(event.target.value);setOffset(0)}}><option value="">Все категории</option>{result?.filters?.categories.map(value=><option key={value}>{value}</option>)}</select></label>
@@ -124,11 +133,16 @@ export default function ReplyTemplates(){
     </span>}
    </header>
    <div className="template-meta">
-    <span>{item.brands?.length?<><strong>{item.brands.length===1?'Бренд':'Бренды'}</strong> {item.brands.join(' · ')}</>:'Бренд не указан'}</span>
-    <span>{item.marketplaces.map(id=>markets[id]||id).join(' · ')}</span>
+    <span>{item.brands?.length?<><strong>{item.brands.length===1?'Бренд':'Бренды'}</strong> {item.brands.join(' · ')}</>:item.manual?'Все бренды':'Бренд не указан'}</span>
+    <span>{item.manual?'Все площадки':<>Проверен на {item.marketplaces.map(id=>markets[id]||id).join(' · ')}</>}</span>
     {item.products.length>0&&<details><summary>Категории товаров ({item.products.length})</summary>{item.products.join(' · ')}</details>}
    </div>
+   {item.complaint&&<p className="template-complaint"><strong>Жалоба</strong> {item.complaint}</p>}
    {editor?.id===item.id?<form className="template-editor" onSubmit={event=>{event.preventDefault();void saveTemplate()}}>
+    {editor.complaint!==undefined&&<label>На что жалуется покупатель
+     <input value={editor.complaint} required={item.categories.includes(complaintCategory)} maxLength={240} disabled={saving}
+      onChange={event=>setEditor({...editor,complaint:event.target.value})}/>
+    </label>}
     <label>Текст ответа<textarea autoFocus rows={5} maxLength={5000} value={editor.text} disabled={saving}
      onChange={event=>setEditor({...editor,text:event.target.value})}/></label>
     {saveError&&<p className="save-error" role="alert">{saveError}</p>}
@@ -136,7 +150,7 @@ export default function ReplyTemplates(){
      <small className="muted">{editor.text.length.toLocaleString('ru-RU')} / 5 000</small>
      <div className="button-row">
       <button type="button" disabled={saving} onClick={()=>{setEditor(null);setSaveError('')}}>Отмена</button>
-      <button className="primary" type="submit" disabled={saving||!editor.text.trim()||editor.text.trim()===item.text}>{saving?'Сохраняем…':'Сохранить'}</button>
+      <button className="primary" type="submit" disabled={saving||!editor.text.trim()||(editor.text.trim()===item.text&&(editor.complaint??'')===(item.complaint??''))}>{saving?'Сохраняем…':'Сохранить'}</button>
      </div>
     </div>
    </form>:<>
@@ -145,8 +159,10 @@ export default function ReplyTemplates(){
      <small className="muted">{item.manual?'Добавлен вручную · проверяется при использовании':item.revision>0?'Изменён владельцем · проверяется при использовании':item.verified_at?`Последняя проверка ${new Date(item.verified_at).toLocaleDateString('ru-RU')}`:''}</small>
      <div className="button-row">
       <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(item.text);setFeedback('Шаблон скопирован.')}catch{setFeedback('Не удалось скопировать. Текст можно выделить вручную.')}}}>Копировать</button>
+      {!item.manual&&<button type="button" disabled={creating||editor!==null} onClick={()=>{setFeedback('');setSource(item);setCreating(true)}}>Использовать на всех площадках</button>}
       <button className="template-edit-button" type="button" disabled={editor!==null||creating}
-       onClick={()=>{setEditor({id:item.id,text:item.text,revision:item.revision});setSaveError('')}}>Редактировать</button>
+       onClick={()=>{setEditor({id:item.id,text:item.text,revision:item.revision,
+        complaint:item.manual&&!item.fixedComplaint?(item.complaint??''):undefined});setSaveError('')}}>Редактировать</button>
      </div>
     </div>
    </>}

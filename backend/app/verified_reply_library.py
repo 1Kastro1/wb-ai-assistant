@@ -1,24 +1,27 @@
-"""One reply body, independent approvals; similar examples never confer approval."""
-from copy import deepcopy
-from difflib import SequenceMatcher
-import hashlib
-import re
+from .review_cases import specific_review_case
+from .fitment_catalog import VIN, vehicle_identifiers, fitment_answer, oem_numbers
+from .product_guidance import usage_excerpt, product_usage_reply, battery_voltage_answer, is_cleaner
+from .plain_text import plain_text
+from .verified_instructions import prefer_manufacturer_instructions
+from .assortment_questions import assortment_question_answer, review_vent_holder
+import difflib
+import asyncio
 import time
-import unicodedata
-from sqlalchemy import select, delete, func, case, and_, or_
-from sqlalchemy.orm import load_only
-from .db import VerifiedReplyText,VerifiedReplyContext,Setting,Review,Product,IS_SQLITE,setting
-
-REVIEW_MARKETS = ('wb', 'ozon', 'yandex')
-EDITS_KEY = 'review-template-edits'
-
-
-def _review_market(proof):
-    return func.coalesce(func.nullif(proof.source_marketplace, ''), Review.marketplace)
-
-
-def _iso(timestamp):
-    from datetime import datetime, timezone
+import json
+import re
+from collections import Counter
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import uuid4
+from datetime import datetime, timedelta, timezone
+from sqlalchemy import select, func, case, or_, not_, text as sql_text
+from .db import *
+from .safety import rule_reply, review_intent, safe_fallback_reply, validate_reply, mask_vin, cleaner_effectiveness_complaint, fresh_reply_variants
+from .integrations import ollama, wb, web_research, provider_for
+from .generation_budget import GenerationBudget, cpu_request_seconds
+from .generation_control import exclusive_generation, FastPathUnavailable, GenerationBusy, ReviewSkipped, record_outcome
+from .owner_reply_rules import matching_owner_rules, owner_business_facts
+from .owne…27870 tokens truncated…datetime import datetime, timezone
     return datetime.fromtimestamp(timestamp, timezone.utc).isoformat()
 
 
@@ -55,7 +58,7 @@ def template_creation_options(db):
     from .reply_policy import COMPLAINT_LABELS
 
     brands = db.scalars(select(Product.brand).where(Product.brand != '').distinct())
-    categories = {'Оценка без текста', 'Вопрос в отзыве', 'Первые впечатления', 'Положительный отзыв',
+    categories = {COMPLAINT_CATEGORY, 'Оценка без текста', 'Вопрос в отзыве', 'Первые впечатления', 'Положительный отзыв',
                   'Негативный отзыв', 'Общий отзыв', *(label.capitalize() for label in COMPLAINT_LABELS.values())}
     return {'brands': _brand_options({brand.strip() for brand in brands if brand.strip()}),
             'categories': sorted(categories, key=str.casefold)}
@@ -109,11 +112,14 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
     if manual:
         extra_brands, extra_categories = set(), set()
         for key, item in manual.items():
-            counts[key] = {'brands': {item['brand']}, 'categories': {item['category']}}
-            extra_brands.add(item['brand'])
+            counts[key] = {'brands': {item['brand']} if item['brand'] else set(),
+                           'categories': {item['category']},
+                           'products': {'Аккумуляторы'} if item.get('scenario') else set()}
+            if item['brand']:
+                extra_brands.add(item['brand'])
             extra_categories.add(item['category'])
             matching.discard(key)
-            if ((not brand.strip() or brand.strip().casefold() == item['brand'].casefold())
+            if ((not brand.strip() or not item['brand'] or brand.strip().casefold() == item['brand'].casefold())
                     and (not category.strip() or category.strip() == item['category'])):
                 matching.add(key)
         filters = {'brands': _brand_options(set(filters['brands']) | extra_brands),
@@ -136,10 +142,15 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
     if brand.strip() or category.strip():
         query = query.where(VerifiedReplyText.id.in_(matching))
     if search.strip():
+        complaint = (case({key: item.get('complaint', '') for key, item in manual.items()},
+                          value=VerifiedReplyText.id, else_='') if manual else None)
         if IS_SQLITE:
-            query = query.where(func.unicode_casefold(text).contains(search.strip().casefold(), autoescape=True))
+            needle, fold = search.strip().casefold(), func.unicode_casefold
         else:
-            query = query.where(func.lower(text).contains(search.strip().lower(), autoescape=True))
+            needle, fold = search.strip().lower(), func.lower
+        text_match = fold(text).contains(needle, autoescape=True)
+        query = query.where(or_(text_match, fold(complaint).contains(needle, autoescape=True)) if complaint is not None
+                            else text_match)
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = db.execute(query.order_by(sort_time.desc(), VerifiedReplyText.id).offset(offset).limit(limit)).mappings().all()
     return {'total': total, 'filters': filters, 'items': [
@@ -147,6 +158,8 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
          'marketplaces': [value for value in REVIEW_MARKETS if row[value] or row['id'] in manual],
          'verified_at': _iso(row['verified_at']) if row['verified_at'] is not None else None,
          'revision': edits.get(row['id'], {}).get('revision', 0), 'manual': row['id'] in manual,
+         'complaint': manual.get(row['id'], {}).get('complaint', ''),
+         'fixedComplaint': bool(manual.get(row['id'], {}).get('scenario')),
          **{key: sorted(counts.get(row['id'], {}).get(key, ())) for key in ('categories', 'products', 'ratings')},
          'brands': _brand_options(counts.get(row['id'], {}).get('brands', ()))}
         for row in rows
@@ -184,27 +197,65 @@ def _lock_edits(db):
                      .execution_options(populate_existing=True))
 
 
-def create_template(db, answer, brand, category):
+def _validated_complaint(complaint, category):
+    from .complaint_templates import complaint_terms
+    from .safety import mask_vin
+
+    complaint = ' '.join(complaint.split())
+    if category == COMPLAINT_CATEGORY and not complaint:
+        raise ValueError('Укажите, на что жалуется покупатель.')
+    if complaint and (complaint != mask_vin(complaint) or len(set(complaint_terms(complaint))) < 2):
+        raise ValueError('Опишите жалобу двумя или более значимыми словами без VIN и FRAME.')
+    return complaint
+
+
+def install_default_complaint_templates(db):
+    from .complaint_templates import BATTERY_WARRANTY
+
+    row = _lock_edits(db)
+    edits = dict(row.value or {})
+    installed = {item.get('scenario') for item in edits.values()}
+    aliases = _template_aliases(edits)
+    for kind, (complaint, _, answer) in BATTERY_WARRANTY.items():
+        if kind in installed:
+            continue
+        template_id = text_id(answer)
+        db.execute(insert()(VerifiedReplyText).values(id=template_id, text=answer)
+                   .on_conflict_do_nothing(index_elements=['id']))
+        key = aliases.get(template_id, template_id)
+        prior = edits.get(key, {})
+        edits[key] = {**prior, 'text': prior.get('text', answer), 'revision': prior.get('revision', 0),
+                      'manual': True, 'brand': '', 'category': COMPLAINT_CATEGORY, 'complaint': complaint,
+                      'scenario': kind, 'created_at': prior.get('created_at', time.time())}
+    if edits != row.value:
+        row.value = edits
+
+
+def create_template(db, answer, brand, category, complaint=''):
     answer = _validated_template_text(answer)
     options = template_creation_options(db)
     brands = {item.casefold(): item for item in options['brands']}
-    brand = brands.get(brand.strip().casefold())
+    brand = brands.get(brand.strip().casefold()) if brand.strip() else ''
     category = category.strip()
-    if not brand or category not in options['categories']:
+    if brand is None or category not in options['categories']:
         raise ValueError('Выберите бренд из каталога и категорию отзыва.')
+    complaint = _validated_complaint(complaint, category)
     row = _lock_edits(db)
     edits = row.value or {}
     template_id = text_id(answer)
-    if template_id in _template_aliases(edits) or not db.scalar(
-            insert()(VerifiedReplyText).values(id=template_id, text=answer)
-            .on_conflict_do_nothing(index_elements=['id']).returning(VerifiedReplyText.id)):
+    template_id = _template_aliases(edits).get(template_id, template_id)
+    prior = edits.get(template_id, {})
+    if prior.get('manual'):
         raise TemplateConflict('Шаблон с таким текстом уже есть в библиотеке.')
-    row.value = {**edits, template_id: {'text': answer, 'revision': 0, 'manual': True,
-                                       'brand': brand, 'category': category, 'created_at': time.time()}}
+    db.execute(insert()(VerifiedReplyText).values(id=template_id, text=answer)
+               .on_conflict_do_nothing(index_elements=['id']))
+    row.value = {**edits, template_id: {**prior, 'text': answer, 'revision': prior.get('revision', -1) + 1,
+                                       'manual': True, 'brand': brand, 'category': category,
+                                       'complaint': complaint, 'created_at': time.time()}}
     return {'id': template_id, 'text': answer}
 
 
-def edit_template(db, template_id, answer, revision):
+def edit_template(db, template_id, answer, revision, complaint=None):
     answer = _validated_template_text(answer)
     row = _lock_edits(db)
     edits = row.value or {}
@@ -218,7 +269,13 @@ def edit_template(db, template_id, answer, revision):
     current = edits.get(template_id, {'revision': 0, 'text': original.text})
     if current['revision'] != revision:
         raise TemplateConflict('Шаблон изменился. Обновите список и повторите правку.')
-    if answer == current['text']:
+    if complaint is not None:
+        if not current.get('manual'):
+            raise ValueError('Сначала добавьте этот ответ как общий шаблон.')
+        complaint = _validated_complaint(complaint, current['category'])
+        if current.get('scenario') and complaint != current.get('complaint', ''):
+            raise ValueError('У этого шаблона задана жалоба на гарантийный талон.')
+    if answer == current['text'] and (complaint is None or complaint == current.get('complaint', '')):
         return current
     target = text_id(answer)
     if target != template_id and aliases.get(target) != template_id and (
@@ -227,6 +284,8 @@ def edit_template(db, template_id, answer, revision):
     previous_ids = set(current.get('aliases', ())) | {text_id(current['text'])}
     updated = {**current, 'text': answer, 'revision': revision + 1,
                'aliases': sorted(previous_ids - {template_id, target})}
+    if complaint is not None:
+        updated['complaint'] = complaint
     row.value = {**edits, template_id: updated}
     return updated
 

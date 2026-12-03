@@ -94,6 +94,11 @@ def review_verified_facts(db, review, product, rules=None):
         holder=review_vent_holder(db,review,product)
         if holder:verified_facts=verified_facts+[holder]
     verified_facts += owner_business_facts(product, rules)
+    from .complaint_templates import BATTERY_WARRANTY, warranty_cases
+    from .review_context import buyer_message
+    for kind in sorted(warranty_cases(buyer_message(review), product)):
+        verified_facts.append({'text': BATTERY_WARRANTY[kind][1], 'source': 'Подтверждено владельцем магазина',
+                               'verification_status': 'VERIFIED', 'source_type': 'owner_business_rule'})
     unique = {}
     for fact in verified_facts:
         unique.setdefault(json.dumps(fact,ensure_ascii=False,sort_keys=True,default=str),fact)

@@ -103,21 +103,37 @@ def load_template(db, review, product, rules, facts, assess, *, previous='', exa
 def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
     from .db import VerifiedReplyContext, setting
     from .owner_reply_policy import local_issues
-    from .verified_reply_library import EDITS_KEY, _review_categories
+    from .verified_reply_library import COMPLAINT_CATEGORY, EDITS_KEY, REVIEW_MARKETS, _review_categories
+    from .complaint_templates import matches_complaint, warranty_cases
+    from .review_context import buyer_message
+    from .reply_policy import analyze_customer_message
 
     edits = setting(db, EDITS_KEY, {})
     if not edits:
         return None
-    if (review.marketplace in ('wb', 'ozon', 'yandex') and product
+    if (review.marketplace in REVIEW_MARKETS and product
             and not review.manual and not review.safety_critical and review.risk == 'NORMAL'):
         brand = (product.brand or '').strip().casefold()
         categories = _review_categories(review)
+        message = buyer_message(review)
         for item in sorted((item for item in edits.values() if item.get('manual')),
-                           key=lambda item: -item['created_at']):
-            if item['brand'].casefold() == brand and item['category'] in categories:
-                reply = item['text']
-                if not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
-                    return reply
+                           key=lambda item: (not bool(item.get('scenario')),
+                                             not bool(item.get('complaint')), not bool(item['brand']),
+                                             -item['created_at'])):
+            if item['brand'] and item['brand'].casefold() != brand:
+                continue
+            if item['category'] != COMPLAINT_CATEGORY and item['category'] not in categories:
+                continue
+            if scenario := item.get('scenario'):
+                if warranty_cases(message, product) != {scenario}:
+                    continue
+            elif item.get('complaint') and not matches_complaint(message, item['complaint']):
+                continue
+            if item.get('complaint') and analyze_customer_message(message, review.rating)['buyer_asks_about_money']:
+                continue
+            reply = item['text']
+            if not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
+                return reply
     edited_ids = [key for key, item in edits.items() if not item.get('manual')]
     if not edited_ids:
         return None
