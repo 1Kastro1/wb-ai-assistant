@@ -1470,6 +1470,12 @@ def queue_scheduled_jobs(current=None):
 
 async def scheduler_maintenance():
     try:
+        def index_existing_review_templates():
+            from .learned_reply_templates import backfill_shared_replies
+            with Session() as db:
+                backfill_shared_replies(db)
+                db.commit()
+        await asyncio.to_thread(index_existing_review_templates)
         with Session() as db:
             schedule = normalize_schedule(setting(db, 'automation_schedule', {}))
         current = time.time()
@@ -2126,6 +2132,15 @@ def product_fact_delete(pid: str, fact_index: int, auth: MARKET_OPERATOR, db: DB
 def stats(auth: AUTH, db: DB, days: int = 0, product_id: str = ''):
     store = active_store(db, auth)
     return cached_read(db, ('analytics', store, days, product_id), lambda: analytics(db, days, product_id, store))
+
+
+@app.get('/dashboard/incoming')
+def dashboard_incoming(auth: AUTH, db: DB, store_id: str, period: Literal['today', 'week', 'month'] = 'today'):
+    from .incoming_volume import incoming_volume
+
+    if not db.get(StoreProfile, store_id):
+        raise HTTPException(404, 'Магазин не найден')
+    return incoming_volume(db, store_id, period)
 
 
 @app.get('/analytics/marketplaces')

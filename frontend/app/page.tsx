@@ -13,6 +13,7 @@ import OperationsCenter from './OperationsCenter';
 import NotificationInbox from './NotificationInbox';
 import {topicLabels} from './operations.mjs';
 import HomeWelcome from './HomeWelcome';
+import HomeIncoming from './HomeIncoming';
 import ReviewFilters from './ReviewFilters';
 import ReviewAnswerTabs from './ReviewAnswerTabs';
 import {emptyReviewFilters,normalizeReviewFilters,negativeProductFilters,reviewFilterParams,reviewFilterCount,legacyReviewFilters,reviewAnswerFilters} from './review-filters.mjs';
@@ -64,7 +65,7 @@ import {batchProgressJob} from './batch-progress.mjs';
 import './operations.css';
 import './reviews-workspace.css';
 import './workspace-unified.css';
-import './home-questions.css';
+import './home-incoming.css';
 import ScopeField from './ScopeField';
 import AccessEditor from './AccessEditor';
 import {publicationModeText,permissionLabel,scopeLabel} from './presentation.mjs';
@@ -107,6 +108,7 @@ export default function App() {
   const isRegistrationApprover=currentUser.role==='owner'&&currentUser.username==='ismailov.kamil';
   const [resourceTimes,setResourceTimes]=useState<Row>({});
   const [sectionLoading,setSectionLoading]=useState(false),[sectionError,setSectionError]=useState(''),[viewReady,setViewReady]=useState(''),[reviewLoading,setReviewLoading]=useState(false),[reviewLoadError,setReviewLoadError]=useState('');
+  const [homeChartRefresh,setHomeChartRefresh]=useState(0);
   const [draftWorking,setDraftWorking]=useState<Row>({}),[reviewOperations,setReviewOperations]=useState<Row>({}),[pendingEdits,setPendingEdits]=useState<Row>({}),[generationMetrics,setGenerationMetrics]=useState<Row|null>(null),[batchJob,setBatchJob]=useState<Row|null>(null),[batchBusy,setBatchBusy]=useState(false);
   const attentionStore=useRef('');
   const draftLocks=useRef(new Set<string>()),operationCount=useRef(0),sectionSequence=useRef(0),scrollReady=useRef(false),restoredScope=useRef(''),viewPreferences=useRef<Row>({scroll:{}}),reviewViews=useRef(new Map<string,Row>()),draftFlushers=useRef(new Map<string,()=>Promise<any>>()),workspaceLoader=useRef<any>(null),visibleScope=useRef('');
@@ -428,15 +430,6 @@ export default function App() {
   const productSync=syncSummary('products'),reviewSync=syncSummary('reviews'),questionSync=syncSummary('questions');
   const reviewsStale = !lastReviewsAt || Date.now() - lastReviewsAt.getTime() > 24 * 3600 * 1000;
   const openReviews = () => { const view=context.last_result_ids?.length?'context':filter; if(view==='context')setFilter(view);setPage('Отзывы');void run(()=>findReviews(0,false,view)); };
-  function openQuestionQueue(status:'unanswered'|'draft') {
-    viewPreferences.current.scroll={...viewPreferences.current.scroll,'Вопросы':0};
-    setQuestionQuery('');
-    setQuestionFilter(status);
-    setQuestionKind('');
-    setSelectedQuestions([]);
-    setPage('Вопросы');
-  }
-  const homeQuestionStats:Row = viewReady===viewKey ? questionStats : {};
   const openAttention = () => { setFilter('negative'); setPage('Отзывы'); void run(()=>findReviews(0,false,'negative')); };
 
   if (!ready) return <StartupScreen phase={startupPhase} error={startupError} onRetry={()=>window.location.reload()}/>;
@@ -453,7 +446,9 @@ export default function App() {
       {page === 'Ассистент' && <div className="assistant-layout"><section className="chat"><div className="section-title"><div><p className="eyebrow">ПОМОЩНИК ВАШЕЙ КОМАНДЫ</p><h1>Ассистент маркетплейсов</h1></div><div className="button-row"><button className="subtle" onClick={() => {setConversation(null); setMessages([]); setContext({});}}>＋ Новый разговор</button></div></div><div className="chat-scroll">{!assistantEnabled&&<div className="notice"><b>Ассистент отключён владельцем.</b> Чат, голос и генерация новых ответов приостановлены.</div>}{messages.length === 0 ? <div className="welcome"><div className="spark">✦</div><h2>С чего начнём сегодня?</h2><p>Помогу разобраться с отзывами и вопросами покупателей,<br/>подготовить точные и дружелюбные ответы.</p><div className="suggestions">{['Что сегодня требует внимания?', 'Покажи отзывы без ответа', 'Покажи пять негативных отзывов', 'Какие ответы ждут подтверждения?'].map((t, i) => <button key={t} disabled={busy||!assistantEnabled} onClick={() => send(t)}><span>{['◷', '▤', '⚑', '⊙'][i]}</span>{t}<b>↗</b></button>)}</div><div className="private-note">⛨ Переписка хранится в общей базе приложения.</div></div> : messages.map((m, i) => <div key={i} className={'message ' + m.role}><div className="message-avatar">{m.role === 'assistant' ? '✦' : 'М'}</div><div className="message-content"><b>{m.role === 'assistant' ? 'Ассистент' : 'Вы'}</b><p>{m.text}</p>{m.role==='assistant'&&<button className="speak-message" disabled={!assistantEnabled||!voice.tts||voiceBusy} onClick={()=>speakText(m.text)}>🔊 Озвучить</button>}</div></div>)}{context.last_result_ids?.length > 0 && <button className="inline-action" onClick={openReviews}>Открыть найденные отзывы ({context.last_result_ids.length}) →</button>}</div><form className="composer" onSubmit={e => {e.preventDefault(); send();}}><textarea disabled={!assistantEnabled} placeholder={assistantEnabled?"Напишите, что нужно сделать…":"Ассистент отключён"} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => {if(e.key === 'Enter' && !e.shiftKey) {e.preventDefault(); if(!busy) send();}}} /><div><small>{recording?'Говорите — я слушаю…':voiceBusy?'Ассистент говорит…':wakeAwake?'Диалог активен · я слушаю':wakeEnabled?'Микрофон активен · скажите «Брат»':ai.available===true ? `${ai.selected} · на сервере приложения` : ai.available===false?'AI на сервере недоступен':'Проверяем готовность AI…'}<span className={'dot '+(recording?'recording':'')} /></small><div className="composer-actions"><button type="button" className={'voice-toggle '+(voiceEnabled?'active':'')} disabled={!assistantEnabled||!voice.tts} onClick={toggleVoice} aria-label={voiceEnabled?'Выключить озвучивание':'Включить озвучивание'}>{voiceEnabled?'🔊':'🔇'}</button><button type="button" className={'microphone '+(recording?'active':'')} disabled={!assistantEnabled||busy||voiceBusy||!voice.stt||wakeEnabled} onClick={recording?stopRecording:startRecording} aria-label={recording?'Остановить запись':'Говорить с ассистентом'}>{recording?'■':'🎙'}</button><button className="send" disabled={!assistantEnabled||busy || !input.trim()} aria-label="Отправить сообщение">↑</button></div></div></form><small className="composer-note">{wakeEnabled?'Скажите «Брат». После ответа продолжайте разговор без повторения ключевого слова.':'Разрешите микрофон в браузере и обновите страницу для голосовой активации.'}</small></section><aside className="context-panel"><p className="eyebrow">КОНТЕКСТ МАГАЗИНА</p><h3>На вашем контроле</h3><div className="context-stat"><span>Без ответа</span><b>{stats.unanswered ?? '—'}</b></div><div className="context-stat"><span>Вопросы без ответа</span><b>{questionStats.unanswered ?? '—'}</b></div><div className="context-stat"><span>Ручная проверка</span><b className="orange">{stats.manual ?? '—'}</b></div><div className="context-stat"><span>Черновики</span><b>{stats.drafts ?? '—'}</b></div><button className="subtle full" onClick={() => setPage('Главная')}>Открыть обзор →</button><hr/><div className="context-note"><span>⛨</span><b>Решения остаются за вами</b><p>{publicationModeText(security,activeStore.publication_state)}</p></div><hr/><details className="conversation-history"><summary>История разговоров ({conversations.length})</summary>{conversations.length ? conversations.map(c => <div className="conversation" key={c.id}><button onClick={() => run(async () => {setConversation(c.id); setMessages(await api('/conversations/' + c.id)); setContext(c.context);})}>{c.title}</button><button aria-label="Переименовать разговор" onClick={async()=>{const title=await askText('Название разговора',c.title);if(title)run(async()=>{await api('/conversations/'+c.id,'PATCH',{title});await refresh();});}}>✎</button><button aria-label="Удалить разговор" onClick={() => run(async () => {await api('/conversations/' + c.id, 'DELETE'); if(conversation === c.id){setConversation(null);setMessages([]);} await refresh();})}>×</button></div>) : <p className="muted">Здесь появятся ваши разговоры.</p>}</details></aside></div>}
 
       {page === 'Главная' && <section className="home-dashboard">
-        <HomeWelcome store={activeStore.name} busy={busy} onReviews={openReviews} onRefresh={()=>runWithResult(()=>refresh())}/><div className="home-section-heading"><div><span className="eyebrow">ВЫБРАННЫЙ МАГАЗИН</span><h2>Сегодня в фокусе</h2></div><span role={sectionLoading?'status':undefined}>{sectionLoading?'Обновляем показатели…':'От задачи — к действию'}</span></div>
+        <HomeWelcome store={activeStore.name} busy={busy} onReviews={openReviews} onRefresh={()=>runWithResult(async()=>{setHomeChartRefresh(value=>value+1);await refresh()})}/>
+        {activeStore.id&&<HomeIncoming storeId={activeStore.id} refreshToken={homeChartRefresh}/>}
+        <div className="home-section-heading home-load-heading"><h2>В работе</h2>{sectionLoading&&<span role="status">Обновляем показатели…</span>}</div>
         <div className="readiness-grid">
           <button className="readiness-card" onClick={()=>{setFilter('all');setPage('Отзывы')}}><span className="readiness-icon neutral"><AppIcon name="Отзывы"/></span><div><small>Нужны ответы</small><strong><AnimatedNumber value={stats.unanswered}/></strong><p>Отзывы без опубликованного ответа</p></div><b>→</b></button>
           <button className="readiness-card" onClick={()=>{setFilter('manual');setPage('Отзывы')}}><span className="readiness-icon amber"><AppIcon name="Уведомления"/></span><div><small>Ручная проверка</small><strong><AnimatedNumber value={stats.manual}/></strong><p>Обращения, требующие внимания</p></div><b>→</b></button>
@@ -461,27 +456,6 @@ export default function App() {
           <button className="readiness-card" onClick={()=>{setSettingsTab('connections');setPage('Настройки')}}><span className={'readiness-icon '+(stats.failed_jobs?'red':'neutral')}><AppIcon name="История действий"/></span><div><small>Ошибки обработки</small><strong><AnimatedNumber value={stats.failed_jobs}/></strong><p>Неуспешные задания магазина</p></div><b>→</b></button>
         </div>
 
-        {activeStore.id&&<section className="home-questions" aria-labelledby="home-questions-title">
-          <div className="home-questions-heading">
-            <span className="home-questions-icon"><AppIcon name="Вопросы"/></span>
-            <div>
-              <h2 id="home-questions-title">Вопросы покупателей</h2>
-              <p>{resourceTimes.questionStats?.stale?'Показаны данные последнего обновления':'Очередь выбранного магазина'}</p>
-            </div>
-          </div>
-          <div className="home-questions-queues">
-            <button type="button" className="home-question-queue" onClick={()=>openQuestionQueue('unanswered')}>
-              <span><b>Без ответа</b><small>Все неопубликованные</small></span>
-              {typeof homeQuestionStats.unanswered==='number'&&<strong>{homeQuestionStats.unanswered.toLocaleString('ru-RU')}</strong>}
-              <span className="home-question-arrow" aria-hidden="true">→</span>
-            </button>
-            <button type="button" className="home-question-queue" onClick={()=>openQuestionQueue('draft')}>
-              <span><b>С черновиком</b><small>Ответ уже подготовлен</small></span>
-              {typeof homeQuestionStats.drafts==='number'&&<strong>{homeQuestionStats.drafts.toLocaleString('ru-RU')}</strong>}
-              <span className="home-question-arrow" aria-hidden="true">→</span>
-            </button>
-          </div>
-        </section>}
         <OperationsCenter onAttention={(id)=>void run(async()=>{if(id!==stores.active){attentionStore.current=id;try{await selectStore(id)}catch(error){attentionStore.current='';throw error}return}setQuery('');setReviewFilters(emptyReviewFilters());setFilter('attention');setSelected([]);setPage('Отзывы')})} initial={system} stale={reviewsStale} lastSync={lastReviewsAt} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
       </section>}
 

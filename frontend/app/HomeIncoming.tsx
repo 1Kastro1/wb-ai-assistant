@@ -1,0 +1,138 @@
+'use client';
+
+import {useEffect,useRef,useState} from 'react';
+import type {KeyboardEvent,PointerEvent} from 'react';
+import {api} from './client';
+
+const periods = {today:'Сегодня',week:'Неделя',month:'Месяц'} as const;
+type Period = keyof typeof periods;
+type Bucket = {start:string;reviews:number;questions:number};
+type Incoming = {period:Period;buckets:Bucket[];totals:{reviews:number;questions:number};updated_at:string};
+const number = new Intl.NumberFormat('ru-RU');
+const hour = new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
+const day = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',timeZone:'Europe/Moscow'});
+const fullDay = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',timeZone:'Europe/Moscow'});
+const series = [{key:'reviews',label:'Отзывы'},{key:'questions',label:'Вопросы'}] as const;
+
+function tickStep(max:number){
+ const magnitude=10**Math.floor(Math.log10(Math.max(1,max/4)));
+ return ([1,2,5,10].find(value=>value*magnitude>=max/4)??10)*magnitude;
+}
+
+function TrafficPlot({buckets,period}:{buckets:Bucket[];period:Period}){
+ const container=useRef<HTMLDivElement>(null);
+ const [width,setWidth]=useState(640),[active,setActive]=useState<number|null>(null);
+ useEffect(()=>{
+  const element=container.current;
+  if(!element)return;
+  const observer=new ResizeObserver(([entry])=>setWidth(Math.max(220,Math.round(entry.contentRect.width))));
+  observer.observe(element);
+  return()=>observer.disconnect();
+ },[]);
+ const top=12,bottom=178,right=width-12;
+ const step=tickStep(Math.max(1,...buckets.flatMap(bucket=>[bucket.reviews,bucket.questions])));
+ const axisMaximum=step*4;
+ const left=Math.max(36,number.format(axisMaximum).length*7+12);
+ const x=(index:number)=>buckets.length<2?(left+right)/2:left+(right-left)*index/(buckets.length-1);
+ const y=(value:number)=>bottom-(bottom-top)*value/axisMaximum;
+ const lines=series.map(item=>buckets.map((bucket,index)=>[x(index),y(bucket[item.key])].join(',')).join(' '));
+ const label=(index:number)=> (period==='today'?hour:day).format(new Date(buckets[index].start));
+ const maxLabels=Math.max(2,Math.floor((right-left)/72));
+ const interval=Math.max(1,Math.ceil((buckets.length-1)/(maxLabels-1)));
+ const focused=active===null?null:buckets[active];
+ const focusedX=active===null?left:x(active);
+ function selectPoint(event:PointerEvent<SVGSVGElement>){
+  if(!buckets.length)return;
+  const bounds=event.currentTarget.getBoundingClientRect();
+  const position=(event.clientX-bounds.left)*width/bounds.width;
+  setActive(Math.min(buckets.length-1,Math.max(0,Math.round((position-left)/(right-left)*(buckets.length-1)))));
+ }
+ function moveSelection(event:KeyboardEvent<SVGSVGElement>){
+  if(event.key==='Escape'){setActive(null);return}
+  if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)||!buckets.length)return;
+  event.preventDefault();
+  setActive(current=>event.key==='Home'?0:event.key==='End'?buckets.length-1:
+   Math.min(buckets.length-1,Math.max(0,(current??(event.key==='ArrowRight'?-1:buckets.length))+(event.key==='ArrowRight'?1:-1))));
+ }
+ return <div className="incoming-plot" ref={container}>
+  <svg width="100%" height="208" viewBox={`0 0 ${width} 208`} role="img" aria-label="График входящих отзывов и вопросов. Для просмотра точек используйте стрелки."
+   tabIndex={0} onPointerMove={selectPoint} onPointerDown={selectPoint} onPointerLeave={event=>{if(event.pointerType==='mouse')setActive(null)}} onKeyDown={moveSelection} onBlur={()=>setActive(null)}>
+   {[0,1,2,3,4].map(tick=><g key={tick}>
+    <line className="incoming-grid" x1={left} x2={right} y1={y(tick*step)} y2={y(tick*step)}/>
+    <text className="incoming-tick" x={left-8} y={y(tick*step)} textAnchor="end" dominantBaseline="middle">{number.format(tick*step)}</text>
+   </g>)}
+   {buckets.map((point,index)=>{
+    const last=buckets.length-1;
+    const show=index===0||index===last||(index%interval===0&&last-index>=interval/2);
+    return show&&<text key={point.start} className="incoming-tick" x={x(index)} y={199} textAnchor={index===0&&last?'start':index===last&&last?'end':'middle'}>{label(index)}</text>;
+   })}
+   {buckets.length>1&&<polygon className="incoming-area" points={`${x(0)},${bottom} ${lines[0]} ${x(buckets.length-1)},${bottom}`}/>}
+   {series.map((item,index)=><g key={item.key} className={`incoming-series ${item.key}`}>
+    <polyline points={lines[index]} fill="none" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>
+    {buckets.length===1&&<circle cx={x(0)} cy={y(buckets[0][item.key])} r="4"/>}
+   </g>)}
+   {focused&&<g>
+    <line className="incoming-guide" x1={focusedX} x2={focusedX} y1={top} y2={bottom}/>
+    {series.map(item=><circle key={item.key} className={`incoming-marker ${item.key}`} cx={focusedX} cy={y(focused[item.key])} r="4.5"/>)}
+   </g>}
+  </svg>
+  {focused&&active!==null&&<div className="incoming-tooltip" style={focusedX>width/2?{right:width-focusedX+10}:{left:focusedX+10}} role="status">
+   <b>{period==='today'?label(active):fullDay.format(new Date(focused.start))}</b>
+   {series.map(item=><span key={item.key}><i className={`incoming-dot ${item.key}`}/>{item.label}<strong>{number.format(focused[item.key])}</strong></span>)}
+  </div>}
+ </div>;
+}
+
+export default function HomeIncoming({storeId,refreshToken}:{storeId:string;refreshToken:number}){
+ const [period,setPeriod]=useState<Period>('today');
+ const [revision,setRevision]=useState(0);
+ const [result,setResult]=useState<{key:string;data:Incoming}|null>(null);
+ const [failed,setFailed]=useState('');
+ const key=storeId+':'+period;
+ const data=result?.key===key?result.data:null;
+ useEffect(()=>{
+  let active=true,running=false;
+  async function load(){
+   if(running||document.hidden)return;
+   running=true;
+   try{
+    const params=new URLSearchParams({store_id:storeId,period});
+    const incoming:Incoming=await api('/dashboard/incoming?'+params,'GET',undefined,15000);
+    if(active){setResult({key,data:incoming});setFailed('')}
+   }catch{if(active)setFailed(key)}
+   finally{running=false}
+  }
+  void load();
+  const timer=window.setInterval(load,60000);
+  document.addEventListener('visibilitychange',load);
+  return()=>{active=false;window.clearInterval(timer);document.removeEventListener('visibilitychange',load)};
+ },[storeId,period,key,revision,refreshToken]);
+ const error=failed===key;
+ const empty=data&&data.totals.reviews===0&&data.totals.questions===0;
+ return <section className="home-incoming" aria-labelledby="incoming-heading">
+  <div className="incoming-header">
+   <div><h2 id="incoming-heading">Входящие обращения</h2><p>{period==='today'?'По часам · время Москвы':'По дням · время Москвы'}</p></div>
+   <div className="incoming-periods" role="group" aria-label="Период графика">
+    {(Object.keys(periods) as Period[]).map(value=><button type="button" key={value} aria-pressed={period===value}
+     onClick={()=>{setPeriod(value);setFailed('')}}>{periods[value]}</button>)}
+   </div>
+  </div>
+  <div className="incoming-counts">
+   {series.map(item=><div key={item.key} className="incoming-count">
+    <span><i className={`incoming-dot ${item.key}`}/>{item.label}</span>
+    <strong>{data?number.format(data.totals[item.key]):'—'}</strong>
+   </div>)}
+  </div>
+  {error&&<p className="incoming-error" role="status">{data?'Не удалось обновить график. Показаны последние данные.':'График временно недоступен.'}
+   <button type="button" onClick={()=>{setFailed('');setRevision(value=>value+1)}}>Повторить</button></p>}
+  {data?<TrafficPlot key={key} buckets={data.buckets} period={period}/>:!error&&<div className="incoming-loading" role="status">Загружаем обращения…</div>}
+  {data&&<footer className="incoming-footer">
+   <details><summary>Данные по {period==='today'?'часам':'дням'}</summary>
+    <div className="incoming-table"><table><thead><tr><th scope="col">{period==='today'?'Время':'Дата'}</th><th scope="col">Отзывы</th><th scope="col">Вопросы</th></tr></thead>
+     <tbody>{data.buckets.map(bucket=><tr key={bucket.start}><th scope="row">{(period==='today'?hour:day).format(new Date(bucket.start))}</th><td>{number.format(bucket.reviews)}</td><td>{number.format(bucket.questions)}</td></tr>)}</tbody>
+    </table></div>
+   </details>
+   <span>{empty?'За период новых обращений нет':`Обновлено в ${hour.format(new Date(data.updated_at))}`}</span>
+  </footer>}
+ </section>;
+}
