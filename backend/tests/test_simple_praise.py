@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 from app import rule_execution as execution
 from app.db import Session, Product, Review, Memory, Draft, Action
-from app.services import generate_draft
+from app.services import assess_reply, generate_draft
 from app.owner_reply_policy import enforce_owner_rules
 
 
@@ -49,6 +49,10 @@ def test_reviewed_praise_uses_no_model_and_unknown_rule_opts_out(client,monkeypa
         result=asyncio.run(generate_draft(db,'r'))
         assert result['quality']['passed'] and result['quality']['owner_rules']['verification_method']=='local_positive', str(result['quality'])
         assert any(word in result['text'].lower() for word in ('аромат','запах'))
+        review, product = db.get(Review, 'r'), db.get(Product, 'p')
+        for revision in range(3):
+            candidate = execution.positive_template(review, [text], revision, product=product)
+            assert assess_reply(review, product, candidate)['passed']
         assert not db.get(Review,'r').is_answered and not list(db.query(Action))
         assert execution.positive_template(db.get(Review,'r'),[text,'Всегда называй номер партии.'],product=db.get(Product,'p')) is None
     judge.assert_not_awaited()
