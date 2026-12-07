@@ -218,7 +218,7 @@ def _validated_complaint(complaint, category):
     if category == COMPLAINT_CATEGORY and not complaint:
         raise ValueError('Укажите, на что жалуется покупатель.')
     if complaint and (complaint != mask_vin(complaint) or len(set(complaint_terms(complaint))) < 2):
-        raise ValueError('Опишите жалобу двумя или более значимыми словами без VIN и FRAME.')
+        raise ValueError('Укажите тему отзыва двумя или более значимыми словами без VIN и FRAME.')
     return complaint
 
 

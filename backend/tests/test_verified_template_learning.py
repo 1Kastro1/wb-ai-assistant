@@ -143,6 +143,27 @@ def test_owner_creates_and_edits_a_scoped_unverified_template(client):
     assert items[0]['brands'] == ['EIKOSHA'] and items[0]['verified_at'] is None
 
 
+def test_positive_template_can_match_what_buyer_liked(client):
+    from app.learned_reply_templates import edited_candidate
+
+    text = 'Здравствуйте! Спасибо за отзыв. Рады, что доставка была быстрой!'
+    with Session() as db:
+        seed(db)
+    url = '/review-library/templates'
+    assert client.post(url, json={'text': text, 'category': 'Положительный отзыв',
+                                  'complaint': 'быстрая доставка'}).status_code == 201
+    with Session() as db:
+        product = db.get(Product, 'p')
+        for market in ('wb', 'ozon', 'yandex'):
+            review = Review(marketplace=market, rating=5, risk='NORMAL', text='Доставка быстрая, всё отлично!')
+            assess = lambda value: {'passed': value == text}
+            assert edited_candidate(db, review, product, [], [], assess) == text
+            review.text = 'Доставка быстрая, но товар пришёл сломанным.'
+            assert not edited_candidate(db, review, product, [], [], assess)
+            review.text = 'Хорошо упаковано, всё отлично!'
+            assert not edited_candidate(db, review, product, [], [], assess)
+
+
 def test_complaint_template_uses_existing_body_across_marketplaces(client):
     from app.learned_reply_templates import edited_candidate
     from app.verified_reply_library import COMPLAINT_CATEGORY, remember
