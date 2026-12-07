@@ -56,7 +56,7 @@ export default function ReviewComplaint({reviewId, assistantEnabled}:{reviewId:s
       </label>
       <button type="button" className="subtle" disabled={!draft.reason||!assistantEnabled||Boolean(busy)}
         onClick={()=>void run('Ollama проверяет основание…',async()=>{
-          const result=await api(path+'/suggest','POST',{reason:draft.reason,evidence:draft.evidence},35000);
+          const result=await api(path+'/suggest','POST',{reason:draft.reason,evidence:draft.evidence},75000);
           if(result.text) setDraft(current=>({...current,text:result.text}));
           setNotice(result.reasoning||(result.text?'Проверьте факты и отредактируйте черновик перед подачей.':''));
         })}>Предложить текст с Ollama</button>
