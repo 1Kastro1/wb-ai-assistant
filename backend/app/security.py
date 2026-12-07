@@ -74,6 +74,7 @@ class EgressGuard:
     ENDPOINTS = {
         ('ollama', 'health'): ('GET', 'http://127.0.0.1:11434/api/tags'),
         ('ollama', 'chat'): ('POST', 'http://127.0.0.1:11434/api/chat'),
+        ('ollama', 'complaint_chat'): ('POST', 'http://127.0.0.1:11434/api/chat'),
         ('wb', 'reviews'): ('GET', 'https://feedbacks-api.wildberries.ru/api/v1/feedbacks'),
         ('wb', 'ping'): ('GET', 'https://feedbacks-api.wildberries.ru/ping'),
         ('wb', 'review'): ('GET', 'https://feedbacks-api.wildberries.ru/api/v1/feedback'),
@@ -110,6 +111,7 @@ class EgressGuard:
     if os.environ.get('WB_CONTAINER') == '1':
         ENDPOINTS[('ollama','health')] = ('GET','http://ollama:11434/api/tags')
         ENDPOINTS[('ollama','chat')] = ('POST','http://ollama:11434/api/chat')
+        ENDPOINTS[('ollama','complaint_chat')] = ('POST','http://ollama-complaints:11434/api/chat')
 
     def __init__(self, transport=None):
         self.transport = transport

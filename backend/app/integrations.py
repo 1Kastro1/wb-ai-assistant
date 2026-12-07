@@ -21,6 +21,23 @@ class OllamaProvider:
     async def list_models(self):
         return (await self.health_check()).get('models', [])
 
+    async def complaint_choice(self, messages, choices):
+        schema = {'type': 'object', 'properties': {'choice': {'type': 'integer', 'enum': choices}},
+                  'required': ['choice'], 'additionalProperties': False}
+        from .model_context import request_tokens
+        if request_tokens(messages, schema, predict=20) > 4096:
+            raise ValueError('Уточните и сократите подтверждённые обстоятельства.')
+        result = await guard.request('ollama', 'complaint_chat', timeout_seconds=45, body={
+            'model': 'qwen3:1.7b', 'messages': messages, 'format': schema, 'stream': False,
+            'think': False, 'options': {'num_ctx': 4096, 'num_predict': 20, 'num_thread': 1, 'temperature': 0},
+        })
+        if result.get('done_reason') == 'length':
+            raise ValueError('Модель не завершила выбор основания.')
+        choice = json.loads(result['message']['content'])['choice']
+        if type(choice) is not int or choice not in choices:
+            raise ValueError('Модель вернула неизвестное основание.')
+        return choice
+
     async def chat(self, messages, schema=None, *, task=None, timeout_seconds=None):
         from .model_router import ModelRouter
         messages = [dict(message) for message in messages]

@@ -1,6 +1,6 @@
 from unittest.mock import AsyncMock
 
-from app.db import Review, Session
+from app.db import Review, Session, Setting
 from app.integrations import ollama
 
 
@@ -25,13 +25,14 @@ def test_mismatch_without_evidence_and_model_draft(client, seeded, monkeypatch):
     with Session() as db:
         db.get(Review, 'r1').text = 'Не подошёл по размеру'
         db.commit()
-    model = AsyncMock(return_value={'text': TEXT, 'reasoning': 'Проверьте перед отправкой.'})
-    monkeypatch.setattr(ollama, 'structured', model)
+    model = AsyncMock(return_value=1)
+    monkeypatch.setattr(ollama, 'complaint_choice', model)
     response = client.post(PATH+'/suggest', json={'reason': 'other'})
     assert response.status_code == 200 and response.json()['text'] == ''
     model.assert_not_awaited()
     response = client.post(PATH+'/suggest', json={'reason': 'other', 'evidence': 'Приложена выписка каталога.'})
-    assert response.status_code == 200 and response.json()['text'] == TEXT
+    assert response.status_code == 200 and 'Приложена выписка каталога.' in response.json()['text']
+    assert response.json()['source'] == 'ollama'
     model.assert_awaited_once()
     assert client.get(PATH).json()['draft'] is None
     model.side_effect = TimeoutError
@@ -42,3 +43,19 @@ def test_mismatch_without_evidence_and_model_draft(client, seeded, monkeypatch):
     fallback = client.post(PATH+'/suggest', json={'reason': 'spam'}).json()
     assert 'рекламы' in fallback['text'] and 'не подготовила' in fallback['reasoning']
     assert 'example.com' not in fallback['text']
+
+
+def test_review_complaints_list_filters_status_and_keeps_legacy_records(client, seeded):
+    with Session() as db:
+        db.add(Setting(key='review-complaint:r1', value={
+            'reason': 'profanity', 'text': '', 'revision': 1, 'submitted': True,
+        }))
+        db.commit()
+    endpoint = '/review-complaints'
+    assert client.get(endpoint, params={'status': 'pending'}).json()['items'][0]['status'] == 'pending'
+    assert client.get(endpoint, params={'status': 'resolved'}).json()['items'] == []
+    for revision, status in enumerate(('approved', 'rejected'), start=1):
+        response = client.put(PATH, json={'reason': 'profanity', 'text': '', 'revision': revision, 'status': status})
+        assert response.status_code == 200
+        assert client.get(endpoint, params={'status': 'pending'}).json()['items'] == []
+        assert client.get(endpoint, params={'status': 'resolved'}).json()['items'][0]['status'] == status

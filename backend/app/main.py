@@ -2374,8 +2374,10 @@ class ReviewComplaintInput(Payload):
 
 
 class ReviewComplaintDraft(ReviewComplaintInput):
-    text: str = Field(min_length=50, max_length=1000)
+    text: str = Field(max_length=1000)
     revision: int = Field(default=0, ge=0)
+    submitted: bool | None = None
+    status: Literal['draft', 'pending', 'approved', 'rejected'] | None = None
 
 
 def complaint_review(db, auth, review_id, *, lock=False):
@@ -2396,6 +2398,36 @@ def get_review_complaint(review_id: str, auth: MARKET_OPERATOR, db: DB):
     return {'reasons': REASONS, 'draft': setting(db, draft_key(review), None)}
 
 
+@app.get('/review-complaints')
+def list_review_complaints(auth: MARKET_OPERATOR, db: DB,
+                           status: Literal['all', 'draft', 'pending', 'resolved', 'approved', 'rejected'] = 'all',
+                           offset: Annotated[int, Query(ge=0)] = 0,
+                           limit: Annotated[int, Query(ge=1, le=50)] = 20):
+    from .review_complaints import REASONS, complaint_status
+    store = db.get(StoreProfile, active_store(db, auth))
+    can_operate_store(auth, store)
+    if store.provider != 'wb':
+        return {'items': [], 'has_more': False}
+    complaint_state = func.coalesce(Setting.value['status'].as_string(), case(
+        (Setting.value['submitted'].as_boolean().is_(True), 'pending'), else_='draft'))
+    query = select(Setting.value, Product.name, Review).select_from(Setting).join(
+        Review, Setting.key == ('review-complaint:' + Review.id)
+    ).join(Product, Product.id == Review.product_id).where(
+        Setting.key.startswith('review-complaint:'), Review.wb_account_id == store.id, Review.marketplace == 'wb')
+    if status == 'resolved':
+        query = query.where(complaint_state.in_(('approved', 'rejected')))
+    elif status != 'all':
+        query = query.where(complaint_state == status)
+    rows = db.execute(query.order_by(Setting.value['updated_at'].as_string().desc().nulls_last(), Review.id)
+                      .offset(offset).limit(limit + 1)).all()
+    return {'has_more': len(rows) > limit, 'items': [
+        {'id': review.id, 'product': name, 'rating': review.rating, 'date': review.created_at,
+         'reason': REASONS.get(value.get('reason'), 'Другое'), 'text': value['text'],
+         'status': complaint_status(value), 'updated_at': value.get('updated_at')}
+        for value, name, review in rows[:limit]
+    ]}
+
+
 @app.post('/reviews/{review_id}/complaint/suggest')
 async def suggest_review_complaint(review_id: str, body: ReviewComplaintInput, auth: MARKET_OPERATOR, db: DB):
     from .review_complaints import suggest
@@ -2411,16 +2443,23 @@ async def suggest_review_complaint(review_id: str, body: ReviewComplaintInput, a
 
 @app.put('/reviews/{review_id}/complaint')
 def save_review_complaint(review_id: str, body: ReviewComplaintDraft, auth: MARKET_OPERATOR, db: DB):
-    from .review_complaints import clean_text, draft_key
+    from .review_complaints import clean_text, complaint_status, draft_key
     review = complaint_review(db, auth, review_id, lock=True)
     key = draft_key(review)
-    revision = (setting(db, key, {}) or {}).get('revision', 0)
+    previous = setting(db, key, {}) or {}
+    revision = previous.get('revision', 0)
     if body.revision != revision:
         raise HTTPException(409, 'Жалоба изменилась в другой вкладке. Скопируйте свои правки и откройте форму заново.')
     text = clean_text(body.text)
-    if not 50 <= len(text) <= 1000:
+    status = body.status
+    if status is None:
+        status = complaint_status(previous)
+        if body.submitted is not None and body.submitted != (status != 'draft'):
+            status = 'pending' if body.submitted else 'draft'
+    if status == 'draft' and len(text) < 50:
         raise HTTPException(422, 'Описание жалобы должно содержать от 50 до 1000 символов.')
-    draft = {'reason': body.reason, 'evidence': clean_text(body.evidence), 'text': text, 'revision': revision + 1}
+    draft = {'reason': body.reason, 'evidence': clean_text(body.evidence), 'text': text, 'revision': revision + 1,
+             'status': status, 'submitted': status != 'draft', 'updated_at': now()}
     set_setting(db, key, draft)
     db.commit()
     return draft

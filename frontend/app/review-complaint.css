@@ -40,3 +40,65 @@
   align-items: center;
   gap: 8px 14px;
 }
+
+.review-complaints-list {
+  display: grid;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.review-complaints-toolbar,
+.review-complaints-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.review-complaints-toolbar {
+  justify-content: space-between;
+}
+
+.review-complaints-filters button[aria-pressed="true"] {
+  background: #ede6fa;
+  border-color: #d3bfee;
+  color: #543587;
+}
+
+.complaint-status {
+  display: inline-block;
+  white-space: nowrap;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #eef0f5;
+  color: #4a536a;
+}
+
+.complaint-status.pending { background: #fff1dc; color: #78501b; }
+.complaint-status.approved { background: #e6f4eb; color: #216239; }
+.complaint-status.rejected { background: #fce8e9; color: #9c2a38; }
+.complaint-rating { color: #895014; white-space: nowrap; }
+
+.review-complaints-scroll {
+  overflow: auto;
+}
+
+.review-complaints-table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+}
+
+.review-complaints-table th,
+.review-complaints-table td {
+  padding: 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid #e3dcef;
+}
+
+.review-complaints-table td:nth-child(3) {
+  min-width: 240px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
