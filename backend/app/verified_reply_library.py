@@ -214,11 +214,12 @@ def _validated_complaint(complaint, category):
     from .complaint_templates import complaint_terms
     from .safety import mask_vin
 
-    complaint = ' '.join(complaint.split())
+    phrases = [' '.join(line.split()) for line in complaint.splitlines() if line.strip()]
+    complaint = '\n'.join(phrases)
     if category == COMPLAINT_CATEGORY and not complaint:
         raise ValueError('Укажите, на что жалуется покупатель.')
-    if complaint and (complaint != mask_vin(complaint) or len(set(complaint_terms(complaint))) < 2):
-        raise ValueError('Укажите тему отзыва двумя или более значимыми словами без VIN и FRAME.')
+    if complaint != mask_vin(complaint) or any(len(set(complaint_terms(phrase))) < 2 for phrase in phrases):
+        raise ValueError('Укажите каждую формулировку двумя или более значимыми словами без VIN и FRAME.')
     return complaint
 
 

@@ -22,7 +22,7 @@ from .generation_budget import GenerationBudget, cpu_request_seconds
 from .generation_control import exclusive_generation, FastPathUnavailable, GenerationBusy, ReviewSkipped, record_outcome
 from .owner_reply_rules import matching_owner_rules, owner_business_facts
 from .owner_reply_policy import enforce_owner_rules, attach_rule_quality, saved_rule_quality, constraints
-from .rule_execution import select_rules, positive_template, simple_positive
+from .rule_execution import select_rules, positive_template, simple_positive, scent_praise
 from .reply_policy import analyze_customer_message, missing_complaints, customer_reply_policy, official_support_reply, has_redundant_clarification, semantic_reply_issues
 from .shared_marketplaces import POLICY_VERSION, equivalent_products, shared_counters, internet_fitment_enabled
 from .db import IS_SQLITE
@@ -465,7 +465,7 @@ def assess_reply(review, product, reply, verified_facts=None):
     from .review_context import buyer_message, review_details
     message = buyer_message(review)
     short_first_impression = first_impression(review) and any(thanks in reply for thanks in FIRST_IMPRESSION_THANKS)
-    audited_praise = (message == review.text and simple_positive(review)) or short_first_impression
+    audited_praise = (message == review.text and simple_positive(review)) or scent_praise(review) or short_first_impression
     review_words = set(WORDS.findall(message.lower()))
     if not has_reply_body(reply):
         issues.append('ответ пустой: нужны благодарность и ответ по существу, а не только приветствие и подпись')
@@ -1048,6 +1048,9 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
                             previous=previous_text, exact_answer=edited
                             ) if (edited or buyer_message(review).strip()) and not requested_instruction.strip() else None
     local_positive = positive_template(review, memories, generation_revision, product=product) if not requested_instruction.strip() else None
+    local_scent_praise = bool(local_positive and scent_praise(review))
+    if local_scent_praise and not edited:
+        learned = None
     if local_positive and initial_draft and not edited:
         # Built-in praise already rotates instantly and receives a fresh local
         # verdict. Keep that route rather than alternating older library items.
@@ -1119,7 +1122,7 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     elif shared:
         reply, forced_model = shared, 'shared-review-template-1.0'
         selection_note = 'Подобран шаблон с другой площадки. Ответ проверяется по актуальным правилам магазина.'
-    elif not requested_instruction.strip():
+    elif not requested_instruction.strip() and not local_scent_praise:
         candidate = similar_candidate(db, review, product, memories, verified_facts,
             lambda value: assess_reply(review, product, value, verified_facts), previous=previous_text)
         if candidate:

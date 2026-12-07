@@ -7,6 +7,7 @@ from .safety import mask_vin, validate_reply
 RATING = 'Ответ ошибочно благодарит за высокую оценку при оценке 1–3★.'
 ADAPTER = 'Ответ не упоминает крепление, о котором спросил покупатель.'
 FIRST_IMPRESSION = 'На первые впечатления достаточно короткой благодарности без предположений о сроке работы товара.'
+SCENT_PRAISE = 'В ответе не упомянут аромат, который понравился покупателю.'
 BLOCKED = 'Сначала исправьте подтверждённую ошибку в ответе.'
 UNCHECKED = 'Исправленный ответ ещё не прошёл повторную проверку.'
 
@@ -38,6 +39,9 @@ def confirmed_issue(review, reply):
     answer = normalized(reply)
     if not review.marketplace.endswith('_question'):
         from .reply_policy import first_impression
+        from .rule_execution import scent_praise
+        if scent_praise(review) and not re.search(r'\b(?:аромат\w*|запах\w*|пахнет)\b', answer):
+            return SCENT_PRAISE
         if first_impression(review) and re.search(
                 r'в процессе использования|как долго|сколько (?:будет|прослуж)|аромат уже чувствуется', answer):
             return FIRST_IMPRESSION
@@ -50,6 +54,9 @@ def confirmed_issue(review, reply):
 
 
 def replacement(review, product, issue, facts):
+    if issue == SCENT_PRAISE:
+        from .rule_execution import positive_body
+        return 'Добрый день! ' + positive_body(review)
     if issue == FIRST_IMPRESSION:
         from .reply_policy import first_impression_reply
         return first_impression_reply(review)

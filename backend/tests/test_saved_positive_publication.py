@@ -72,6 +72,34 @@ def test_schedule_recovers_timeout_and_publishes_exact_saved_text_once(client,re
         assert db.get(Review,store+'review').is_answered
         assert len(list(db.scalars(select(Publication).where(Publication.review_id==store+'review'))))==1
 
+
+def test_scent_praise_replaces_queued_generic_reply_and_publishes(client, ready):
+    from app.draft_audit import recheck_step
+    from app.rule_retry import enqueue
+
+    enable(client, publication_questions=False)
+    with Session() as db:
+        install_rules(db)
+        review, draft = db.get(Review, 'ownerreview'), db.get(Draft, 'ownerreview')
+        review.text, review.status = 'Прекрасный аромат', 'manual_review'
+        review.sections = {'comment': review.text}
+        draft.text = draft.original = ('Здравствуйте! Спасибо, что поделились впечатлениями! '
+                                       'Пользуйтесь с удовольствием!\nС уважением ГК Юником.')
+        draft.quality = timed_out()
+        job = enqueue(db, draft, review, manual=True)
+        db.commit()
+        job_id = job.id
+    with patch('app.integrations.ollama.structured', side_effect=AssertionError('No model for scent praise')):
+        asyncio.run(recheck_step(job_id))
+        for jid in jobs():
+            asyncio.run(automatic.run_step(jid))
+    with Session() as db:
+        draft = db.get(Draft, 'ownerreview')
+        assert draft.revision == 10 and draft.quality['owner_rules']['verification_method'] == 'local_positive'
+        assert any(word in draft.text.lower() for word in ('аромат', 'запах'))
+        assert db.get(Review, 'ownerreview').is_answered
+        assert [row for row in ready if row[1] == 'ownerreview'] == [('owner', 'ownerreview', draft.text)]
+
 @pytest.mark.parametrize('change', ['complaint','unknown_rule','bad_reply','low','manual','uncertain','disabled'])
 def test_schedule_keeps_unverified_or_unauthorized_drafts_unpublished(client,ready,change):
     with Session() as db:

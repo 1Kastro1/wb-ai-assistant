@@ -35,12 +35,19 @@ def empty_positive(review):
             and not (getattr(review, 'marketplace', '') or '').endswith('_question'))
 
 
+SCENT_PRAISE_TEXTS = frozenset({
+    phrase
+    for adjective in ('приятный', 'прекрасный', 'отличный', 'замечательный', 'чудесный', 'хороший', 'потрясающий')
+    for noun in ('аромат', 'запах')
+    for phrase in (f'{adjective} {noun}', f'{noun} {adjective}')
+} | {'приятно пахнет', 'вкусно пахнет', 'очень приятно пахнет', 'аромат понравился',
+     'запах понравился', 'понравился аромат', 'понравился запах'})
+
 SIMPLE_PRAISE_TEXTS = frozenset({'', 'все супер', 'все отлично', 'все хорошо', 'отлично', 'супер', 'класс',
     'спасибо', 'рекомендую', 'все понравилось', 'товар хороший', 'хороший товар', 'понравилось',
     'отличные лампочки', 'хорошая штука', 'отличный товар', 'отличное качество', 'хорошее качество',
     'оригинал спасибо', 'оригинал. спасибо', 'отригинал. спасибо', 'отригинал спасибо',
-    'приятный запах', 'приятный аромат', 'аромат приятный', 'запах приятный',
-    'запах пробивается как оригинал'})
+    'запах пробивается как оригинал'}) | SCENT_PRAISE_TEXTS
 
 
 def praise_text(review):
@@ -51,22 +58,33 @@ def praise_text(review):
     return re.sub(r'\s+', ' ', text).strip()
 
 
+def praise_parts(review):
+    from .review_context import buyer_message
+    message = buyer_message(review)
+    if not message.strip():
+        return ['']
+    if (getattr(review, 'sections', None) or {}).get('supplement'):
+        return []
+    whole = praise_text(SimpleNamespace(text=message))
+    if not whole:
+        return []
+    if whole in SIMPLE_PRAISE_TEXTS:
+        return [whole]
+    return [praise_text(SimpleNamespace(text=part)) for part in re.split(r'[,;.!\n]+', message) if part.strip()]
+
+
 def simple_positive(review):
     """Exact whole-message praise only; never infer sentiment by substring."""
-    text = praise_text(review)
-    if not text and (getattr(review, 'text', '') or '').strip():
-        return False
-    # Compose only complete, known praise clauses. Unknown words (including
-    # complaints/questions after a comma) keep the semantic verification path.
-    clauses = [part.strip() for part in re.split(r'[,;.!\n]+',
-        (getattr(review, 'text', '') or '').casefold().replace('ё','е')) if part.strip()]
-    composed = 1 <= len(clauses) <= 4 and all(praise_text(SimpleNamespace(text=part))
-        in SIMPLE_PRAISE_TEXTS for part in clauses)
-    if text not in SIMPLE_PRAISE_TEXTS and not composed:
+    parts = praise_parts(review)
+    if not 1 <= len(parts) <= 4 or any(part not in SIMPLE_PRAISE_TEXTS for part in parts):
         return False
     # Reuse all existing safety/audience gates without mutating the input row.
     return empty_positive(SimpleNamespace(text='', **{key: getattr(review, key, default) for key, default in
         [('rating',0),('risk','NORMAL'),('manual',False),('safety_critical',False),('marketplace','')]}))
+
+
+def scent_praise(review):
+    return simple_positive(review) and any(part in SCENT_PRAISE_TEXTS for part in praise_parts(review))
 
 
 UNTRIED_TEXTS = frozenset({
@@ -224,8 +242,7 @@ def legacy_positive_template(answer, review, rules):
 def positive_body(review, revision=0):
     # Stable distribution across reviews; regeneration advances independently.
     bodies = SHORT_PRAISE_BODIES if (getattr(review, 'text', '') or '').strip() else POSITIVE_BODIES
-    text = re.sub(r'\s+', ' ', (getattr(review, 'text', '') or '').casefold().replace('ё', 'е')).strip(' .!…\n\r\t')
-    if text in {'приятный запах', 'приятный аромат', 'аромат приятный', 'запах приятный'}:
+    if scent_praise(review):
         bodies = SCENT_PRAISE_BODIES
     return rotating_body(review, bodies, revision)
 
@@ -281,7 +298,7 @@ def verified_positive_reply(reply, review, rules, *, product=None):
         for body in PREVIOUS_RATING_BODIES:
             value, _ = apply_local_preferences('Добрый день! ' + body, review, rules)
             candidates.add(apply_signature(value, rules))
-    if (getattr(review, 'text', '') or '').strip():
+    if (getattr(review, 'text', '') or '').strip() and not scent_praise(review):
         body = 'Спасибо за Ваш отзыв. Рады, что покупка Вам понравилась. Желаем приятного использования!'
         value, _ = apply_local_preferences('Добрый день! ' + body, review, rules)
         candidates.add(apply_signature(value, rules))
@@ -292,7 +309,7 @@ def verified_positive_reply(reply, review, rules, *, product=None):
             if candidate and candidate.startswith(original):
                 candidates.update(greeting + candidate[len(original):] for greeting in greetings)
     try:
-        return (reply in candidates or no_claims_positive_reply(reply, review, rules)) and validate_reply(reply) == reply and not local_issues(reply, rules, review)
+        return (reply in candidates or (not scent_praise(review) and no_claims_positive_reply(reply, review, rules))) and validate_reply(reply) == reply and not local_issues(reply, rules, review)
     except ValueError:
         return False
 

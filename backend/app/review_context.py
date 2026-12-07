@@ -34,7 +34,9 @@ def needs_context_check(review):
     if getattr(review, 'marketplace', '') not in ('wb', 'ozon', 'yandex') or not buyer_message(review).strip():
         return False
     from .equivalent_reviews import message_group
-    from .rule_execution import simple_positive, UNTRIED_TEXTS
+    from .rule_execution import simple_positive, scent_praise, UNTRIED_TEXTS
+    if scent_praise(review):
+        return False
     if buyer_message(review) != (review.text or '') or (getattr(review, 'sections', None) or {}).get('supplement'):
         return True
     normalized = ' '.join(re.sub(r'[.!?,;…]', ' ', review.text.casefold().replace('ё', 'е')).split())

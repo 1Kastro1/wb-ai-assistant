@@ -44,11 +44,11 @@ def context_key(review, product, rules, facts, *, praise_group=False, candidate_
         # different buyer message must undergo a fresh complete rule check.
         message = 'candidate:' + json.dumps([sorted(analysis['complaints']), analysis['sentiment']], ensure_ascii=False)
     if praise_group:
-        from .rule_execution import simple_positive, praise_text
+        from .rule_execution import simple_positive, scent_praise, praise_text
         if not simple_positive(review):
             return None
-        group = ('empty-rating' if not review.text.strip() else 'scent-praise' if praise_text(review) in
-            {'приятный запах','приятный аромат','аромат приятный','запах приятный','запах пробивается как оригинал'} else 'general-praise')
+        group = ('scent-praise' if scent_praise(review) or praise_text(review) == 'запах пробивается как оригинал'
+                 else 'general-praise' if message else 'empty-rating')
         message = 'audited-positive:' + group
     data = {'version': VERSION, 'tone_version': TONE_VERSION, 'policy_version': POLICY_VERSION, 'rules': list(rules), 'facts': facts,
         'review': fields(review, ('wb_account_id','marketplace','rating','risk','manual','safety_critical',

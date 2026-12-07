@@ -12,7 +12,7 @@ def row(text, **extra):
     return S(id='praise',text=text,rating=5,risk='NORMAL',manual=False,safety_critical=False,marketplace='wb',**extra)
 
 
-@pytest.mark.parametrize('text',['Всё супер!','Все отлично!!!','  Хороший товар.  ','Рекомендую','Спасибо!', 'Отличные лампочки.', 'Хорошая штука', 'Отличный товар!', 'Отригинал. Спасибо.'])
+@pytest.mark.parametrize('text',['Всё супер!','Все отлично!!!','  Хороший товар.  ','Рекомендую','Спасибо!', 'Отличные лампочки.', 'Хорошая штука', 'Отличный товар!', 'Отригинал. Спасибо.', 'Прекрасный аромат', 'Запах замечательный!', 'Очень приятно пахнет. Спасибо!'])
 def test_only_exact_complete_praise_is_eligible(text):
     assert execution.simple_positive(row(text))
 
@@ -22,6 +22,7 @@ def test_only_exact_complete_praise_is_eligible(text):
     'Супер? Не работает!','Отлично. Запах слабый','Всё хорошо, электролит не протек',
     'хороший товар\nупаковка плохая','Все супер VIN RD1-5300053','Отлично, можно детям?',
     'Отличные лампочки, но быстро перегорели', 'Хорошая штука, только не работает',
+    'Прекрасный аромат, но быстро выветрился', 'Прекрасный аромат?', 'Не понравился запах', '🔥',
 ])
 def test_extra_meaning_never_enters_the_shortcut(text):
     assert not execution.simple_positive(row(text))
@@ -42,13 +43,21 @@ def test_reviewed_praise_uses_no_model_and_unknown_rule_opts_out(client,monkeypa
     monkeypatch.setattr(execution,'PROFILES',{**execution.PROFILES,execution.digest(text):{'local_positive':True}})
     with Session() as db:
         db.add(Product(id='p',name='Ароматизатор',brand='EIKOSHA'));db.flush()
-        db.add(Review(id='r',wb_review_id='r',product_id='p',text='Все супер!',rating=5,marketplace=market))
+        db.add(Review(id='r',wb_review_id='r',product_id='p',text='Прекрасный аромат',rating=5,marketplace=market,
+                      sections={'comment': 'Прекрасный аромат'}))
         db.add(Memory(id='m',kind='REVIEW_RULE',text=text));db.commit()
         result=asyncio.run(generate_draft(db,'r'))
         assert result['quality']['passed'] and result['quality']['owner_rules']['verification_method']=='local_positive', str(result['quality'])
+        assert any(word in result['text'].lower() for word in ('аромат','запах'))
         assert not db.get(Review,'r').is_answered and not list(db.query(Action))
         assert execution.positive_template(db.get(Review,'r'),[text,'Всегда называй номер партии.'],product=db.get(Product,'p')) is None
     judge.assert_not_awaited()
+
+
+def test_scent_praise_considers_all_review_sections():
+    assert execution.scent_praise(row('', sections={'comment': 'Прекрасный аромат'}))
+    assert not execution.scent_praise(row('Прекрасный аромат', sections={'disadvantages': 'Упаковка вскрыта'}))
+    assert not execution.scent_praise(row('Прекрасный аромат', sections={'supplement': 'Прекрасный аромат'}))
 
 
 def test_preview_generation_keeps_unknown_rules_but_omits_reviewed_other_categories(client,seeded,monkeypatch):
