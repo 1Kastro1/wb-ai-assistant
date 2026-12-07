@@ -143,6 +143,27 @@ def test_owner_creates_and_edits_a_scoped_unverified_template(client):
     assert items[0]['brands'] == ['EIKOSHA'] and items[0]['verified_at'] is None
 
 
+def test_positive_template_can_match_what_buyer_liked(client):
+    from app.learned_reply_templates import edited_candidate
+
+    text = 'Здравствуйте! Спасибо за отзыв. Рады, что доставка была быстрой!'
+    with Session() as db:
+        seed(db)
+    url = '/review-library/templates'
+    assert client.post(url, json={'text': text, 'category': 'Положительный отзыв',
+                                  'complaint': 'быстрая доставка'}).status_code == 201
+    with Session() as db:
+        product = db.get(Product, 'p')
+        for market in ('wb', 'ozon', 'yandex'):
+            review = Review(marketplace=market, rating=5, risk='NORMAL', text='Доставка быстрая, всё отлично!')
+            assess = lambda value: {'passed': value == text}
+            assert edited_candidate(db, review, product, [], [], assess) == text
+            review.text = 'Доставка быстрая, но товар пришёл сломанным.'
+            assert not edited_candidate(db, review, product, [], [], assess)
+            review.text = 'Хорошо упаковано, всё отлично!'
+            assert not edited_candidate(db, review, product, [], [], assess)
+
+
 def test_complaint_template_uses_existing_body_across_marketplaces(client):
     from app.learned_reply_templates import edited_candidate
     from app.verified_reply_library import COMPLAINT_CATEGORY, remember
@@ -156,19 +177,25 @@ def test_complaint_template_uses_existing_body_across_marketplaces(client):
     payload = {'text': text, 'category': COMPLAINT_CATEGORY, 'complaint': 'Нет крепления'}
     assert client.post(url, json=payload).json()['id'] == tid
     assert client.post(url, json={**payload, 'text': text.upper()}).status_code == 409
-    assert client.patch(url+'/'+tid, json={'text': text, 'revision': 0, 'complaint': 'Не хватает крепления'}).status_code == 200
+    trigger = 'Не хватает крепления\nКрепление не положили'
+    assert client.patch(url+'/'+tid, json={'text': text, 'revision': 0, 'complaint': trigger}).status_code == 200
     with Session() as db:
         review, product = db.get(Review, 'first'), db.get(Product, 'p')
         assess = lambda value: {'passed': True}
         for market in ('wb', 'ozon', 'yandex'):
             data = client.get(url, params={'q': 'не хватает крепления', 'marketplace': market}).json()
             assert data['total'] == 1
+            assert data['items'][0]['complaint'] == trigger
             assert data['items'][0]['marketplaces'] == ['wb', 'ozon', 'yandex']
             review.marketplace, review.text = market, 'Не хватает крепления.'
             assert edited_candidate(db, review, product, [], [], assess) == text
             assert load_template(db, review, product, [], [], assess, exact_answer=text) is None
-        review.text = 'Крепления хватает.'
-        assert edited_candidate(db, review, product, [], [], assess) is None
+        for issue in ('Крепления не хватает.', 'В коробку крепление не положили.'):
+            review.text = issue
+            assert edited_candidate(db, review, product, [], [], assess) == text
+        for other in ('Крепления хватает.', 'Крепление надёжное, винтов не хватает.'):
+            review.text = other
+            assert not edited_candidate(db, review, product, [], [], assess)
 
 
 def test_battery_warranty_templates_pick_the_reported_issue(client):

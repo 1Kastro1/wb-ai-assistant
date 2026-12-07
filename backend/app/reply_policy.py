@@ -314,6 +314,7 @@ def semantic_reply_issues(review, product, reply):
     """Independent hard checks: a high courtesy score cannot hide a contradiction."""
     from .product_guidance import is_cleaner, positive_detail, untested_review
     from .review_context import buyer_message, review_details
+    from .rule_execution import scent_praise
     message = buyer_message(review)
     analysis = analyze_customer_message(message, review.rating)
     text = reply.lower().replace('ё', 'е')
@@ -354,7 +355,8 @@ def semantic_reply_issues(review, product, reply):
         issues.append('не трактовать положительный отзыв как жалобу')
     if analysis['complaints'] and analysis['sentiment'] == 'negative' and re.search(r'рады, что (?:покупка|товар|аромат).*понравил', text):
         issues.append('не благодарить за довольство при жалобе')
-    if 'аромат вам понравился' in text and 'аромат Вам понравился' not in positive_detail(buyer):
+    if ('аромат вам понравился' in text and 'аромат Вам понравился' not in positive_detail(buyer)
+            and not scent_praise(review)):
         issues.append('не приписывать покупателю положительное впечатление об аромате')
     if not is_cleaner(product) and re.search(r'дозировк|время выдержки|разных состав|какую поверхность и загрязнение', text):
         issues.append('совет по чистящей химии не относится к этому товару')

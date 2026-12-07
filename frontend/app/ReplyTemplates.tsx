@@ -6,6 +6,8 @@ import {api} from './client';
 const markets: Record<string,string> = {wb:'Wildberries',ozon:'Ozon',yandex:'Яндекс Маркет'};
 const pageSize = 20;
 const complaintCategory = 'По описанию жалобы';
+const positiveCategory = 'Положительный отзыв';
+const topicHint = 'Варианты формулировки можно добавить с новой строки.';
 type Template = {
  id:string; text:string; marketplaces:string[]; verified_at:string|null;
  revision:number; categories:string[]; products:string[]; ratings:number[]; brands?:string[]; manual?:boolean;
@@ -48,9 +50,10 @@ function NewTemplate({onCancel,onSaved}:{onCancel:()=>void;onSaved:()=>void}){
     {options?.categories.map(value=><option key={value}>{value}</option>)}
    </select></label>
   </div>
-  <label>На что жалуется покупатель
-   <input value={complaint} required={category===complaintCategory} maxLength={240} disabled={saving}
-    placeholder="Например, не хватает крепления" onChange={event=>setComplaint(event.target.value)}/>
+  <label>{category===positiveCategory?'Что понравилось покупателю':'На что жалуется покупатель'}
+   <textarea rows={2} value={complaint} required={category===complaintCategory} maxLength={240} disabled={saving} aria-describedby="new-template-topic-hint"
+    placeholder={category===positiveCategory?'Например, быстрая доставка':'Например, не хватает крепления'} onChange={event=>setComplaint(event.target.value)}/>
+   <small className="muted" id="new-template-topic-hint">{topicHint}</small>
   </label>
   <label>Текст ответа<textarea rows={5} maxLength={5000} required value={text} disabled={saving} onChange={event=>setText(event.target.value)}/></label>
   <p className="muted">Шаблон доступен на Wildberries, Ozon и Яндекс Маркете. Перед публикацией ответ проверяется по правилам магазина.</p>
@@ -110,7 +113,7 @@ export default function ReplyTemplates(){
   </div>
   {creating&&<NewTemplate onCancel={()=>setCreating(false)} onSaved={()=>{setCreating(false);clearFilters();setFeedback('Шаблон добавлен.');setReload(value=>value+1)}}/>}
   <form className="card library-template-filters" onSubmit={event=>{event.preventDefault();setFeedback('');setSearch(input.trim());setOffset(0);setReload(value=>value+1)}}>
-   <label>Ответ или жалоба<input type="search" disabled={editor!==null} value={input} maxLength={120} onChange={event=>setInput(event.target.value)} placeholder="Найти фразу в шаблоне"/></label>
+   <label>Ответ или тема отзыва<input type="search" disabled={editor!==null} value={input} maxLength={120} onChange={event=>setInput(event.target.value)} placeholder="Найти фразу в шаблоне"/></label>
    <label>Маркетплейс<select disabled={editor!==null} value={market} onChange={event=>{setFeedback('');setMarket(event.target.value);setOffset(0)}}><option value="">Все площадки</option>{Object.entries(markets).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
    <label>Бренд<select disabled={editor!==null} value={brand} onChange={event=>{setFeedback('');setBrand(event.target.value);setOffset(0)}}><option value="">Все бренды</option>{result?.filters?.brands.map(value=><option key={value}>{value}</option>)}</select></label>
    <label>Категория отзыва<select disabled={editor!==null} value={category} onChange={event=>{setFeedback('');setCategory(event.target.value);setOffset(0)}}><option value="">Все категории</option>{result?.filters?.categories.map(value=><option key={value}>{value}</option>)}</select></label>
@@ -136,11 +139,12 @@ export default function ReplyTemplates(){
     {!item.manual&&<span>Проверен на {item.marketplaces.map(id=>markets[id]||id).join(' · ')}</span>}
     {item.products.length>0&&<details><summary>Категории товаров ({item.products.length})</summary>{item.products.join(' · ')}</details>}
    </div>
-   {item.complaint&&<p className="template-complaint"><strong>Жалоба</strong> {item.complaint}</p>}
+   {item.complaint&&<p className="template-complaint"><strong>{item.categories.includes(positiveCategory)?'Что понравилось':'Жалоба'}</strong> <span>{item.complaint}</span></p>}
    {editor?.id===item.id?<form className="template-editor" onSubmit={event=>{event.preventDefault();void saveTemplate()}}>
-    {editor.complaint!==undefined&&<label>На что жалуется покупатель
-     <input value={editor.complaint} required={item.categories.includes(complaintCategory)} maxLength={240} disabled={saving}
+    {editor.complaint!==undefined&&<label>{item.categories.includes(positiveCategory)?'Что понравилось покупателю':'На что жалуется покупатель'}
+     <textarea rows={2} value={editor.complaint} required={item.categories.includes(complaintCategory)} maxLength={240} disabled={saving} aria-describedby="edit-template-topic-hint"
       onChange={event=>setEditor({...editor,complaint:event.target.value})}/>
+     <small className="muted" id="edit-template-topic-hint">{topicHint}</small>
     </label>}
     <label>Текст ответа<textarea autoFocus rows={5} maxLength={5000} value={editor.text} disabled={saving}
      onChange={event=>setEditor({...editor,text:event.target.value})}/></label>

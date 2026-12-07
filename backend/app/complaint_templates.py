@@ -63,12 +63,15 @@ def complaint_terms(text):
 
 
 def matches_complaint(message, complaint):
-    terms = complaint_terms(complaint)
-    if not terms:
-        return False
+    # Accept both "не хватает крепления" and "крепления не хватает".
+    alternatives = {phrase for line in complaint.splitlines() if (terms := complaint_terms(line))
+                    for phrase in (terms, terms[-1:] + terms[:-1])}
     for clause in _clauses(message):
-        words = complaint_terms(clause)
-        if all(term in words or (len(term) >= 6 and any(word.startswith(term[:-2]) for word in words))
-               for term in terms):
-            return True
+        for fragment in clause.split(','):
+            words = complaint_terms(fragment)
+            for phrase in alternatives:
+                for start in range(len(words) - len(phrase) + 1):
+                    if all(word == term or (len(term) >= 6 and word.startswith(term[:-2]))
+                           for term, word in zip(phrase, words[start:])):
+                        return True
     return False
