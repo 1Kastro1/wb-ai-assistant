@@ -315,12 +315,15 @@ def semantic_reply_issues(review, product, reply):
     from .product_guidance import is_cleaner, positive_detail, untested_review
     from .review_context import buyer_message, review_details
     from .rule_execution import scent_praise
+    from .template_suitability import matches_review_tone, POSITIVE_MISMATCH
     message = buyer_message(review)
     analysis = analyze_customer_message(message, review.rating)
     text = reply.lower().replace('ё', 'е')
     buyer = message.lower().replace('ё', 'е')
     name = (getattr(product, 'name', '') + ' ' + getattr(product, 'category', '')).lower().replace('ё', 'е')
     issues = conversational_issues(reply)
+    if not matches_review_tone(review, reply, analysis):
+        issues.append(POSITIVE_MISMATCH)
     details = review_details(message)
     if 'wrong_scent' in details and (not re.search(r'не тот|другой|несоответств|пересорт', text)
             or re.search(r'индивидуальн|чувствительност|услови\w* хранения|поможем.{0,30}замен', text)

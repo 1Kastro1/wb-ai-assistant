@@ -56,6 +56,42 @@ def test_template_filters_match_one_source_review_before_pagination(client):
         assert client.get(url, params={**filters, **other}).json()['total'] == 0
 
 
+def test_stale_positive_template_excludes_negative_approvals_and_reuse(client):
+    from app.learned_reply_templates import context_key
+    from app.verified_reply_library import remember
+    from app.review_context import context_proof
+    from app.reply_policy import semantic_reply_issues
+    from app.template_suitability import POSITIVE_MISMATCH
+
+    answer = 'Добрый день! Спасибо, что оценили покупку! Желаем Вам приятных впечатлений от её использования!'
+    with Session() as db:
+        product = Product(id='scent', name='Ароматизатор')
+        db.add(product)
+        db.flush()
+        examples = [
+            Review(id='bad', wb_review_id='bad', product_id=product.id, rating=2, text='Неприятный запах', marketplace='ozon'),
+            Review(id='mixed', wb_review_id='mixed', product_id=product.id, rating=5, text='Всё отлично, но банка протекла', marketplace='wb'),
+            Review(id='good', wb_review_id='good', product_id=product.id, rating=4, text='', marketplace='wb'),
+        ]
+        db.add_all(examples)
+        db.flush()
+        for review in examples:
+            verdict = {'checked': True, 'passed': True, 'issues': [], 'review_context_proof': context_proof(review, answer)}
+            remember(db, context_key(review, product, [], []), 'exact', answer, verdict, source=review.id, marketplace=review.marketplace)
+        db.commit()
+        for review in examples[:2]:
+            assert POSITIVE_MISMATCH in semantic_reply_issues(review, product, answer)
+            assert load_template(db, review, product, [], [], lambda _: {'passed': True}) is None
+        assert load_template(db, examples[-1], product, [], [], lambda _: {'passed': True})[0] == answer
+    url = '/review-library/templates'
+    assert client.get(url).json()['items'][0]['ratings'] == [4]
+    assert client.get(url).json()['items'][0]['categories'] == ['Оценка без текста']
+    assert client.get(url).json()['items'][0]['marketplaces'] == ['wb']
+    assert client.get(url, params={'marketplace': 'ozon', 'q': 'приятных впечатлений'}).json()['total'] == 0
+    assert client.get(url, params={'category': 'Неприятный запах'}).json()['total'] == 0
+    assert client.post(url, json={'category': 'Негативный отзыв', 'text': answer}).status_code == 422
+
+
 def seed(db,text='Все супер!'):
     db.add(Product(id='p',name='Ароматизатор GIGA',brand='EIKOSHA',category='Ароматизаторы',marketplace='wb'))
     db.add_all(Memory(id='m'+str(i),text=r['text'],scope=r['scope'],kind='REVIEW_RULE') for i,r in enumerate(PACK['rules']))

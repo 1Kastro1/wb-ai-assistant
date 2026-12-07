@@ -8,6 +8,7 @@ import unicodedata
 from sqlalchemy import select, delete, func, case, and_, or_
 from sqlalchemy.orm import load_only
 from .db import VerifiedReplyText,VerifiedReplyContext,Setting,Review,Product,IS_SQLITE,setting
+from .template_suitability import POSITIVE_CATEGORIES, POSITIVE_MISMATCH, allows_positive_reply, positive_only
 
 REVIEW_MARKETS = ('wb', 'ozon', 'yandex')
 EDITS_KEY = 'review-template-edits'
@@ -70,21 +71,35 @@ def template_creation_options(db):
             'categories': sorted(categories, key=str.casefold)}
 
 
-def _template_facets(db, aliases, market, brand, category):
+def _template_facets(db, aliases, edits, market, brand, category):
     proof = VerifiedReplyContext
     sources = select(proof.template_id, proof.source_review_id).where(
         proof.source_review_id != '',
         proof.source_marketplace.in_(('', *REVIEW_MARKETS))).distinct().subquery()
-    examples = (select(sources.c.template_id, Review, Product.category, Product.brand)
+    examples = (select(sources.c.template_id, Review, Product.category, Product.brand, VerifiedReplyText.text)
                 .join(Review, Review.id == sources.c.source_review_id)
+                .join(VerifiedReplyText, VerifiedReplyText.id == sources.c.template_id)
                 .outerjoin(Product, Product.id == Review.product_id)
                 .where(Review.marketplace.in_(REVIEW_MARKETS))
                 .options(load_only(Review.text, Review.sections, Review.rating, Review.marketplace)))
-    counts, categories_by_review = {}, {}
-    brands, categories, matching, shared_matching = set(), set(), set(), set()
-    for key, review, product_category, product_brand in db.execute(examples):
+    alias_text = dict(db.execute(select(VerifiedReplyText.id, VerifiedReplyText.text)
+                      .where(VerifiedReplyText.id.in_(set(aliases.values())))).all()) if aliases else {}
+    counts, categories_by_review, positive_by_body, eligible_by_review = {}, {}, {}, {}
+    brands, categories, matching, shared_matching, seen = set(), set(), set(), set(), set()
+    for key, review, product_category, product_brand, stored in db.execute(examples):
         template_id = aliases.get(key, key)
-        fields = counts.setdefault(template_id, {'categories': set(), 'products': set(), 'ratings': set(), 'brands': set()})
+        seen.add(template_id)
+        if template_id not in positive_by_body:
+            displayed = edits.get(template_id, {}).get('text', alias_text.get(template_id, stored))
+            positive_by_body[template_id] = positive_only(displayed)
+        if positive_by_body[template_id]:
+            if review.id not in eligible_by_review:
+                eligible_by_review[review.id] = allows_positive_reply(review)
+            if not eligible_by_review[review.id]:
+                continue
+        fields = counts.setdefault(template_id, {
+            'categories': set(), 'products': set(), 'ratings': set(), 'brands': set(), 'markets': set()})
+        fields['markets'].add(review.marketplace)
         if review.id not in categories_by_review:
             categories_by_review[review.id] = _review_categories(review)
         review_categories = categories_by_review[review.id]
@@ -104,7 +119,8 @@ def _template_facets(db, aliases, market, brand, category):
             if not market or review.marketplace == market:
                 matching.add(template_id)
     filters = {'brands': _brand_options(brands), 'categories': sorted(categories, key=str.casefold)}
-    return counts, filters, matching, shared_matching
+    return counts, filters, matching, shared_matching, seen - counts.keys(), {
+        key for key, positive in positive_by_body.items() if positive}
 
 
 def saved_review_templates(db, market='', search='', offset=0, limit=20, *, brand='', category=''):
@@ -114,8 +130,8 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
     proof = VerifiedReplyContext
     marketplace = _review_market(proof)
     aliases = library_aliases(db, edits)
-    counts, filters, matching, shared_matching = _template_facets(
-        db, aliases, market, brand.strip().casefold(), category.strip())
+    counts, filters, matching, shared_matching, incompatible, positive = _template_facets(
+        db, aliases, edits, market, brand.strip().casefold(), category.strip())
     manual = {key: item for key, item in edits.items() if item.get('manual')}
     if manual:
         extra_brands, extra_categories = set(), set()
@@ -148,8 +164,12 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
     query = select(VerifiedReplyText.id, text.label('text'), grouped.c.contexts, grouped.c.verified_at, grouped.c.shared,
         *(grouped.c[value] for value in REVIEW_MARKETS)).outerjoin(grouped, grouped.c.template_id == VerifiedReplyText.id
         ).where(or_(grouped.c.template_id.is_not(None), manual_id))
+    if incompatible:
+        query = query.where(VerifiedReplyText.id.not_in(incompatible - manual.keys()))
     if market:
-        query = query.where(or_(grouped.c[market] == 1, grouped.c.shared == 1, manual_id))
+        invalid_market = positive - {key for key, item in counts.items() if market in item.get('markets', ())}
+        query = query.where(or_(and_(grouped.c[market] == 1, VerifiedReplyText.id.not_in(invalid_market)),
+                                grouped.c.shared == 1, manual_id))
     if brand.strip() or category.strip():
         query = query.where(or_(VerifiedReplyText.id.in_(matching),
                                 and_(grouped.c.shared == 1, VerifiedReplyText.id.in_(shared_matching))))
@@ -167,11 +187,14 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
     rows = db.execute(query.order_by(sort_time.desc(), VerifiedReplyText.id).offset(offset).limit(limit)).mappings().all()
     return {'total': total, 'filters': filters, 'items': [
         {'id': row['id'], 'text': mask_vin(row['text']), 'contexts': row['contexts'] or 0,
-         'marketplaces': [value for value in REVIEW_MARKETS if row[value] or row['id'] in manual],
+         'marketplaces': [value for value in REVIEW_MARKETS if row['id'] in manual or (
+             value in counts.get(row['id'], {}).get('markets', ()) if row['id'] in positive else row[value])],
          'verified_at': _iso(row['verified_at']) if row['verified_at'] is not None else None,
          'revision': edits.get(row['id'], {}).get('revision', 0), 'manual': row['id'] in manual,
          'complaint': manual.get(row['id'], {}).get('complaint', ''),
          'fixedComplaint': bool(manual.get(row['id'], {}).get('scenario')),
+         'scope_warning': POSITIVE_MISMATCH if (row['id'] in manual and
+             manual[row['id']]['category'] not in POSITIVE_CATEGORIES and positive_only(row['text'])) else '',
          'shared': bool(row['shared']),
          **{key: sorted(counts.get(row['id'], {}).get(key, ())) for key in ('categories', 'products', 'ratings')},
          'brands': _brand_options(counts.get(row['id'], {}).get('brands', ()))}
@@ -253,6 +276,8 @@ def create_template(db, answer, brand, category, complaint=''):
     category = category.strip()
     if brand is None or category not in options['categories']:
         raise ValueError('Выберите бренд из каталога и категорию отзыва.')
+    if positive_only(answer) and category not in POSITIVE_CATEGORIES:
+        raise ValueError(POSITIVE_MISMATCH)
     complaint = _validated_complaint(complaint, category)
     row = _lock_edits(db)
     edits = row.value or {}
@@ -283,6 +308,8 @@ def edit_template(db, template_id, answer, revision, complaint=None):
     current = edits.get(template_id, {'revision': 0, 'text': original.text})
     if current['revision'] != revision:
         raise TemplateConflict('Шаблон изменился. Обновите список и повторите правку.')
+    if current.get('manual') and positive_only(answer) and current['category'] not in POSITIVE_CATEGORIES:
+        raise ValueError(POSITIVE_MISMATCH)
     if complaint is not None:
         if not current.get('manual'):
             raise ValueError('Сначала добавьте этот ответ как общий шаблон.')
