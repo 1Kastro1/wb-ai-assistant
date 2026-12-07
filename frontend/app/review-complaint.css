@@ -1,0 +1,42 @@
+.review-complaint {
+  margin: 0 16px 14px;
+  padding: 12px 14px;
+  border: 1px solid #e3dcef;
+  border-radius: 12px;
+  background: #faf8fd;
+}
+
+.review-complaint > summary {
+  width: fit-content;
+  cursor: pointer;
+  color: #543587;
+  font-weight: 600;
+}
+
+.review-complaint-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.review-complaint-form label {
+  display: grid;
+  gap: 5px;
+}
+
+.review-complaint-form textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+}
+
+.review-complaint-form > button {
+  justify-self: start;
+}
+
+.review-complaint-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
