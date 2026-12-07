@@ -49,7 +49,7 @@ async def suggest(review, product, reason, evidence):
             'Если есть основание, text — вежливая просьба проверить конкретное нарушение, 50–1000 символов, '
             'без подписи и Markdown. Не обещай скрытие отзыва.' )},
         {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)},
-    ], SCHEMA, timeout_seconds=27), timeout=30)
+    ], SCHEMA, timeout_seconds=65), timeout=68)
     text = clean_text(response['text'])
     reasoning = clean_text(response['reasoning'])[:300]
     if not 50 <= len(text) <= 1000:
