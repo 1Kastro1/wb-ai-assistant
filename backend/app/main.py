@@ -2368,6 +2368,64 @@ def preview_question_drafts(auth: AUTH, db: DB):
     return {'total': total, 'estimated_minutes': max(1, round(total * 25 / 60)) if total else 0}
 
 
+class ReviewComplaintInput(Payload):
+    reason: Literal['competitor', 'unrelated', 'spam', 'profanity', 'political', 'abuse', 'other']
+    evidence: str = Field(default='', max_length=1500)
+
+
+class ReviewComplaintDraft(ReviewComplaintInput):
+    text: str = Field(min_length=50, max_length=1000)
+    revision: int = Field(default=0, ge=0)
+
+
+def complaint_review(db, auth, review_id, *, lock=False):
+    from .review_context import buyer_message
+    query = select(Review).where(Review.id == review_id, Review.wb_account_id == active_store(db, auth),
+                                Review.marketplace == 'wb', Review.rating.between(1, 3))
+    review = db.scalar(query.with_for_update() if lock else query)
+    if not review or not buyer_message(review).strip():
+        raise HTTPException(404, 'Текстовый отзыв Wildberries не найден')
+    can_operate_store(auth, db.get(StoreProfile, review.wb_account_id))
+    return review
+
+
+@app.get('/reviews/{review_id}/complaint')
+def get_review_complaint(review_id: str, auth: MARKET_OPERATOR, db: DB):
+    from .review_complaints import REASONS, draft_key
+    review = complaint_review(db, auth, review_id)
+    return {'reasons': REASONS, 'draft': setting(db, draft_key(review), None)}
+
+
+@app.post('/reviews/{review_id}/complaint/suggest')
+async def suggest_review_complaint(review_id: str, body: ReviewComplaintInput, auth: MARKET_OPERATOR, db: DB):
+    from .review_complaints import suggest
+    review = complaint_review(db, auth, review_id)
+    if not setting(db, 'assistant_enabled', True):
+        raise HTTPException(409, 'Ассистент выключен. Черновик можно заполнить вручную.')
+    product = db.get(Product, review.product_id)
+    try:
+        return await suggest(review, product, body.reason, body.evidence)
+    except (ValueError, TimeoutError, KeyError, TypeError, AttributeError):
+        raise HTTPException(503, 'Ollama не подготовила черновик. Попробуйте ещё раз или заполните текст вручную.') from None
+
+
+@app.put('/reviews/{review_id}/complaint')
+def save_review_complaint(review_id: str, body: ReviewComplaintDraft, auth: MARKET_OPERATOR, db: DB):
+    from .review_complaints import clean_text, draft_key
+    review = complaint_review(db, auth, review_id, lock=True)
+    key = draft_key(review)
+    revision = (setting(db, key, {}) or {}).get('revision', 0)
+    if body.revision != revision:
+        raise HTTPException(409, 'Жалоба изменилась в другой вкладке. Скопируйте свои правки и откройте форму заново.')
+    text = clean_text(body.text)
+    if not 50 <= len(text) <= 1000:
+        raise HTTPException(422, 'Описание жалобы должно содержать от 50 до 1000 символов.')
+    draft = {'reason': body.reason, 'evidence': clean_text(body.evidence), 'text': text, 'revision': revision + 1}
+    set_setting(db, key, draft)
+    db.commit()
+    return draft
+
+
 class DraftEdit(Payload):
     text: str = Field(min_length=2, max_length=5000)
     revision: int
