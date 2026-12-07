@@ -43,7 +43,7 @@ def test_reviewed_praise_uses_no_model_and_unknown_rule_opts_out(client,monkeypa
     monkeypatch.setattr(execution,'PROFILES',{**execution.PROFILES,execution.digest(text):{'local_positive':True}})
     with Session() as db:
         db.add(Product(id='p',name='Ароматизатор',brand='EIKOSHA'));db.flush()
-        db.add(Review(id='r',wb_review_id='r',product_id='p',text='Прекрасный аромат',rating=5,marketplace=market,
+        db.add(Review(id='r',wb_review_id='r',product_id='p',text='' if market == 'ozon' else 'Прекрасный аромат',rating=5,marketplace=market,
                       sections={'comment': 'Прекрасный аромат'}))
         db.add(Memory(id='m',kind='REVIEW_RULE',text=text));db.commit()
         result=asyncio.run(generate_draft(db,'r'))

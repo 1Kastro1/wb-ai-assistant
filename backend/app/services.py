@@ -463,6 +463,7 @@ def assess_reply(review, product, reply, verified_facts=None):
     issues, score = [], 40
     from .reply_policy import has_reply_body, first_impression, FIRST_IMPRESSION_THANKS
     from .review_context import buyer_message, review_details
+    from .rule_execution import scent_praise
     message = buyer_message(review)
     short_first_impression = first_impression(review) and any(thanks in reply for thanks in FIRST_IMPRESSION_THANKS)
     audited_praise = (message == review.text and simple_positive(review)) or scent_praise(review) or short_first_impression
