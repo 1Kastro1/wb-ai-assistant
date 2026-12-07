@@ -36,3 +36,9 @@ def test_mismatch_without_evidence_and_model_draft(client, seeded, monkeypatch):
     assert client.get(PATH).json()['draft'] is None
     model.side_effect = TimeoutError
     assert client.post(PATH+'/suggest', json={'reason': 'spam'}).status_code == 503
+    with Session() as db:
+        db.get(Review, 'r1').text = 'Реклама: https://example.com/promo'
+        db.commit()
+    fallback = client.post(PATH+'/suggest', json={'reason': 'spam'}).json()
+    assert 'рекламы' in fallback['text'] and 'не подготовила' in fallback['reasoning']
+    assert 'example.com' not in fallback['text']
