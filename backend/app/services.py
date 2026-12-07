@@ -1397,12 +1397,28 @@ def propose_publish(db, review_ids):
     ids = list(dict.fromkeys(review_ids))
     if not 1 <= len(ids) <= 100:
         raise ValueError('Выберите от 1 до 100 отзывов')
+    # Keep the same review lock order as confirmation so an old preparation
+    # cannot overwrite the status of an outgoing or accepted reply.
+    reviews = {review.id: review for review in db.scalars(
+        select(Review).where(Review.id.in_(ids)).order_by(Review.id)
+        .with_for_update().execution_options(populate_existing=True)
+    )}
+    publications = {publication.review_id: publication for publication in db.scalars(
+        select(Publication).where(Publication.review_id.in_(ids))
+    )}
+    from .publication_reconciliation import can_retry
     items, excluded = [], []
     for rid in ids:
-        review = db.get(Review, rid)
+        review = reviews.get(rid)
         draft = db.scalar(select(Draft).where(Draft.review_id == rid))
         if not review or not draft or review.is_answered or review.status == 'publishing':
             raise ValueError('Для каждого выбранного отзыва нужен доступный черновик')
+        publication = publications.get(rid)
+        if publication and not can_retry(db, publication, review):
+            if len(ids) == 1:
+                raise ValueError('Для ответа уже выполнялась публикация. Сначала проверьте его в маркетплейсе')
+            excluded.append(rid)
+            continue
         from .publication_constraints import publication_restriction
         restriction = publication_restriction(review)
         if restriction:
