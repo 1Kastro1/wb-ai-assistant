@@ -12,6 +12,7 @@ import time
 import unicodedata
 from sqlalchemy import select
 from .db import Setting
+from .template_suitability import matches_review_tone
 
 BUCKET_LIMIT = 64
 MAX_AGE = 14 * 86400
@@ -83,7 +84,7 @@ def load_template(db, review, product, rules, facts, assess, *, previous='', exa
                 continue
             if (same_answer(answer, previous) or not verdict.get('checked') or not verdict.get('passed')
                     or verdict.get('technical_error') or verdict.get('issues')
-                    or not context_current(review, answer, verdict)):
+                    or not context_current(review, answer, verdict) or not matches_review_tone(review, answer)):
                 continue
             try:
                 from .equivalent_reviews import message_group
@@ -132,7 +133,7 @@ def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
             if item.get('complaint') and analyze_customer_message(message, review.rating)['buyer_asks_about_money']:
                 continue
             reply = item['text']
-            if not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
+            if matches_review_tone(review, reply) and not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
                 return reply
     edited_ids = [key for key, item in edits.items() if not item.get('manual')]
     if not edited_ids:
@@ -148,7 +149,7 @@ def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
                  .order_by(VerifiedReplyContext.verified_at.desc(), VerifiedReplyContext.id))
         for template_id in db.scalars(query):
             reply = edits[template_id]['text']
-            if not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
+            if matches_review_tone(review, reply) and not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
                 return reply
     return None
 
@@ -181,7 +182,7 @@ def similar_candidate(db, review, product, rules, facts, assess, *, previous='')
         verdict, answer = item.get('verdict') or {}, item.get('answer', '')
         if ((item.get('durable') or time.time()-float(item.get('at',0)) <= MAX_AGE) and not same_answer(answer, previous)
                 and verdict.get('checked') is True and verdict.get('passed') is True
-                and not verdict.get('technical_error') and assess(answer)['passed']):
+                and not verdict.get('technical_error') and matches_review_tone(review, answer) and assess(answer)['passed']):
             return answer
     return None
 
@@ -249,7 +250,7 @@ def shared_candidate(db, review, product, rules, assess, *, previous=''):
             answer = validate_reply(apply_signature(answer, rules))
         except ValueError:
             continue
-        if not same_answer(answer, previous) and not local_issues(answer, rules, review) and assess(answer)['passed']:
+        if matches_review_tone(review, answer) and not same_answer(answer, previous) and not local_issues(answer, rules, review) and assess(answer)['passed']:
             return answer
     return None
 
@@ -263,7 +264,7 @@ def _index_shared_reply(db, review, product, rules, answer, verdict, *, verified
     from .verified_reply_library import remember_shared
 
     key = shared_review_key(review, product)
-    if not key or _mentions_marketplace(answer):
+    if not key or _mentions_marketplace(answer) or not matches_review_tone(review, answer):
         return False
     name = str(getattr(review, 'buyer_name', '') or getattr(review, 'customer_name', '')).strip()
     if name and re.search(r'(?<!\w)' + re.escape(name) + r'(?!\w)', anonymous_opening(answer), re.I):
@@ -283,7 +284,7 @@ def remember_template(db, review, product, rules, facts, draft):
     if (not key or quality.get('passed') is not True or quality.get('text_issues') or
         verdict.get('checked') is not True or verdict.get('passed') is not True or
         verdict.get('technical_error') or verdict.get('issues') or
-        not context_current(review, draft.text, verdict) or
+        not context_current(review, draft.text, verdict) or not matches_review_tone(review, draft.text) or
         not saved_rule_quality(draft.text,rules,verdict,review=review)['passed']):
         return False
     from .verified_reply_library import remember

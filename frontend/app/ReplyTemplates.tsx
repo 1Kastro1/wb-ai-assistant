@@ -10,7 +10,7 @@ const positiveCategory = 'Положительный отзыв';
 const topicHint = 'Варианты формулировки можно добавить с новой строки.';
 type Template = {
  id:string; text:string; marketplaces:string[]; verified_at:string|null;
- revision:number; categories:string[]; products:string[]; ratings:number[]; brands?:string[]; manual?:boolean;
+ revision:number; categories:string[]; products:string[]; ratings:number[]; brands?:string[]; manual?:boolean; scope_warning?:string;
  complaint?:string; fixedComplaint?:boolean;
 };
 type Options = {brands:string[];categories:string[]};
@@ -139,6 +139,7 @@ export default function ReplyTemplates(){
     {!item.manual&&<span>Проверен на {item.marketplaces.map(id=>markets[id]||id).join(' · ')}</span>}
     {item.products.length>0&&<details><summary>Категории товаров ({item.products.length})</summary>{item.products.join(' · ')}</details>}
    </div>
+   {item.scope_warning&&<p className="orange">{item.scope_warning}</p>}
    {item.complaint&&<p className="template-complaint"><strong>{item.categories.includes(positiveCategory)?'Что понравилось':'Жалоба'}</strong> <span>{item.complaint}</span></p>}
    {editor?.id===item.id?<form className="template-editor" onSubmit={event=>{event.preventDefault();void saveTemplate()}}>
     {editor.complaint!==undefined&&<label>{item.categories.includes(positiveCategory)?'Что понравилось покупателю':'На что жалуется покупатель'}
