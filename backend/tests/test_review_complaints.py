@@ -59,3 +59,18 @@ def test_review_complaints_list_filters_status_and_keeps_legacy_records(client, 
         assert response.status_code == 200
         assert client.get(endpoint, params={'status': 'pending'}).json()['items'] == []
         assert client.get(endpoint, params={'status': 'resolved'}).json()['items'][0]['status'] == status
+
+
+def test_delivery_complaint_uses_single_choice_and_quotes_buyer(client, seeded, monkeypatch):
+    buyer_text = 'Их так и не доставили.'
+    with Session() as db:
+        db.get(Review, 'r1').text = buyer_text
+        db.commit()
+    model = AsyncMock(return_value=1)
+    monkeypatch.setattr(ollama, 'complaint_choice', model)
+    response = client.post(PATH+'/suggest', json={'reason': 'unrelated'})
+    assert response.status_code == 200 and response.json()['source'] == 'ollama'
+    assert f'«{buyer_text}»' in response.json()['text']
+    messages, choices = model.await_args.args
+    assert choices == [0, 1]
+    assert messages[-1]['content'] == buyer_text
