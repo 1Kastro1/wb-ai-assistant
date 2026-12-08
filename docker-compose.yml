@@ -12,6 +12,7 @@ services:
       WB_PUBLIC_ORIGIN: ${WB_PUBLIC_ORIGIN:-https://assistant.blackmindworks.com}
     volumes: ["wb_data:/data"]
     secrets: [wb_key]
+    networks: [default, complaint_models]
     depends_on:
       postgres:
         condition: service_healthy
@@ -72,6 +73,22 @@ services:
       OLLAMA_MAX_QUEUE: "8"
       OLLAMA_KEEP_ALIVE: "15m"
     restart: unless-stopped
+  ollama-complaints:
+    image: ollama/ollama:0.11.10
+    cpus: 1.0
+    mem_limit: 2300m
+    volumes: ["ollama_models:/weights:ro"]
+    environment:
+      OLLAMA_MODELS: /weights/models
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_MAX_QUEUE: "2"
+      OLLAMA_KEEP_ALIVE: "5m"
+    networks: [complaint_models]
+    restart: unless-stopped
+networks:
+  complaint_models:
+    internal: true
 secrets:
   wb_key:
     file: ${WB_DOCKER_SECRET_PATH:?Set WB_DOCKER_SECRET_PATH to a local Fernet key file outside OneDrive}

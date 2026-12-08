@@ -32,6 +32,7 @@ import ReviewHeader from './ReviewHeader';
 import ProductThumbnail from './ProductThumbnail';
 import MarketplaceOverview from './MarketplaceOverview';
 import ReviewCard,{GenerationProgress} from './ReviewCard';
+import ReviewComplaintsList from './ReviewComplaintsList';
 import {waitForDraftJob} from './draft-job.mjs';
 import './review-ui.css';
 import './design.css';
@@ -120,6 +121,7 @@ export default function App() {
   const [messages, setMessages] = useState<Row[]>([]), [conversations, setConversations] = useState<Row[]>([]), [conversation, setConversation] = useState<string | null>(null), [input, setInput] = useState('');
   const [reviewFilters,setReviewFilters]=useState(()=>reviewAnswerFilters(emptyReviewFilters()));
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all'), [selected, setSelected] = useState<string[]>([]), [context, setContext] = useState<Row>({});
+  const [showReviewComplaints,setShowReviewComplaints]=useState(false);
   const [performance, setPerformance] = useState('normal');
   const [token, setToken] = useState(''), [connectionConfig,setConnectionConfig]=useState<Row>({}), [memory, setMemory] = useState(''), [brand, setBrand] = useState(''), [brands, setBrands] = useState<Row[]>([]);
   const reviewResultsKey=useRef(''),reviewSearchRequest=useRef(0),productSearchRequest=useRef(0),questionSearchRequest=useRef(0),activeJobs=useRef(false);
@@ -464,6 +466,11 @@ export default function App() {
 
 
       {page === 'Отзывы' && <section className="reviews-workspace">
+        {activeStore.provider==='wb'&&canManageStore&&<div className="button-row" role="group" aria-label="Раздел отзывов">
+          <button type="button" aria-pressed={!showReviewComplaints} onClick={()=>setShowReviewComplaints(false)}>Отзывы</button>
+          <button type="button" aria-pressed={showReviewComplaints} onClick={()=>setShowReviewComplaints(true)}>Мои жалобы</button>
+        </div>}
+        {activeStore.provider==='wb'&&canManageStore&&showReviewComplaints?<ReviewComplaintsList key={stores.active}/>:<>
         <ReviewHeader publicationState={activeStore.publication_state} automation={autoReplies} count={reviews.length} total={reviewPage.total||0} actions={['wb','ozon','yandex'].includes(activeStore.provider)&&<BulkWbPublish key={stores.active} storeId={stores.active} provider={activeStore.provider} canManage={Boolean(canManageStore)} busy={busy} onChange={refresh}/>}/>
         <p className="review-policy-note">{canManageStore?'Опасные ситуации и ответы, которые не прошли проверку, требуют внимания.':'Ваша должность разрешает просмотр. Операции выполняют владелец и назначенный менеджер.'}</p>
         {filter==='context'&&<p className="muted">Показаны отзывы из чата. <button className="link" onClick={()=>{setFilter('all');void run(()=>findReviews(0,false,'all'));}}>Показать все отзывы</button></p>}
@@ -475,7 +482,7 @@ export default function App() {
         {reviewLoadError&&<div role="alert" className="save-error">Не удалось загрузить отзывы по выбранным условиям. {reviewLoadError} <button onClick={()=>void run(()=>findReviews())}>Повторить загрузку отзывов</button></div>}{reviewLoading&&<p className="section-loading" role="status">Обновляем список отзывов…</p>}<div className="review-list">{reviews.map(r => <ReviewCard key={r.id} review={r} checked={selected.includes(r.id)} toggle={() => setSelected(s => s.includes(r.id) ? s.filter(id => id !== r.id) : [...s, r.id].slice(0,100))} busy={Boolean(reviewOperations[r.id]?.busy)} operationError={reviewOperations[r.id]?.error||''} ruleCheckJob={r.draft&&jobs.find(job=>job.kind==='draft_recheck'&&['queued','running'].includes(job.status)&&job.result?.retry_draft_id===r.draft?.id&&job.result?.account_id===stores.active)} assistantEnabled={assistantEnabled} generating={Boolean(draftWorking[r.id])} generationPhase={draftWorking[r.id]?.status||'running'} generationError={draftErrors[r.id] || ''} canManage={Boolean(canManageStore)} generate={(instruction) => generateDraft(r, instruction)} recheck={()=>runReview(r.id,async()=>{const job=await api('/drafts/'+r.draft.id+'/recheck-rules','POST');setJobs(current=>[job,...current.filter(item=>item.id!==job.id)]);jobStatuses.current[job.id]=job.status;activeJobs.current=true;setNotice('Повторная проверка поставлена в очередь. Текст ответа сохранён.');})} storageKey={'draft-edit:'+currentUser.id+':'+stores.active+':'+r.draft?.id} onRegister={registerDraft} publish={()=>runReview(r.id,async()=>{await api('/actions/publish','POST',{review_ids:[r.id]});await refresh();setApprovalOpen(true)})} onPending={value=>setPendingEdits(current=>current[r.id]===value?current:{...current,[r.id]:value})} save={(text,revision)=>saveReviewDraft(r,text,revision)} feedback={(rating,reasons)=>runReview(r.id,async()=>{const updated=await api('/drafts/'+r.draft.id+'/feedback','POST',{rating,reasons});const draft=await api('/drafts/'+r.draft.id);acceptReviewDraft(r.id,draft);setNotice('Оценка сохранена.');})}/>)}
           {reviewPage.has_more && <button className="full" disabled={busy} onClick={()=>run(()=>findReviews(reviewPage.offset+reviewPage.limit,true))}>Показать ещё</button>}
           {!reviews.length && !reviewLoading && !reviewLoadError && !sectionLoading && <Empty text={query.trim() || filter !== 'all' || reviewFilterCount(reviewFilters)>0 ? 'По выбранным условиям отзывы не найдены. Измените запрос или фильтр.' : 'Отзывов пока нет. Подключите активный магазин и выполните синхронизацию в настройках.'}/>}
-        </div>
+        </div></>}
       </section>}
 
       {page === 'Вопросы' && <section className="questions-workspace">

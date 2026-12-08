@@ -4,8 +4,12 @@ import {useState} from 'react';
 import {api} from './client';
 import './review-complaint.css';
 
-type Draft = {reason:string; evidence:string; text:string; revision:number};
-const emptyDraft:Draft = {reason:'',evidence:'',text:'',revision:0};
+export const complaintStatuses = {
+  draft:'Черновик', pending:'Ждёт ответа', approved:'Одобрена', rejected:'Отклонена',
+};
+export type ComplaintStatus = keyof typeof complaintStatuses;
+type Draft = {reason:string; evidence:string; text:string; revision:number; status:ComplaintStatus};
+const emptyDraft:Draft = {reason:'',evidence:'',text:'',revision:0,status:'draft'};
 
 export default function ReviewComplaint({reviewId, assistantEnabled}:{reviewId:string; assistantEnabled:boolean}) {
   const [reasons,setReasons]=useState<Record<string,string>|null>(null);
@@ -29,7 +33,9 @@ export default function ReviewComplaint({reviewId, assistantEnabled}:{reviewId:s
     return run('Загружаем…',async()=>{
       const data=await api(path);
       setReasons(data.reasons);
-      setDraft(data.draft||emptyDraft);
+      setDraft(data.draft
+        ? {...data.draft,status:data.draft.status||(data.draft.submitted?'pending':'draft')}
+        : emptyDraft);
     });
   }
 
@@ -63,14 +69,24 @@ export default function ReviewComplaint({reviewId, assistantEnabled}:{reviewId:s
       <label>Описание для модератора
         <textarea rows={4} maxLength={1000} value={draft.text} disabled={Boolean(busy)}
           onChange={event=>change('text',event.target.value)}/>
-        <small>{draft.text.trim().length} / 1000 · минимум 50 символов</small>
+        <small>{draft.text.trim().length} / 1000{draft.status==='draft'?' · минимум 50 символов':''}</small>
+      </label>
+      <label>Статус в кабинете WB
+        <select value={draft.status} disabled={Boolean(busy)} onChange={event=>{
+          const status=event.target.value as ComplaintStatus;
+          setDraft(current=>({...current,status}));
+        }}>
+          {Object.entries(complaintStatuses).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+        </select>
+        <small>После отправки или решения WB укажите статус из кабинета.</small>
       </label>
       <div className="review-complaint-actions">
-        <button type="button" disabled={!draft.reason||!valid||Boolean(busy)}
+        <button type="button" disabled={!draft.reason||(draft.status==='draft'&&!valid)||Boolean(busy)}
           onClick={()=>void run('Сохраняем…',async()=>{
-            setDraft(await api(path,'PUT',draft));
-            setNotice('Черновик сохранён.');
-          })}>Сохранить черновик</button>
+            const {reason,evidence,text,revision,status}=draft;
+            setDraft(await api(path,'PUT',{reason,evidence,text,revision,status}));
+            setNotice(status==='draft'?'Черновик сохранён.':'Статус жалобы сохранён.');
+          })}>{draft.status==='draft'?'Сохранить черновик':'Сохранить жалобу'}</button>
         <button type="button" disabled={!valid||Boolean(busy)} onClick={()=>void run('Копируем…',async()=>{
           await navigator.clipboard.writeText(draft.text.trim());
           setNotice('Текст скопирован.');
