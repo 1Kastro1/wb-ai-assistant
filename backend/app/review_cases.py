@@ -1,7 +1,7 @@
 """Specific owner-approved replies; technical statements remain conditional."""
 import re
 from .reply_policy import (analyze_customer_message, quantity_shortage, complaint_text, opened_packaging,
-                           packaging_wear, wb_pickup_refusal_applies)
+                           packaging_wear, wb_pickup_refusal_applies, verified_stick_count)
 
 HELLA = 'https://www.hella.com/partnerworld/us/Product-range/Lighting/Bulbs-3277/'
 BREMBO = 'https://asia.bremboparts.com/america/en/support/car/maintenance/noises-and-vibrations-113941'
@@ -39,6 +39,26 @@ def specific_review_case(review, product):
     if getattr(review, 'risk', 'NORMAL') != 'NORMAL' or analysis['buyer_asks_about_money']:
         return None
     details = review_details(message)
+    complaints = set(analysis['complaints'])
+    if ({'MISSING_PARTS', 'PACKAGING_ISSUE'} <= complaints
+            and complaints <= {'MISSING_PARTS', 'PACKAGING_ISSUE', 'DESCRIPTION_MISMATCH'}
+            # Keep mixed high-rated reviews on the full-context model path so
+            # an explicit compliment is not lost in a shipment-only template.
+            and not (review.rating >= 4 and analysis['sentiment'] == 'mixed')
+            and not analysis['is_question'] and not analysis.get('resolved')):
+        # Do not present the review's alleged quantity as a manufacturer fact.
+        # Only state an unambiguous total recorded in the verified product card.
+        count = verified_stick_count(product) if re.search(r'\bстик\w*\b', text) else None
+        answer = 'Приносим извинения за несоответствие заявленной комплектации и ненадлежащее состояние упаковки. '
+        if count is not None:
+            word = 'стик' if count % 10 == 1 and count % 100 != 11 else 'стика' if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14 else 'стиков'
+            answer += f'В карточке товара указано {count} ароматических {word}. '
+        if wb_pickup_refusal_applies(review):
+            answer += ('При получении проверьте комплектацию и упаковку. Если обнаружите недостачу '
+                       'или повреждение упаковки, Вы можете отказаться от товара в пункте выдачи.')
+        else:
+            answer += 'Для проверки несоответствия комплектации можно обратиться в официальную поддержку маркетплейса.'
+        return result('quantity_and_packaging', answer)
     if 'wrong_scent' in details and not analysis['is_question'] and not set(analysis['complaints']) - {'WRONG_ITEM', 'ODOR_COMPLAINT'}:
         step = ('По уже полученному заказу можно обратиться в поддержку маркетплейса и сообщить о несоответствии.'
                 if re.search(r'дома|забрал|(?:уже\s+)?получил', text) else

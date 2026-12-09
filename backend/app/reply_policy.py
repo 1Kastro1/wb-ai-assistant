@@ -112,9 +112,51 @@ def subtle_scent_complaint(text):
     return bool(re.search(r'(?:пахн\w*|(?:запах|аромат)\w*)\s*(?:совсем\s+|очень\s+|лишь\s+|только\s+)*(?:чуть[\s-]*чуть|еле|едва|слабоват\w*)|слабоват\w*\s+(?:запах|аромат)', value))
 
 
+_COUNT_WORDS = {
+    'один': 1, 'одна': 1, 'одно': 1, 'одну': 1, 'одного': 1, 'одной': 1,
+    'два': 2, 'две': 2, 'двух': 2, 'три': 3, 'трех': 3,
+    'четыре': 4, 'четырех': 4, 'пять': 5, 'пяти': 5,
+    'шесть': 6, 'шести': 6, 'семь': 7, 'семи': 7,
+    'восемь': 8, 'восьми': 8, 'девять': 9, 'девяти': 9,
+    'десять': 10, 'десяти': 10, 'ноль': 0, 'нуля': 0,
+}
+_COUNT = (r'(?:\d{1,3}(?:[-–‑](?:х|ех|ух|ти))?|' + '|'.join(_COUNT_WORDS) + r')(?![\w–‑-])')
+_MEASUREMENT = r'^\s*(?:мм|см|м|мл|л|г|кг|вт|квт|миллиметр\w*|сантиметр\w*|метр\w*|миллилитр\w*|литр\w*|грамм\w*|килограмм\w*|вольт\w*|час\w*|дн\w*|месяц\w*|руб\w*|₽|%)(?!\w)'
+_RECEIPT_CUE = (r'\b(?:прислал\w*|прислан\w*|отправил\w*|приш[её]л\w*|пришл\w*|'
+                r'получил\w*|положил\w*|вложил\w*|оказал\w*|был\w*|всего|только|лишь)\b')
+_COUNTED_ITEM = (r'\b(?:штук\w*|шт|стик\w*|стержн\w*|картридж\w*|детал\w*|'
+                 r'элемент\w*|насад\w*|переходник\w*|адаптер\w*|фильтр\w*|'
+                 r'щетк\w*|держател\w*|единиц\w*|комплект\w*)\b')
+
+
+def _count_value(token):
+    number = re.match(r'\d+', token)
+    return int(number[0]) if number else _COUNT_WORDS[token]
+
+
 def quantity_shortage(text):
+    """Compare quantities in a receipt complaint, never compare dimensions or infer a shortage from equal counts."""
     value = ' '.join((text or '').lower().replace('ё', 'е').split())
-    return bool(re.search(r'вместо\s+(?:двух|2|трех|3|четырех|4)[^.!?]{0,35}(?:один|одна|одно|одну|1)|(?:пришел|пришла|прислали|отправили|получил\w*)[^.!?]{0,20}(?:один|одна|одно|одну|1)[^.!?]{0,20}(?:вместо|а не)\s+(?:двух|два|две|2)', value))
+    expected_prefix = r'(?:(?:заявленн\w*|заказанн\w*|ожидаем\w*|обещанн\w*)\s+)?'
+    for match in re.finditer(r'\bвместо\s+' + expected_prefix + rf'(?P<count>{_COUNT})', value):
+        tail = re.split(r'[.!?;\n]', value[match.end():], maxsplit=1)[0][:110]
+        actual = re.search(rf'(?<![\w–‑-])(?P<count>{_COUNT})', tail)
+        if not actual or re.match(_MEASUREMENT, tail) or re.match(_MEASUREMENT, tail[actual.end():]):
+            continue
+        between = tail[:actual.start()]
+        if between.strip(' ,:—–-') and not re.search(_RECEIPT_CUE + '|' + _COUNTED_ITEM, between):
+            continue
+        if _count_value(actual['count']) < _count_value(match['count']):
+            return True
+    reverse = re.finditer(_RECEIPT_CUE + rf'[^.!?;\n]{{0,30}}?(?<![\w–‑-])(?P<actual>{_COUNT})'
+                          + rf'(?P<between>[^.!?;\n]{{0,45}}?)\b(?:вместо|а\s+не)\s+'
+                          + expected_prefix + rf'(?P<expected>{_COUNT})', value)
+    for match in reverse:
+        if (not re.match(_MEASUREMENT, match['between'])
+                and not re.match(_MEASUREMENT, value[match.end():])
+                and _count_value(match['actual']) < _count_value(match['expected'])):
+            return True
+    return False
 
 
 def buyer_question(text):
@@ -153,7 +195,7 @@ COMPLAINT_PATTERNS = {
 TOPIC_WORDS = {
     'AUTHENTICITY': ('оригинал', 'подлин', 'дистрибьютор', 'поддел'),
     'WRONG_ITEM': ('не тот', 'другой товар', 'выбранный товар'),
-    'MISSING_PARTS': ('комплект', 'недоста', 'не хватает', 'элемент', 'детал'),
+    'MISSING_PARTS': ('комплект', 'недоста', 'не хватает', 'элемент', 'детал', 'количеств', 'меньше единиц'),
     'DAMAGED_ITEM': ('поврежд', 'разбит', 'сломан', 'сломал', 'поломк', 'трещин'),
     'QUALITY_ISSUE': ('качеств', 'неисправ', 'дефект', 'искр', 'работ', 'поломк', 'шум', 'скрип', 'щетк'),
     'PACKAGING_ISSUE': ('упаков', 'коробк'),
@@ -196,9 +238,12 @@ def packaging_artwork_mismatch(text):
 def opened_packaging(text):
     value = ' '.join(complaint_text(text).split())
     package = r'(?:коробк\w*|упаковк\w*)'
-    opened = r'вскрыт\w*'
+    # Passive/reflexive wording describes the condition of the package, not the
+    # customer's own act of opening it. Suspected opening is not proof of tampering.
+    opened = r'(?:вскрыт\w*|вскрыва(?:лась|лось|лись))'
+    modifiers = r'(?:был\w*|уже|оказал\w*|видимо|ранее|явно|вероятно|похоже)'
     return bool(re.search(
-        rf'\b(?:{package}(?:\s+(?:был\w*|уже|оказал\w*)){{0,3}}\s+{opened}|{opened}\s+{package})\b',
+        rf'\b(?:{package}(?:\s+{modifiers}){{0,4}}\s+{opened}|{opened}\s+{package})\b',
         value))
 
 
@@ -211,7 +256,8 @@ def packaging_wear(text):
 
 def wb_pickup_refusal_applies(review):
     """Refusal advice applies before a customer accepts a WB order."""
-    buyer = (review.text or '').lower().replace('ё', 'е')
+    from .review_context import buyer_message
+    buyer = buyer_message(review).lower().replace('ё', 'е')
     received = re.sub(r'\bне\s+(?:забрал\w*|выкупил\w*|получил\w*)', '', buyer)
     return (getattr(review, 'marketplace', '') == 'wb'
             and not re.search(r'\b(?:забрал\w*|выкупил\w*|уже\s+получил\w*|распаковал\w*\s+дома)\b', received))
@@ -249,6 +295,9 @@ def analyze_customer_message(text, rating=None):
         complaints.append('DAMAGED_ITEM')
     if re.search(r'ломанн\w*\s+мелк|пришло в ужас\w*\s+состояни', value) and 'DAMAGED_ITEM' not in complaints:
         complaints.append('DAMAGED_ITEM')
+    if re.search(r'\b(?:аромат|запах)\s+(?:(?:очень|слишком|крайне|совсем|просто|такой|оказал\w*|был\w*|стал\w*)\s+){0,4}'
+                 r'(?:неприятн\w*|резк\w*|ужасн\w*|не\s+понрав\w*)\b', value) and 'ODOR_COMPLAINT' not in complaints:
+        complaints.append('ODOR_COMPLAINT')
     if re.search(r'химозн|душноват', value) and 'ODOR_COMPLAINT' not in complaints:
         complaints.append('ODOR_COMPLAINT')
     if re.search(r'отсутствует[^.!?]{0,25}запах|запах ощущается только', value) and 'WEAK_SCENT' not in complaints:
@@ -310,6 +359,37 @@ def missing_complaints(analysis, reply):
     return [kind for kind in analysis['complaints'] if not any(x in value for x in TOPIC_WORDS[kind])]
 
 
+# Deliberately narrow: only an explicit total for sticks in the same product's
+# verified marketplace card is enough. Never turn a per-holder quantity, weight,
+# buyer-reported number or unverified search result into a confirmed total.
+_STICK_COUNT = rf'(?<![\w–‑-])(?P<count>{_COUNT})\s+(?:ароматическ\w*\s+)?стик\w*\b'
+
+
+def verified_stick_count(product):
+    counts = set()
+    for fact in getattr(product, 'facts', None) or []:
+        source = str(fact.get('source', ''))
+        if fact.get('verification_status') != 'VERIFIED' or not (
+                source == 'Карточка товара' or source.startswith('Карточка WB:')):
+            continue
+        for clause in re.split(r'[.!?;\n]+', str(fact.get('text', '')).lower().replace('ё', 'е')):
+            if not re.search(r'\b(?:в комплекте|комплектац\w*|комплектност\w*|содержимое упаковки|количество стиков)\b', clause):
+                continue
+            if re.search(r'\b(?:по\s+\d+|по\s+(?:два|две|одному|одной|три|четыре)|кажд\w*|запасн\w*|основн\w*)\b', clause):
+                continue
+            counts.update(_count_value(match['count']) for match in re.finditer(_STICK_COUNT, clause))
+    return next(iter(counts)) if len(counts) == 1 else None
+
+
+def declared_stick_counts(reply):
+    value = (reply or '').lower().replace('ё', 'е')
+    prefix = (r'\b(?:предусмотрен\w*|должно\s+быть|должны\s+быть|'
+              r'в\s+карточке(?:\s+товара)?\s+указан\w*|заявлен\w*|'
+              r'в\s+комплекте\s+(?:действительно\s+)?(?:есть\s+|содерж\w*\s+|вход\w*\s+)?'
+              r'|комплектац\w*:\s*)\s*')
+    return {_count_value(match['count']) for match in re.finditer(prefix + _STICK_COUNT, value)}
+
+
 def semantic_reply_issues(review, product, reply):
     """Independent hard checks: a high courtesy score cannot hide a contradiction."""
     from .product_guidance import is_cleaner, positive_detail, untested_review
@@ -325,6 +405,26 @@ def semantic_reply_issues(review, product, reply):
     if not matches_review_tone(review, reply, analysis):
         issues.append(POSITIVE_MISMATCH)
     details = review_details(message)
+    complaints = set(analysis['complaints'])
+    shipment_issues = {'MISSING_PARTS', 'PACKAGING_ISSUE'}
+    if shipment_issues <= complaints:
+        for missing in missing_complaints(analysis, reply):
+            if missing in shipment_issues:
+                issues.append('не учтено существенное замечание: ' + COMPLAINT_LABELS[missing])
+        if not re.search(r'извин\w*|сожале\w*|жаль', text):
+            issues.append('извиниться за неполную комплектацию и состояние упаковки')
+        if (wb_pickup_refusal_applies(review) and not analysis['is_question'] and not analysis['buyer_asks_about_money']
+                and not analysis.get('resolved')
+                and (not re.search(r'\b(?:пвз|пункт\w*\s+выдачи)\b', text) or 'отказ' not in text)):
+            issues.append('объяснить возможность отказа от товара в ПВЗ до получения')
+    if complaints and complaints <= {'MISSING_PARTS', 'PACKAGING_ISSUE', 'DESCRIPTION_MISMATCH', 'WRONG_ITEM'}:
+        if re.search(r'\b(?:аромат|запах)\b[^.!?;\n]{0,45}(?:показал\w*|оказал\w*|не\s+понрав\w*|неприятн\w*|резк\w*|слаб\w*)'
+                     r'|восприятие\s+(?:аромат\w*|запах\w*)|(?:выбрать|подобрать)\s+другой\s+аромат', text):
+            issues.append('не подменять жалобу на комплектацию или упаковку жалобой на запах')
+    if 'MISSING_PARTS' in complaints:
+        claimed = declared_stick_counts(reply)
+        if claimed and claimed != {verified_stick_count(product)}:
+            issues.append('количество стиков не подтверждено карточкой конкретного товара')
     if 'wrong_scent' in details and (not re.search(r'не тот|другой|несоответств|пересорт', text)
             or re.search(r'индивидуальн|чувствительност|услови\w* хранения|поможем.{0,30}замен', text)
             or not re.search(r'поддержк|отказать', text)):
@@ -431,6 +531,8 @@ def generation_policy():
         'При жалобе прояви сочувствие без обвинений и предложи один уместный шаг. Учитывай уже сделанное покупателем. '
         'При получении и после получения заказа могут требоваться разные действия. Не обещай возврат или компенсацию. '
         'Во всех категориях используй подтверждённые факты по артикулу. Различай заявленный параметр и замер экземпляра. '
+        'Количество из жалобы не является подтверждением комплектации. При недостаче и проблеме упаковки ответь на обе претензии, '
+        'не предполагай жалобу на запах; точное число стиков указывай только по однозначной карточке товара. '
         'Для запчастей и электрики сверяй совместимость по каталогу. Для масел, автохимии, бытовой химии '
         'и ароматизаторов объясняй применение по подтверждённой инструкции, когда это нужно покупателю. '
         'Если данных не хватает, назови конкретно каких. Не повторяй VIN, не выдумывай причины неисправности, '

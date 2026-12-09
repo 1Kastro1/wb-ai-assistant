@@ -1024,7 +1024,7 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     expected_revision = initial_draft.revision if initial_draft else None
     product = db.get(Product, review.product_id)
     skills = ReplySkills(db, 'review')
-    intent = skills.run('review_classifier', review_intent, review.text)
+    intent = skills.run('review_classifier', review_intent, buyer_message(review))
     specific_case = specific_review_case(review, product)
     memories = matching_owner_rules(db, product)
     verified_facts = skills.run('product_knowledge', review_verified_facts, db, review, product, memories)
