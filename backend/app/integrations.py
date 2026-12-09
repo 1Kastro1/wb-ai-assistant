@@ -324,8 +324,13 @@ class WildberriesProvider:
 
     async def sync_reviews(self, db, account_id=None, progress=None, cancelled=None, resume=None, checkpoint=None, between_pages=None):
         from .review_sections import wb_review_context
+        from .external_reply_edits import observe, published_baselines
+        from .publication_reconciliation import account_identity
+        from types import SimpleNamespace
         account_id = account_id or setting(db, 'active_store', 'owner')
         token, total = wb_token(db, account_id), int((resume or {}).get('processed', 0))
+        store = db.get(StoreProfile, account_id)
+        identity = account_identity(db, store) if store and store.provider == 'wb' else None
         for answered in (False, True):
             if (resume or {}).get('answered') is True and not answered:
                 continue
@@ -338,6 +343,7 @@ class WildberriesProvider:
                     raise ValueError('WB сообщил об ошибке получения отзывов')
                 items = result.get('data', {}).get('feedbacks', [])
                 page_items = {str(item['id']): item for item in items}
+                baselines = published_baselines(db, account_id, page_items) if answered and identity else {}
 
                 async def linked_feedback(external_id):
                     if external_id not in page_items:
@@ -354,13 +360,24 @@ class WildberriesProvider:
                         db.flush()
                     rid = str(item['id'])
                     row = db.scalar(select(Review).where(Review.wb_account_id == account_id, Review.wb_review_id == rid))
+                    existing = row is not None
                     if not row:
                         row = Review(id=account_id + ':' + rid, wb_account_id=account_id, wb_review_id=rid, product_id=pid, status='unanswered')
                     text, sections = await wb_review_context(item, linked_feedback, allow_incomplete=True)
+                    incoming = mask_vin((item.get('answer') or {}).get('text', ''))
+                    # An empty or stale unanswered list must not reopen an already
+                    # answered review and make it eligible for another publication.
+                    if existing and row.is_answered and (not answered or not incoming.strip()):
+                        incoming = row.existing_answer or incoming
+                    elif existing and answered and rid in baselines:
+                        context = SimpleNamespace(text=text, sections=sections, rating=item['productValuation'],
+                            marketplace='wb', risk=row.risk, manual=row.manual, safety_critical=row.safety_critical)
+                        incoming = await observe(db, row, product, context, item, baselines[rid], identity,
+                            lambda external_id: self.linked_feedback(token, external_id))
                     row.text, row.rating, row.sections = text, item['productValuation'], sections
                     row.created_at = item.get('createdDate', '')
-                    row.is_answered = bool(item.get('answer'))
-                    row.existing_answer = mask_vin((item.get('answer') or {}).get('text', ''))
+                    row.is_answered = bool(item.get('answer') or incoming or (existing and row.is_answered))
+                    row.existing_answer = incoming
                     for key, value in classify(text, product.category).items():
                         setattr(row, key, value)
                     if row.is_answered:

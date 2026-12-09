@@ -22,3 +22,13 @@ test('removed menu tabs are replaced by activity history',()=>{const source=fs.r
 test('confirmation dialog keeps errors and explicit confirmation visible',()=>{const Dialog=loadComponent('ApprovalDialog').default;const html=renderToStaticMarkup(React.createElement(Dialog,{busy:false,error:'Черновик изменён',onClose(){}},React.createElement('button',null,'Подтвердить')));assert(html.includes('role="dialog"'));assert(html.includes('role="alert"'));assert(html.includes('Черновик изменён'));assert(html.includes('Подтвердить'));assert(html.includes('Закрыть'))});
 
 test('the complete page remains valid JSX after removing sections',()=>{const source=fs.readFileSync(path.join(root,'page.tsx'),'utf8');const result=ts.transpileModule(source,{reportDiagnostics:true,fileName:'page.tsx',compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS}});assert.deepEqual((result.diagnostics||[]).filter(d=>d.category===ts.DiagnosticCategory.Error).map(d=>ts.flattenDiagnosticMessageText(d.messageText,' ')),[])});
+
+test('external WB correction shows both texts and does not claim learning is activated',()=>{
+ const Rows=loadComponent('ActivityHistory').ActivityRows;
+ const html=renderToStaticMarkup(React.createElement(Rows,{items:[{id:19,user_id:'system',actor_name:'Система',username:'system',status:200,timestamp:'2026-12-09T08:00:00Z',details:{event:'wb_external_reply_edit',store_id:'wb-test',product_id:'1566264203',before:'Неверный ответ о запахе',after:'Извините за комплектность и упаковку',rule:'Учитывай все претензии',proposal_action_id:'pending-test',issues_after:['Проверь количество'],scope:'global'}}]}));
+ assert(html.includes('Обнаружено изменение опубликованного ответа в Wildberries'));
+ assert(html.includes('Неверный ответ о запахе'));
+ assert(html.includes('Извините за комплектность и упаковку'));
+ assert(html.includes('Факты о товаре автоматически не изменены'));
+ assert(html.includes('Проверь количество'));
+});

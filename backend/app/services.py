@@ -1485,7 +1485,11 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
         raise ValueError('Действие не найдено')
     if action.status != 'pending':
         raise ValueError('Действие уже обработано или выполняется')
-    if datetime.now(timezone.utc) - datetime.fromisoformat(action.created_at) > timedelta(minutes=30):
+    # A detected external correction is a durable suggestion, not a time-sensitive
+    # publication. Only its generic rule can be approved; no outbound write occurs.
+    from .external_reply_edits import SOURCE as EXTERNAL_REPLY_EDIT
+    durable_suggestion = action.kind == 'memory' and (action.result or {}).get('source') == EXTERNAL_REPLY_EDIT
+    if not durable_suggestion and datetime.now(timezone.utc) - datetime.fromisoformat(action.created_at) > timedelta(minutes=30):
         raise ValueError('Подтверждение устарело. Создайте новое действие')
     if action.kind == 'memory':
         from .rule_duplicates import rule_write

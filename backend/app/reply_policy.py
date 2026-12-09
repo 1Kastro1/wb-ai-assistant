@@ -407,10 +407,12 @@ def semantic_reply_issues(review, product, reply):
     details = review_details(message)
     complaints = set(analysis['complaints'])
     shipment_issues = {'MISSING_PARTS', 'PACKAGING_ISSUE'}
-    if shipment_issues <= complaints:
+    # Apply the same coverage gate at publication as at generation, even
+    # for owner-approved bulk drafts with more than one explicit complaint.
+    if len(complaints) >= 2:
         for missing in missing_complaints(analysis, reply):
-            if missing in shipment_issues:
-                issues.append('не учтено существенное замечание: ' + COMPLAINT_LABELS[missing])
+            issues.append('не учтено существенное замечание: ' + COMPLAINT_LABELS[missing])
+    if shipment_issues <= complaints:
         if not re.search(r'извин\w*|сожале\w*|жаль', text):
             issues.append('извиниться за неполную комплектацию и состояние упаковки')
         if (wb_pickup_refusal_applies(review) and not analysis['is_question'] and not analysis['buyer_asks_about_money']
@@ -418,7 +420,7 @@ def semantic_reply_issues(review, product, reply):
                 and (not re.search(r'\b(?:пвз|пункт\w*\s+выдачи)\b', text) or 'отказ' not in text)):
             issues.append('объяснить возможность отказа от товара в ПВЗ до получения')
     if complaints and complaints <= {'MISSING_PARTS', 'PACKAGING_ISSUE', 'DESCRIPTION_MISMATCH', 'WRONG_ITEM'}:
-        if re.search(r'\b(?:аромат|запах)\b[^.!?;\n]{0,45}(?:показал\w*|оказал\w*|не\s+понрав\w*|неприятн\w*|резк\w*|слаб\w*)'
+        if re.search(r'\b(?:аромат|запах)\b[^.!?;\n]{0,45}(?:показал\w*|оказал\w*|не\s+понрав\w*|не\s+подош\w*|неприятн\w*|резк\w*|слаб\w*)'
                      r'|восприятие\s+(?:аромат\w*|запах\w*)|(?:выбрать|подобрать)\s+другой\s+аромат', text):
             issues.append('не подменять жалобу на комплектацию или упаковку жалобой на запах')
     if 'MISSING_PARTS' in complaints:

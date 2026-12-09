@@ -10,7 +10,7 @@ def important_activity():
     event = Activity.details['event'].as_string()
     changes = or_(
         event.in_(RULE_EVENTS | {'rule_enabled', 'rule_disabled', 'registration_accepted',
-                               'registration_rejected', 'user_deleted', 'product_knowledge_refreshed', 'scheduled_publication_completed'}),
+                               'registration_rejected', 'user_deleted', 'product_knowledge_refreshed', 'scheduled_publication_completed', 'wb_external_reply_edit'}),
         Activity.path.in_(['/stores', '/users', '/auth/password', '/actions/publish',
                           '/auto-replies/start', '/auto-replies/pause', '/jobs/drafts',
                           '/jobs/selected-drafts', '/jobs/question-drafts',
@@ -61,7 +61,8 @@ def activity_page(db, auth, q='', user_id='', before=0, limit=50, category='all'
         term = q.strip()[:200]
         statement = statement.where(or_(Activity.username.contains(term,autoescape=True),
             User.display_name.contains(term,autoescape=True),Activity.details['rule'].as_string().contains(term,autoescape=True),
-            Activity.path.contains(term,autoescape=True),Activity.details['event'].as_string().contains(term,autoescape=True)))
+            Activity.path.contains(term,autoescape=True),Activity.details['event'].as_string().contains(term,autoescape=True),
+            Activity.details['product_id'].as_string().contains(term,autoescape=True)))
     rows = db.execute(statement.order_by(Activity.id.desc()).limit(limit+1)).all()
     items = [{**public(row),'actor_name':name or ('Система' if row.user_id == 'system' else row.username)} for row,name in rows[:limit]]
     return {'items':items,'has_more':len(rows)>limit,'next_before':items[-1]['id'] if items else None}
