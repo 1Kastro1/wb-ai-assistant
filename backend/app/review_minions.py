@@ -149,7 +149,8 @@ def candidate(db, job, current):
     store = db.get(StoreProfile, job.result['account_id'])
     autonomous = bool(store and active(db, store.provider))
     deferred = and_(audit.status == 'technical_attention', audit.retry_at <= current,
-        Draft.quality['owner_rules']['failure_code'].as_string() == 'retry_exhausted') if autonomous else False
+        or_(Draft.quality['owner_rules']['failure_code'].as_string() == 'retry_exhausted',
+            audit.verification_progress['_autonomy_deferred'].as_boolean() == True)) if autonomous else False
     prefer_fresh = job.result.get('last_lane') == 'retry'
     progress = audit.verification_progress
     repaired = progress['_minion_pending_repair']['proof']
@@ -245,11 +246,11 @@ async def run_step(job_id, session_factory=Session):
         attempts = previous_attempts + int(not outcome.get('continuation'))
         stopped = outcome['status'] == 'technical_attention' or (
             outcome['status'] == 'retry' and attempts >= MAX_CHECK_FAILURES)
-        deferred_retry = False
+        deferred_retry = bool(stopped and autonomous and outcome.get('failure_code') == 'supervisor_unavailable')
         if stopped:
             draft = db.scalar(select(Draft).where(Draft.review_id == review_id,
                 Draft.revision == checked_revision).with_for_update())
-            if draft and draft.quality_passed is not True:
+            if draft and draft.quality_passed is not True and outcome.get('failure_code') != 'supervisor_unavailable':
                 quality = draft.quality or {}
                 rules = quality.get('owner_rules') or {}
                 failure_code = ('retry_exhausted' if outcome['status'] == 'retry' else
@@ -284,7 +285,7 @@ async def run_step(job_id, session_factory=Session):
             from .review_autonomy import retry_delay as deferred_delay
             cycle = int(prior_meta.get('_autonomy_retry_round', 0)) + 1
             row.retry_at = time.time() + deferred_delay(cycle)
-            row.verification_progress = {**row.verification_progress, '_autonomy_retry_round': cycle}
+            row.verification_progress = {**row.verification_progress, '_autonomy_retry_round': cycle, '_autonomy_deferred': True}
             row.issues = [*row.issues, 'Временная ошибка: запланирован автоматический повтор.']
         elif prior_meta.get('_autonomy_retry_round') and row.status == 'retry':
             row.verification_progress = {**row.verification_progress, '_autonomy_retry_round': prior_meta['_autonomy_retry_round']}

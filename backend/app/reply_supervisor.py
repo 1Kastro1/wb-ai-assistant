@@ -1,4 +1,4 @@
-"""A second local model evaluates the final draft in observation mode."""
+"""A second local model evaluates the final draft; autonomous delivery uses an exact verdict."""
 import asyncio
 import json
 
@@ -43,6 +43,10 @@ async def observe(skills, inquiry, reply, facts, quality):
     if skills.kind == 'review' and inquiry.rating >= 4 and inquiry.risk == 'NORMAL':
         if 'model_generation' not in skills.steps:
             return
+    quality['reply_supervisor'] = await check_reply(inquiry, reply, facts, skills=skills)
+
+
+async def check_reply(inquiry, reply, facts, *, skills=None):
     evidence = [mask_vin(fact['text']) for fact in facts if isinstance(fact.get('text'), str) and fact['text']]
     from .review_context import buyer_message
     data = {'message': mask_vin(buyer_message(inquiry)), 'answer': mask_vin(reply), 'evidence': evidence}
@@ -62,8 +66,8 @@ async def observe(skills, inquiry, reply, facts, quality):
 
     summary = {'model': SUPERVISOR_MODEL, 'mode': 'observe'}
     try:
-        issues = await skills.run_async('reply_supervisor', check)
+        issues = await skills.run_async('reply_supervisor', check) if skills is not None else await check()
         summary.update(status='attention' if issues else 'clear', issues=[ISSUES[item] for item in issues])
     except (TimeoutError, httpx.HTTPError, ValueError, TypeError, KeyError):
         summary['status'] = 'unavailable'
-    quality['reply_supervisor'] = summary
+    return summary

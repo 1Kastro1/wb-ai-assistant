@@ -146,3 +146,23 @@ def test_publication_gate_rejects_the_original_wrong_scent_answer():
     issues=semantic_reply_issues(review, product, OLD)
     assert any('комплектац' in x for x in issues) and any('упаковк' in x for x in issues)
     assert any('жалобой на запах' in x for x in issues)
+
+
+def test_confirmed_restoration_of_old_wb_wording_is_a_new_event(monkeypatch):
+    from app import external_reply_edits
+    clock = [1000.0]
+    monkeypatch.setattr(external_reply_edits.time, 'time', lambda: clock[0])
+    with Session() as db:
+        seed(db)
+        run_sync(db, monkeypatch, 'store-a', NEW)
+        run_sync(db, monkeypatch, 'store-a', OLD)
+        assert len(events(db)) == 1
+        assert db.get(Review, 'store-a:r').existing_answer == NEW
+        clock[0] += external_reply_edits.REVERSION_CONFIRM_SECONDS + 1
+        # The detail must agree; a lone stale list is not proof.
+        run_sync(db, monkeypatch, 'store-a', OLD, detail=NEW)
+        assert len(events(db)) == 1
+        run_sync(db, monkeypatch, 'store-a', OLD)
+        assert len(events(db)) == 2
+        assert db.get(Review, 'store-a:r').existing_answer == OLD
+        assert len(list(db.scalars(select(Action)))) == 1

@@ -49,9 +49,41 @@ def delivery_issue(review, product, draft, rules, facts, schedule):
     key = evidence_key(review, product, rules, facts, draft.text)
     if (draft.quality or {}).get('delivery_evidence_key') != key:
         return EVIDENCE_STALE
+    if needs_independent(review, product, rules, draft.text) and not independent_clear(
+            (draft.quality or {}).get('independent_review'), key):
+        return INDEPENDENT_REQUIRED
     return ''
 
 
 def retry_delay(round_number):
     """A temporary outage is revisited slowly, without monopolising the worker."""
     return min(6 * 3600, 3600 * (2 ** min(3, max(0, int(round_number) - 1))))
+
+
+def needs_independent(review, product, rules, answer):
+    from .model_router import ModelRouter
+    return ModelRouter.supervisor_available() and not simple_certified(review, product, rules, answer)
+
+
+def independent_clear(proof, key):
+    from .model_router import ModelRouter
+    if not ModelRouter.supervisor_available() or not isinstance(proof, dict):
+        return False
+    model = ModelRouter().choose('REPLY_SUPERVISOR')['model']
+    return bool(proof.get('status') == 'clear' and not proof.get('issues')
+                and proof.get('input_key') == key and proof.get('model') == model
+                and proof.get('mode') == 'enforce')
+
+
+async def certify(review, product, rules, facts, answer, previous=None):
+    """No new fact or approval is produced; an independent veto binds exact input."""
+    from .reply_supervisor import check_reply
+    from .model_router import ModelRouter
+    key = evidence_key(review, product, rules, facts, answer)
+    if not needs_independent(review, product, rules, answer):
+        return None
+    if independent_clear(previous, key):
+        return previous
+    verdict = await check_reply(review, answer, facts)
+    return {**verdict, 'model': ModelRouter().choose('REPLY_SUPERVISOR')['model'],
+            'mode': 'enforce', 'input_key': key}

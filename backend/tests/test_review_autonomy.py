@@ -56,3 +56,32 @@ def test_learning_only_from_identified_humans_and_separate_roles(client):
         assert setting(db,'learned_owner_edit_preferences_v2:owner')['edit_count']==1
         assert setting(db,'learned_staff_edit_preferences_v2:owner')['edit_count']==1
         db.rollback()
+
+
+def test_optional_independent_model_is_required_for_exact_complex_reply(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from app import model_router, reply_supervisor
+    monkeypatch.setattr(model_router, 'SUPERVISOR_MODEL', 'gemma3:4b')
+    monkeypatch.setattr(reply_supervisor, 'SUPERVISOR_MODEL', 'gemma3:4b')
+    monkeypatch.setattr(review_autonomy, 'simple_certified', lambda *args: False)
+    review = SimpleNamespace(id='r', text='Прислали другой товар', rating=2, marketplace='wb', risk='NORMAL', sections={})
+    product = SimpleNamespace(id='p', name='Деталь', brand='B', category='Детали', facts=[])
+    draft = SimpleNamespace(text='Здравствуйте! Извините за пересорт.', quality={'passed': True, 'owner_rules': PROOF})
+    review_autonomy.record_evidence(draft.quality, review, product, [], [], draft.text)
+    assert review_autonomy.delivery_issue(review, product, draft, [], [], SCHEDULE) == review_autonomy.INDEPENDENT_REQUIRED
+    check = AsyncMock(return_value={'issues':['missed_question']})
+    monkeypatch.setattr(reply_supervisor.ollama, 'structured', check)
+    proof = asyncio.run(review_autonomy.certify(review, product, [], [], draft.text))
+    draft.quality['independent_review'] = proof
+    assert proof['status'] == 'attention'
+    assert review_autonomy.delivery_issue(review, product, draft, [], [], SCHEDULE) == review_autonomy.INDEPENDENT_REQUIRED
+    check.return_value = {'issues':[]}
+    proof = asyncio.run(review_autonomy.certify(review, product, [], [], draft.text, proof))
+    draft.quality['independent_review'] = proof
+    assert not review_autonomy.delivery_issue(review, product, draft, [], [], SCHEDULE)
+    assert asyncio.run(review_autonomy.certify(review, product, [], [], draft.text, proof)) == proof
+    assert check.await_count == 2
+    draft.text += ' Другой ответ.'
+    review_autonomy.record_evidence(draft.quality, review, product, [], [], draft.text)
+    assert review_autonomy.delivery_issue(review, product, draft, [], [], SCHEDULE) == review_autonomy.INDEPENDENT_REQUIRED

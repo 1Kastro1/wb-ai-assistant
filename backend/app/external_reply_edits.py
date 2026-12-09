@@ -1,5 +1,6 @@
 """Observe seller-side WB answer corrections; never publish or learn product facts."""
 import hashlib
+import time
 from uuid import NAMESPACE_URL, uuid5
 
 from sqlalchemy import literal, select
@@ -11,6 +12,7 @@ from .reply_policy import analyze_customer_message, missing_complaints, semantic
 from .safety import mask_vin
 
 SOURCE = 'wb_external_reply_edit'
+REVERSION_CONFIRM_SECONDS = 60
 SHIPMENT_RULE = (
     'При отзывах о неполной комплектации и ненадлежащей упаковке учитывай обе претензии, '
     'приноси извинения за недостачу и состояние упаковки. Не подменяй эти замечания жалобой на запах. '
@@ -138,10 +140,10 @@ async def observe(db, row, product, review_context, item, baseline, identity, re
         history = {}
     previous = history.get('current') or original
     known = set(history.get('seen', [])) | {digest(original)}
-    if digest(incoming) == digest(previous):
+    if digest(incoming) == digest(previous) and not history.get('pending_reversion'):
         return previous
-    if digest(incoming) in known:
-        return previous
+    # Previously seen text may be a genuine manual restoration, not just a stale read.
+    # Cross-check it with the detail endpoint and require a second observation.
     try:
         detail = await read_detail(row.wb_review_id)
     except (ValueError, OSError):
@@ -165,8 +167,19 @@ async def observe(db, row, product, review_context, item, baseline, identity, re
         history = {}
     previous = history.get('current') or original
     known = set(history.get('seen', [])) | {digest(original)}
-    if digest(incoming) == digest(previous) or digest(incoming) in known:
+    fingerprint = digest(incoming)
+    if fingerprint == digest(previous):
+        if history.get('pending_reversion'):
+            db.merge(Setting(key=state_key, value={key: value for key, value in history.items() if key != 'pending_reversion'}))
         return previous
+    if fingerprint in known:
+        pending = history.get('pending_reversion') or {}
+        current_time = time.time()
+        if pending.get('digest') != fingerprint or current_time - float(pending.get('first_seen', 0)) < REVERSION_CONFIRM_SECONDS:
+            if pending.get('digest') != fingerprint:
+                db.merge(Setting(key=state_key, value={**history, 'identity':identity, 'current':previous,
+                    'seen':sorted(known), 'pending_reversion':{'digest':fingerprint, 'first_seen':current_time}}))
+            return previous
     rule = suggestion(review_context, previous, incoming)
     action_id = propose_rule(db, rule, locked.wb_account_id, locked.id)
     details = {

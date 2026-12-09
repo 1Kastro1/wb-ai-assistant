@@ -220,6 +220,48 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
                         # Explain the failed replacement while keeping the original draft.
                         verdict = {**verdict, 'passed': False, 'issues': repaired_quality.get('issues') or
                             proof.get('issues') or verdict.get('issues') or ['Исправленный ответ не прошёл проверку правил']}
+            # The optional second local model is a real gate in autonomous mode,
+            # including exact learned templates. No extra call for reviewed
+            # fact-free praise; no pretend independent proof if unconfigured.
+            independent = None
+            independent_issues = []
+            from .review_autonomy import active, certify
+            if live_minion and active(db, review.marketplace) and not pending_repair:
+                candidate = replacement[0] if replacement else checked
+                candidate_proof = replacement[1]['owner_rules'] if replacement else verdict
+                if (candidate == answer or replacement) and assess(candidate).get('passed') is True and (
+                        candidate_proof.get('checked') is True and candidate_proof.get('passed') is True
+                        and not candidate_proof.get('technical_error') and not candidate_proof.get('issues')):
+                    previous = (draft.quality or {}).get('independent_review') if draft else None
+                    independent = await certify(review, product, rules, facts, candidate, previous)
+                    if independent and independent.get('status') == 'attention' and can_repair:
+                        from .auto_review_repair import repair
+                        issues = independent.get('issues') or ['Независимая проверка отклонила ответ']
+                        repaired = await repair(review, product, rules, facts, assess, generation_seconds=150,
+                            rejected={'text':candidate, 'issues':issues})
+                        if repaired:
+                            value, repaired_quality = repaired
+                            proof = repaired_quality.get('owner_rules') or {}
+                            if (repaired_quality.get('passed') is True and proof.get('checked') is True
+                                    and proof.get('passed') is True and not proof.get('issues')):
+                                independent = await certify(review, product, rules, facts, value)
+                                if independent is None or independent.get('status') == 'clear':
+                                    replacement = (value, repaired_quality)
+                                    checked, verdict = value, proof
+                                    template_reused = False
+                            elif technical_check(repaired_quality):
+                                pending_repair = {'text': value, 'proof': proof, 'original_key': key,
+                                    'generated': repaired_quality['automatic_repair']['contextual_generation'], 'corrected': True}
+                    if independent and independent.get('status') == 'unavailable' and not pending_repair:
+                        return {'status':'retry', 'failure_code':'supervisor_unavailable',
+                                'issues':['Независимая модель временно недоступна; отправка отложена.']}
+                    if independent and independent.get('status') == 'attention' and not pending_repair:
+                        independent_issues = independent.get('issues') or ['Независимая проверка отклонила ответ']
+                        # Keep original text and no approval for the rejected replacement.
+                        replacement = None
+                        checked = answer
+                        verdict = {**verdict, 'passed':False, 'checked':True,
+                                   'issues':list(dict.fromkeys([*(verdict.get('issues') or []), *independent_issues]))}
             db.rollback()
             review=db.scalar(select(Review).where(Review.id==rid).with_for_update())
             product=db.get(Product,review.product_id) if review else None
@@ -264,6 +306,12 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
             previous=(audit_previous.verification_progress or {}) if audit_previous else ({} if live_minion else saved_proof)
             verdict=checkpoint_verdict(verdict,previous,key,now())
             quality=attach_rule_quality(assess(answer),verdict)
+            if independent:
+                quality['independent_review'] = independent
+            if independent_issues:
+                quality['passed'] = False
+                quality['text_issues'] = list(dict.fromkeys([*quality.get('text_issues', []), *independent_issues]))
+                quality['issues'] = list(dict.fromkeys([*quality.get('issues', []), *independent_issues]))
             if template_reused:
                 quality['template_reuse']={'source':verdict.get('template_source',''),
                     'context_key':verdict.get('template_key',''),'at':now()}
