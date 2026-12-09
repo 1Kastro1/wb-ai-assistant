@@ -42,6 +42,9 @@ def specific_review_case(review, product):
     complaints = set(analysis['complaints'])
     if ({'MISSING_PARTS', 'PACKAGING_ISSUE'} <= complaints
             and complaints <= {'MISSING_PARTS', 'PACKAGING_ISSUE', 'DESCRIPTION_MISMATCH'}
+            # Keep mixed high-rated reviews on the full-context model path so
+            # an explicit compliment is not lost in a shipment-only template.
+            and not (review.rating >= 4 and analysis['sentiment'] == 'mixed')
             and not analysis['is_question'] and not analysis.get('resolved')):
         # Do not present the review's alleged quantity as a manufacturer fact.
         # Only state an unambiguous total recorded in the verified product card.
