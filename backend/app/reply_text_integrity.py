@@ -2,7 +2,7 @@
 import re
 import unicodedata
 
-ARTIFACT = re.compile(r'(?:\{\s*|\[\s*\{\s*)"(?:text|reply|answer|verified_at|content|quality|role|issues)"\s*:'
+ARTIFACT = re.compile(r'(?:\{\s*|\[\s*\{\s*)"[^"\r\n]{1,60}"\s*:'
                       r'|"(?:verified_at|review_context_proof|owner_rules|template_source)"\s*:'
                       r'|<\s*/?\s*think\s*>|(?:^|\n)\s*\x60\x60\x60(?:json|python)?', re.I)
 LANGUAGE = (
@@ -33,7 +33,9 @@ INSTRUCTION = re.compile(r'по инструкции|способ(?:а|у|ом)?
 
 def technical_claims(reply):
     value = reply or ''
-    claims = [('температура света', m[1]) for m in TEMPERATURE.finditer(value)]
+    # This reviewed comparison describes other lamps, not the model sold.
+    model_value = re.sub(r'\bчем\s+у\s+ламп\s+5000\s*[-–—]\s*6000\s*[kк]\b', '', value, flags=re.I)
+    claims = [('температура света', m[1]) for m in TEMPERATURE.finditer(model_value)]
     if INSTRUCTION.search(value):
         claims += [('время применения', re.sub(r'\s+', '', m[1]).replace('–', '-').replace('—', '-'))
                    for m in SECONDS.finditer(value)]
@@ -41,16 +43,29 @@ def technical_claims(reply):
     return set(claims)
 
 
-def fact_issues(reply, facts):
+def fact_issues(reply, facts, product=None):
     claims = technical_claims(reply)
     if not claims:
         return []
     evidence = '\n'.join(str(f.get('text') or '') for f in (facts or [])
                          if f.get('verification_status') == 'VERIFIED')
     known_temps = {m[1] for m in TEMPERATURE.finditer(evidence)}
+    # The exact item title is also card data. Do not infer this model's value
+    # from a different article or from a conflicting title/card combination.
+    name = str(getattr(product, 'name', '') or '')
+    title_temps = {m[1] for m in TEMPERATURE.finditer(name)} if re.search(r'ламп', name, re.I) else set()
+    if len(title_temps) == 1:
+        known_temps.update(title_temps)
+    if len(known_temps) > 1:
+        known_temps = set()
     known_seconds = {re.sub(r'\s+', '', m[1]).replace('–', '-').replace('—', '-')
                      for m in SECONDS.finditer(evidence)}
     known_articles = {m[1] for m in ARTICLE.finditer(evidence)}
+    for fact in facts or []:
+        if fact.get('verification_status') == 'VERIFIED' and fact.get('kind') == 'vent_holder':
+            known_articles.update(m[1] for m in ARTICLE.finditer(str(fact.get('article_label') or '')))
+            if re.fullmatch(r'\d{5,}', str(fact.get('wb_nm_id') or '')):
+                known_articles.add(str(fact['wb_nm_id']))
     known_articles.update(re.findall(r'\bартикул\s*(?:№|:)?\s*(\d{5,})\b', evidence, re.I))
     # Catalog links in verified accessory records can omit the word "артикул".
     known_articles.update(re.findall(r'\bwildberries\.ru/catalog/(\d+)/', evidence, re.I))
@@ -58,3 +73,22 @@ def fact_issues(reply, facts):
               'артикул рекомендации': known_articles}
     return ['не подтверждено сведениями конкретного товара: '+kind+' '+value
             for kind, value in sorted(claims) if value not in values[kind]]
+
+
+def reusable_context_issues(review, reply):
+    """Do not learn the old apology-only fallback as a solution to a concrete defect."""
+    from .review_context import buyer_message
+    from .reply_policy import analyze_customer_message, contextual_complaint_reply
+    analysis = analyze_customer_message(buyer_message(review), review.rating)
+    if (analysis.get('resolved') or analysis.get('buyer_asks_about_money')
+            or not set(analysis['complaints']) & {'MISSING_PARTS', 'PACKAGING_ISSUE', 'LEAKAGE',
+                'FITMENT_PROBLEM', 'NO_RESULT', 'QUALITY_ISSUE'}):
+        return []
+    value = ' '.join((reply or '').split())
+    value = re.sub(r'\s+С уважением,?\s+ГК Юником\.?\s*$', '', value, flags=re.I)
+    for rev in range(3):
+        generic = contextual_complaint_reply(analysis, rev)
+        if generic and value.casefold() == generic.casefold() and not re.search(
+                r'поддержк|проверь|сверь|отказаться|рекомендуем|обратиться|уточните', generic, re.I):
+            return ['типовая отписка: нет полезного следующего шага по конкретной жалобе']
+    return []

@@ -74,3 +74,22 @@ def test_grouping_is_limited_to_known_courtesy_variants():
     assert courtesy_family(first) and courtesy_family(first) == courtesy_family(second)
     assert not courtesy_family(first.replace('приятного использования', 'использования 30 секунд'))
     assert courtesy_family(first) != courtesy_family('Здравствуйте! Спасибо за отзыв! Рады, что аромат Вам понравился. Пусть он и дальше радует Вас!')
+
+
+def test_exact_lamp_title_and_general_comparison_are_not_wrong_article_claims():
+    from types import SimpleNamespace
+    product = SimpleNamespace(name='Лампа H27/2 галогенная 12В 27Вт 4000K')
+    answer = 'В карточке указана цветовая температура 4000 K: такой свет теплее, чем у ламп 5000–6000 K.'
+    assert not fact_issues(answer, [], product)
+    assert fact_issues(answer.replace('4000 K', '4500 K'), [], product)
+    assert fact_issues(answer, [{'text':'Цветовая температура 4500 К','verification_status':'VERIFIED'}], product)
+
+
+def test_apology_only_generic_reply_is_not_a_reusable_solution():
+    from types import SimpleNamespace
+    from app.reply_text_integrity import reusable_context_issues
+    from app.reply_policy import analyze_customer_message, contextual_complaint_reply
+    review = SimpleNamespace(text='Средство протекло, не помогло.', rating=1, sections={})
+    generic = contextual_complaint_reply(analyze_customer_message(review.text, review.rating))
+    assert reusable_context_issues(review, generic)
+    assert not reusable_context_issues(review, generic+' Если заказ уже получен, обратитесь в поддержку маркетплейса.')

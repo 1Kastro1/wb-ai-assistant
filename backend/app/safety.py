@@ -108,8 +108,10 @@ def safety_symptoms(text):
 
 def validate_reply(text):
     from .plain_text import plain_text
-    text = plain_text(text)
     from .reply_text_integrity import text_issues
+    if defects := text_issues(text):
+        raise ValueError('; '.join(defects))
+    text = plain_text(text)
     if defects := text_issues(text):
         raise ValueError('; '.join(defects))
     if not 2 <= len(text.strip()) <= 5000:

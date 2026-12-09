@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from sqlalchemy import select
 from .db import Product, Review, Setting, VerifiedReplyContext, VerifiedReplyText, setting, set_setting
-from .reply_text_integrity import text_issues, technical_claims, fact_issues
+from .reply_text_integrity import text_issues, technical_claims, fact_issues, reusable_context_issues
 
 KEY = 'review-library-integrity-v1'
 FLAG = 'library_quarantine'
@@ -46,10 +46,11 @@ def context_issues(review, product, answer, facts=None):
     issues.extend('не учтено существенное замечание: '+COMPLAINT_LABELS[kind]
                   for kind in missing_complaints(analysis, answer))
     issues.extend(semantic_reply_issues(review, product, answer))
+    issues.extend(reusable_context_issues(review, answer))
     if defect := confirmed_issue(review, answer):
         issues.append(defect)
     if facts is not None:
-        issues.extend(fact_issues(answer, facts))
+        issues.extend(fact_issues(answer, facts, product))
     return list(dict.fromkeys(issues))
 
 
