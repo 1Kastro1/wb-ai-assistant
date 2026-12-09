@@ -86,7 +86,8 @@ def test_edit_is_learned_and_rescored(client, seeded):
     response = client.patch('/drafts/learn', json={'text': 'Здравствуйте! Нам жаль, что колодки скрипят. Спасибо за обратную связь.', 'revision': 1})
     assert response.status_code == 200
     with Session() as db:
-        assert setting(db, 'learned_edit_preferences:owner')['edit_count'] == 1
+        assert setting(db, 'learned_owner_edit_preferences_v2:owner')['edit_count'] == 1
+        assert not setting(db, 'learned_edit_preferences:owner', {})
         assert db.get(Draft, 'learn').quality['score'] > 0
 
 

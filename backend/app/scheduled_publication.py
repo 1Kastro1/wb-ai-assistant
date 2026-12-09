@@ -10,7 +10,7 @@ PROVIDERS = ('wb', 'ozon', 'yandex')
 BATCH_SIZE = 200
 LIVE_BURST = 8
 ARCHIVE_BACKOFF_SECONDS = 60
-FIELDS = ('publication_enabled', 'publication_hours', 'publication_reviews', 'publication_questions', 'publication_low_ratings', 'publication_all_low_ratings')
+FIELDS = ('publication_enabled', 'publication_hours', 'publication_reviews', 'publication_questions', 'publication_low_ratings', 'publication_all_low_ratings', 'autonomous_reviews')
 
 
 def market_enabled(schedule, provider):
@@ -70,7 +70,9 @@ def candidate_query(store_id, schedule, cursor=None):
             Review.status == 'manual_review', Review.rating >= 4, ~question, Draft.quality_technical == True), and_(
             Review.status == 'manual_review', Review.rating.between(1, 3), ~question,
             bool(schedule.get('publication_low_ratings', False)))),
-        Review.manual == False, Review.safety_critical == False, Review.risk == 'NORMAL',
+        or_(and_(Review.manual == False, Review.safety_critical == False, Review.risk == 'NORMAL'),
+            and_(~question,Draft.quality['protected_delivery']['passed'].as_boolean()==True)
+            if schedule.get('autonomous_reviews') else False),
         or_(and_(Draft.quality_passed == True, Draft.quality_pending == False, Draft.quality_technical == False,
                  Draft.quality_attention == False),
             and_(Review.rating >= 4, ~question, Draft.quality_technical == True)),
@@ -137,8 +139,19 @@ def eligibility_reason(db, review, draft, schedule):
     store = db.get(StoreProfile, review.wb_account_id)
     if not store or provider != store.provider or provider not in PROVIDERS:
         return 'Маркетплейс обращения не совпадает с магазином.'
-    if (review.manual or review.safety_critical or review.risk != 'NORMAL' or
-        not question and (not schedule.get('publication_low_ratings', False) if low else not schedule.get('publication_reviews', True)) or
+    from .protected_review_delivery import protected, admitted
+    from .review_autonomy import enabled, EVIDENCE_STALE
+    if protected(review):
+        if question or not enabled(schedule,review.marketplace):
+            return 'Нужна личная проверка или этот тип ответов выключен.'
+        product=db.get(Product,review.product_id)
+        from .services import review_verified_facts
+        if not product:
+            return 'Товар не найден.'
+        rules=matching_owner_rules(db,product)
+        if not admitted(review,product,draft,rules,review_verified_facts(db,review,product,rules),schedule):
+            return EVIDENCE_STALE
+    if (not question and (not schedule.get('publication_low_ratings', False) if low else not schedule.get('publication_reviews', True)) or
         question and not schedule.get('publication_questions', True)):
         return 'Нужна личная проверка или этот тип ответов выключен.'
     if low and not schedule.get('publication_all_low_ratings', False):
@@ -185,12 +198,16 @@ def eligibility_reason(db, review, draft, schedule):
             return 'Текст требует исправления перед отправкой.'
         if not question:
             from .reply_policy import semantic_reply_issues
-            if semantic_reply_issues(review, db.get(Product, review.product_id), draft.text):
-                return 'Ответ не соответствует содержанию отзыва.'
-            from .services import assess_reply, trusted_product_facts
-            product = db.get(Product, review.product_id)
-            if not assess_reply(review, product, draft.text, trusted_product_facts(db, product))['passed']:
-                return 'Текст не прошёл актуальную оценку качества.'
+            if semantic_reply_issues(review, product, draft.text):
+                from .review_autonomy import enabled, CONTENT_STALE
+                return CONTENT_STALE if enabled(schedule, review.marketplace) else 'Ответ не соответствует содержанию отзыва.'
+            from .services import assess_reply, review_verified_facts
+            from .review_autonomy import delivery_issue, enabled, CONTENT_STALE
+            facts = review_verified_facts(db, review, product, rules)
+            if not assess_reply(review, product, draft.text, facts)['passed']:
+                return CONTENT_STALE if enabled(schedule, review.marketplace) else 'Текст не прошёл актуальную оценку качества.'
+            if issue := delivery_issue(review, product, draft, rules, facts, schedule):
+                return issue
     except ValueError:
         return 'Текст требует проверки.'
     return ''
@@ -252,9 +269,16 @@ def queue_verified_reply(db, review_id, revision):
         return
     review, draft = pair
     store = db.get(StoreProfile, review.wb_account_id)
-    if (store and db.get(Account, store.id) and market_enabled(schedule, store.provider)
-        and not eligibility_reason(db, review, draft, schedule)):
-        enqueue(db, schedule, store, time.time(), target={review_id: revision})
+    if store and db.get(Account, store.id) and market_enabled(schedule, store.provider):
+        reason = eligibility_reason(db, review, draft, schedule)
+        if not reason:
+            enqueue(db, schedule, store, time.time(), target={review_id: revision})
+        else:
+            from .review_autonomy import enabled, EVIDENCE_STALE, CONTENT_STALE, INDEPENDENT_REQUIRED
+            from .review_context import STALE_CONTEXT
+            if enabled(schedule, review.marketplace) and reason in (EVIDENCE_STALE, CONTENT_STALE, INDEPENDENT_REQUIRED, STALE_CONTEXT):
+                from .review_minions import handoff_context
+                handoff_context(db, draft, review)
 
 
 # Existing callers and saved minion handoffs use the same admission path.
@@ -384,7 +408,8 @@ async def run_step(job_id, session_factory=Session):
             reason = eligibility_reason(db, review, draft, schedule)
             from .confirmed_reply_repair import BLOCKED
             from .review_context import STALE_CONTEXT
-            if reason == STALE_CONTEXT:
+            from .review_autonomy import EVIDENCE_STALE, CONTENT_STALE, INDEPENDENT_REQUIRED
+            if reason in (STALE_CONTEXT, EVIDENCE_STALE, CONTENT_STALE, INDEPENDENT_REQUIRED):
                 from .review_minions import handoff_context
                 if not handoff_context(db, draft, review):
                     from .rule_change_recheck import enqueue_draft

@@ -42,7 +42,7 @@ def activate(db,actor_id):
         row.value=state
     db.commit()
     result=schedule_set(ScheduleInput(
-        reviews_sync_enabled=True,drafts_enabled=True,drafts_all_history=True,
+        autonomous_reviews=True,reviews_sync_enabled=True,drafts_enabled=True,drafts_all_history=True,
         questions_sync_enabled=bool(before['enabled'] and before.get('questions_sync_enabled')),
         question_drafts_enabled=bool(before['enabled'] and before.get('question_drafts_enabled')),
         publication_enabled=True,publication_reviews=True,publication_low_ratings=True,
@@ -57,7 +57,7 @@ def activate(db,actor_id):
     db.commit()
     return {'refresh':[{'id':j.id,'store':j.result['account_id'],'total':j.result['total']} for j in jobs],
         'consolidated_checks':consolidated,'templates':templates,
-        'schedule':{k:result.get(k) for k in ('enabled','drafts_all_history','publication_enabled',
+        'schedule':{k:result.get(k) for k in ('enabled','autonomous_reviews','drafts_all_history','publication_enabled',
             'publication_reviews','publication_low_ratings','publication_all_low_ratings','publication_markets')}}
 
 

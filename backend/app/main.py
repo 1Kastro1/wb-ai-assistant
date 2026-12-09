@@ -801,6 +801,7 @@ class StoreConnection(Payload):
 
 
 class ScheduleInput(Payload):
+    autonomous_reviews: bool | None = None
     drafts_all_history: bool | None = None
     publication_low_ratings: bool | None = None
     publication_all_low_ratings: bool | None = None

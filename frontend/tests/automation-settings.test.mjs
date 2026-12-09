@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {scheduleValues,schedulePayload} from '../app/automation-settings.mjs';
+import {scheduleValues,schedulePayload,autonomousReviewProfile} from '../app/automation-settings.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
@@ -16,7 +16,7 @@ function component(file){
 }
 test('legacy schedules preserve both groups and payload contains no hidden service settings',()=>{
  const values=scheduleValues({enabled:true,reviews_hours:4,questions_hours:8,drafts_hours:12,drafts_enabled:true});
- assert.deepEqual(schedulePayload(values),{reviews_hours:4,questions_hours:8,drafts_hours:12,question_drafts_hours:12,reviews_sync_enabled:true,questions_sync_enabled:true,drafts_enabled:true,question_drafts_enabled:false,drafts_all_history:false,publication_enabled:false,publication_hours:1,publication_reviews:true,publication_questions:true,publication_low_ratings:false,publication_all_low_ratings:false,publication_markets:{wb:true,ozon:true,yandex:true}});
+ assert.deepEqual(schedulePayload(values),{reviews_hours:4,questions_hours:8,drafts_hours:12,question_drafts_hours:12,reviews_sync_enabled:true,questions_sync_enabled:true,drafts_enabled:true,question_drafts_enabled:false,drafts_all_history:false,autonomous_reviews:false,publication_enabled:false,publication_hours:1,publication_reviews:true,publication_questions:true,publication_low_ratings:false,publication_all_low_ratings:false,publication_markets:{wb:true,ozon:true,yandex:true}});
  assert.equal(scheduleValues({enabled:false,drafts_enabled:true}).drafts_enabled,false);
  const separate=schedulePayload({...values,reviews_sync_enabled:false,question_drafts_enabled:true,question_drafts_hours:2});
  assert.equal(separate.questions_sync_enabled,true);assert.equal(separate.question_drafts_hours,2);assert.equal(separate.drafts_hours,12);
@@ -89,3 +89,13 @@ test('sidebar separates connection from publication and groups navigation',()=>{
  assert.match(html,/Все ответы, прошедшие проверку/);
  assert.match(html,/Опасные ситуации остаются для личной проверки/);
  });
+
+test('autonomous review profile explicitly selects all ratings and retains question settings',()=>{
+ const old=scheduleValues({enabled:true,questions_sync_enabled:false,question_drafts_enabled:false,publication_questions:false,reviews_hours:4});
+ const selected=autonomousReviewProfile(old),payload=schedulePayload(selected);
+ assert.equal(payload.autonomous_reviews,true);
+ for(const key of ['reviews_sync_enabled','drafts_enabled','drafts_all_history','publication_enabled','publication_reviews','publication_low_ratings','publication_all_low_ratings'])assert.equal(payload[key],true);
+ for(const key of ['questions_sync_enabled','question_drafts_enabled','publication_questions'])assert.equal(payload[key],old[key]);
+ assert.equal(payload.reviews_hours,4);
+ assert.equal(old.autonomous_reviews,false);
+});
