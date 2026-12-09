@@ -17,6 +17,11 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
       interval: 10s
@@ -39,6 +44,11 @@ services:
       backend:
         condition: service_healthy
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test: ["CMD", "python", "-c", "import json, urllib.request; data=json.load(urllib.request.urlopen('http://backend:8000/health/background', timeout=5)); assert data['worker']=='ok'"]
       interval: 30s
@@ -59,11 +69,21 @@ services:
       timeout: 5s
       retries: 20
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
   frontend:
     build: ./frontend
     ports: ["127.0.0.1:${WB_WEB_PORT:-3000}:3000"]
     depends_on: [backend]
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
   ollama:
     image: ollama/ollama:0.11.10
     volumes: ["ollama_models:/root/.ollama"]
@@ -73,6 +93,11 @@ services:
       OLLAMA_MAX_QUEUE: "8"
       OLLAMA_KEEP_ALIVE: "15m"
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
   ollama-complaints:
     image: ollama/ollama:0.11.10
     cpus: 1.0
@@ -86,6 +111,11 @@ services:
       OLLAMA_KEEP_ALIVE: "5m"
     networks: [complaint_models]
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 networks:
   complaint_models:
     internal: true
