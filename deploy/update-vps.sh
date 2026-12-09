@@ -5,9 +5,30 @@ umask 077
 cd /srv/wb-ai-assistant
 exec 8>/var/lock/wb-assistant-update.lock
 flock -n 8
+# Refuse expensive operations before a backup or build can fill the host.
+check_space() {
+  local path="$1" minimum="$2" available
+  available=$(df -Pk "$path" | awk 'END {print $4}')
+  if [[ ! "$available" =~ ^[0-9]+$ ]] || (( available < minimum * 1024 * 1024 )); then
+    echo "Insufficient disk space at $path: require ${minimum} GiB free; update cancelled." >&2
+    return 1
+  fi
+}
+echo "Checking disk space before backup and build..."
+check_space /srv/wb-ai-assistant 20
+check_space /var/backups 5
+docker_root=$(docker info --format '{{.DockerRootDir}}')
+check_space "$docker_root" 20
+if [[ -d /var/lib/containerd ]]; then
+  check_space /var/lib/containerd 20
+fi
+echo "Preparing verified backup..."
 WB_ASSISTANT_UPDATE_LOCK_HELD=1 /usr/local/sbin/wb-assistant-backup --prepare-only
 stamp=$(cat /var/backups/wb-ai-assistant/latest-verified)
 git pull --ff-only origin main
+check_space "$docker_root" 20
+if [[ -d /var/lib/containerd ]]; then check_space /var/lib/containerd 20; fi
+echo "Building assistant services..."
 docker compose up -d --build
 python3 - <<'PY'
 import json, time, urllib.request
