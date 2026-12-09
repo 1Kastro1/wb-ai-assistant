@@ -1692,6 +1692,19 @@ def reply_generation_metrics(auth: OWNER, db: DB):
     return generation_metrics(db, active_store(db, auth))
 
 
+@app.get('/generation/diagnostics')
+def reply_generation_diagnostics(auth: OWNER, db: DB):
+    from .autonomy_diagnostics import snapshot
+    return snapshot(db, active_store(db, auth))
+
+
+@app.get('/generation/diagnostics/prometheus')
+def reply_diagnostics_prometheus(auth: OWNER, db: DB):
+    from .autonomy_diagnostics import snapshot, exposition
+    payload, content_type = exposition(snapshot(db, active_store(db, auth)))
+    return Response(content=payload, headers={'Content-Type':content_type,'Cache-Control':'no-store'})
+
+
 @app.get('/jobs/drafts/preview')
 def preview_all_drafts(auth: AUTH, db: DB):
     active = active_store(db, auth)
