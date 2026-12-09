@@ -1,11 +1,11 @@
 # VPS disk safeguards
 
-The updater refuses to run below 20 GiB available on the application and Docker filesystems, and 5 GiB at /var/backups. It checks again before building. These are conservative minimums, not an estimate of every future build or a guarantee against exhaustion. An existing installed updater must be replaced with this reviewed version before these checks apply.
+The updater requires at least 20 GiB free on the application and Docker filesystems and 5 GiB at /var/backups, and rechecks Docker storage before building. These are conservative minimums, not guarantees against exhaustion. Install the reviewed updater before relying on these checks.
 
-All six assistant Compose services use json-file logs with 10 MiB rotation and three files. This applies when containers are recreated. It does not configure other projects or the global Docker daemon.
+The six assistant Compose services rotate json-file logs at 10 MiB with three files per container. This applies when containers are recreated; other projects and daemon-wide settings are unchanged.
 
-The updater tags the running backend and frontend images as previous-verified before replacing containers. The tag is a reference to the running image, not independent proof of its health or a complete database rollback. No global pruning, volume deletion, model removal or automatic deletion of legacy tags is performed by this change.
+Before building, running backend and frontend images are tagged as rollback candidates. Only after successful health checks and backup retention are candidates promoted to previous-verified. Obsolete managed rollback images are removed only if they have no other tags or repository digests, without force. Historical tags, volumes, models and shared build cache are not pruned. Image rollback is not a substitute for database recovery.
 
-The backend currently installs torch from the normal package index, which can pull large accelerator libraries. CPU-only dependency changes require checking the pinned wheel availability and voice features. Do not remove torch or modify its installation blindly. Existing Docker cache can overlap multiple projects and cannot safely be attributed by image name alone.
+The Dockerfile resolves the pinned PyTorch CPU wheel from the official CPU index, installs locked dependencies, and checks that CUDA and NVIDIA packages are absent. The Backend CPU image workflow builds the image, imports PyTorch and Vosk, checks dependencies, reports image size and enforces a provisional 4 GB ceiling. Full speech recognition and production deployment still require validation.
 
 Manual diagnostics: df -h /; docker system df. Never delete /var/lib/containerd directly.
