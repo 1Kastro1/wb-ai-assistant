@@ -3434,6 +3434,12 @@ def review_library_integrity(auth: OWNER, db: DB):
     return report(db)
 
 
+@app.get('/review-library/similarity')
+def review_library_similarity(auth: OWNER, db: DB, kind: Literal['templates', 'rules'] = 'templates'):
+    from .local_similarity import report
+    return report(db, kind)
+
+
 @app.get('/review-library/templates')
 def review_library_templates(auth: OWNER, db: DB, marketplace: Literal['', 'wb', 'ozon', 'yandex'] = '',
                              q: str = Query(default='', max_length=120),
