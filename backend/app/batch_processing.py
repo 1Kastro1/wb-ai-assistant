@@ -59,6 +59,14 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
     questions = kind in ('question_drafts', 'single_question_draft')
     account = initial['account_id']
     selected = list(initial.get('selected_ids') or [])
+    recovery = bool(kind == 'drafts' and initial.get('scheduled')
+                    and initial.get('autonomy_missing_draft_recovery'))
+    recovery_provider = None
+    if recovery:
+        from .automation_schedule import recovery_store, missing_review_conditions
+        with session_factory() as db:
+            store = recovery_store(db, account)
+            recovery_provider = store.provider if store else None
     since = initial.get('since', '')
     processed = int(initial.get('processed', 0)) if not single else 0
     failed = int(initial.get('failed', 0)) if not single else 0
@@ -115,7 +123,9 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
             if not questions and initial.get('scheduled'):
                 from sqlalchemy import and_
                 conditions.append(~and_(Review.marketplace=='ozon',func.trim(Review.text)==''))
-        if selected:
+        if recovery:
+            conditions.extend(missing_review_conditions(account, recovery_provider))
+        if selected or recovery:
             conditions.append(Review.id.in_(selected))
         if since:
             conditions.append(or_(Review.created_at >= since,
@@ -172,6 +182,11 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
 
     async def generate_one_scoped(info):
         with session_factory() as db:
+            if recovery:
+                store = recovery_store(db, account)
+                if (not store or store.provider != recovery_provider
+                    or not db.scalar(query().with_only_columns(Review.id).where(Review.id == info['review_id']))):
+                    raise ReviewSkipped('Отзыв или режим восстановления изменился')
             options = {}
             if 'fast_only' in support:
                 options['fast_only'] = info['lane'] == 'fast'
@@ -253,6 +268,10 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
             with session_factory() as db:
                 if db.get(Job, job_id).cancel_requested:
                     raise asyncio.CancelledError
+                if recovery:
+                    store = recovery_store(db, account)
+                    if not store or store.provider != recovery_provider:
+                        raise asyncio.CancelledError
             if single and processed:
                 break
             if completed_any and (completed_model or 'model' not in active) and not single and between_task is None:

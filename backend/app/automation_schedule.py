@@ -66,6 +66,26 @@ def fresh_review_boundary(db, schedule, current):
     return since, schedule['fresh_received_since']
 
 
+def missing_review_conditions(store_id, provider):
+    return (
+        Review.wb_account_id == store_id, Review.marketplace == provider,
+        Review.is_answered == False, Review.status.not_in(('publishing', 'published',
+            'answer_pending', 'pending_confirmation')),
+        Draft.id.is_(None),
+        ~and_(Review.marketplace == 'ozon', func.trim(Review.text) == ''),
+        ~select(Publication.id).where(Publication.review_id == Review.id).exists(),
+    )
+
+
+def recovery_store(db, store_id):
+    """Check current mode, provider and connection, not a queued job's old snapshot."""
+    from .review_autonomy import active
+    store = db.get(StoreProfile, store_id)
+    if store and active(db, store.provider) and db.get(Account, store_id):
+        return store
+    return None
+
+
 def enqueue_missing_review_recovery(db, schedule, store, current):
     """Bounded extra draft batch between the normal generation intervals.
 
@@ -90,13 +110,8 @@ def enqueue_missing_review_recovery(db, schedule, store, current):
     # old-dated reviews imported late. Do not retry an already answered,
     # reserved, or unsupported marketplace item.
     query = (select(Review.id, Review.created_at).outerjoin(Draft, Draft.review_id == Review.id)
-        .where(Review.wb_account_id == store.id, Review.marketplace == store.provider,
-               Review.is_answered == False, Review.status.not_in(('publishing', 'published',
-                   'answer_pending', 'pending_confirmation')),
-               Draft.id.is_(None),
-               or_(Review.created_at >= since, Review.received_at >= received_since),
-               ~and_(Review.marketplace == 'ozon', func.trim(Review.text) == ''),
-               ~select(Publication.id).where(Publication.review_id == Review.id).exists()))
+        .where(*missing_review_conditions(store.id, store.provider),
+               or_(Review.created_at >= since, Review.received_at >= received_since)))
     # Rotate through the eligible backlog so persistent failures in one
     # batch cannot prevent the remaining reviews from receiving a turn.
     cursor_key = f'autonomy_draft_probe_cursor:{store.id}'
