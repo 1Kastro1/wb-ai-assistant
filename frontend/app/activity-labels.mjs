@@ -2,6 +2,7 @@ const paths={'/memory/preview':'Проверен пример ответа по 
 const events={product_knowledge_refreshed:'Обновлена проверенная база знаний товаров',rule_enabled:'Правило включено',rule_disabled:'Правило отключено',registration_accepted:'Заявка на регистрацию принята',registration_rejected:'Заявка на регистрацию отклонена',user_deleted:'Пользователь удалён',rule_proposed:'Предложено новое правило',rule_updated:'Предложенное правило изменено',rule_added:'Правило добавлено в память',rule_deleted:'Правило удалено из памяти',rule_rejected:'Предложенное правило отклонено'};
 /** @param {any} item */
 export function activityDescription(item){
+ if(item.details?.event==='wb_external_reply_edit')return 'Обнаружено изменение опубликованного ответа в Wildberries · артикул '+(item.details.product_id||'—');
  if(item.details?.event==='scheduled_publication_completed')return `Автоматическая выгрузка завершена: отправлено ${item.details.published??0}, требуют сверки ${item.details.uncertain??0}`;
  if(item.details?.event==='owner_policy_cleanup')return `Обновлены правила ответов: архивировано ${item.details.archived??0}, добавлено ${item.details.created??0}. Сохранённые тексты поставлены на перепроверку`;
  if(item.details?.event==='job_failed'&&item.details.job_kind==='scheduled_publication')return 'Автоматическая выгрузка завершилась с ошибкой';
