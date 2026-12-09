@@ -36,6 +36,17 @@ def main():
         assert reply.value.json()['advisory_only'] is True
         expect(page.get_by_text(re.compile(r'^Проверено \d+ из \d+\. Найдено пар:'))).to_be_visible(timeout=30000)
         nav.get_by_role('button',name='Правила ответов',exact=True).click()
+        page.get_by_role('searchbox',name='Поиск правила').fill('Синтетический пример правила')
+        pager=page.get_by_role('navigation',name='Страницы правил')
+        expect(pager.get_by_text('Показано 1–30 из 85',exact=True)).to_be_visible(timeout=30000)
+        expect(page.locator('.rule-card')).to_have_count(30)
+        pager.get_by_role('button',name='Следующая',exact=True).click()
+        expect(pager.get_by_text('Показано 31–60 из 85',exact=True)).to_be_visible()
+        pager.get_by_role('button',name='Следующая',exact=True).click()
+        expect(page.locator('.rule-card')).to_have_count(25)
+        page.get_by_role('searchbox',name='Поиск правила').fill('Синтетический пример правила 084')
+        expect(pager.get_by_text('Показано 1–1 из 1',exact=True)).to_be_visible()
+        expect(page.locator('.rule-card')).to_have_count(1)
         page.get_by_text('Похожие правила и возможные различия',exact=True).click()
         with page.expect_response(lambda r:'/api/review-library/similarity?kind=rules' in r.url) as reply:
             page.get_by_role('button',name='Найти похожие',exact=True).click()
