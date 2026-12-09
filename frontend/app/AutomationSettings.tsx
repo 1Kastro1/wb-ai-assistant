@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react';
 import AppIcon from './AppIcon';
 import {settingsDirty} from './SettingsEditor';
 import PublicationAutomation from './PublicationAutomation';
-import {scheduleValues,schedulePayload} from './automation-settings.mjs';
+import {scheduleValues,schedulePayload,autonomousReviewProfile} from './automation-settings.mjs';
 import './automation-settings.css';
 type Row=Record<string,any>;
 export default function AutomationSettings({schedule,onSave,busy=false,assistantEnabled=true}:{schedule:Row;onSave:(value:Row)=>Promise<void>;busy?:boolean;assistantEnabled?:boolean}){
@@ -16,6 +16,14 @@ export default function AutomationSettings({schedule,onSave,busy=false,assistant
  const enabled=Boolean(schedule.enabled&&(saved.reviews_sync_enabled||saved.questions_sync_enabled||saved.drafts_enabled||saved.question_drafts_enabled||saved.publication_enabled));
  return <form className="automation-settings" onSubmit={async event=>{event.preventDefault();setError('');setMessage('');setSaving(true);try{await onSave(schedulePayload(values));setDirty(false);setMessage('Расписание сохранено на сервере.');}catch(error){setError(error instanceof Error?error.message:'Не удалось сохранить расписание. Повторите попытку.');}finally{setSaving(false);}}}>
   <div className="automation-heading"><div><span className="automation-eyebrow">ВАШЕ РАСПИСАНИЕ</span><h2>Автоматизация</h2><p>Для всех подключённых магазинов. Обновление → подготовка → проверка → отправка.</p></div><span className={'automation-status '+(enabled?'is-on':'')}><i/>{enabled?'Расписание включено':'На паузе'}</span></div>
+  <section className="card">
+   <h3>Автономная обработка отзывов 1–5★</h3>
+   <p>Получение, подготовка, проверка, самостоятельное исправление и отправка отзывов на всех трёх маркетплейсах. Временные сбои проверок повторяются автоматически. Вопросы сохраняют свои отдельные настройки.</p>
+   <p className="muted">Режим {values.autonomous_reviews?'выбран':'не выбран'}. Опасные или неподтверждённые ответы и ограничения маркетплейсов не обходятся. Реальная отправка требует действующего разрешения на публикацию.</p>
+   <button type="button" disabled={saving||busy||!assistantEnabled||schedule.publication_runtime?.available===false} onClick={()=>update(autonomousReviewProfile(values))}>Настроить автономный режим всех отзывов</button>
+   {values.autonomous_reviews&&<button type="button" disabled={saving||busy} onClick={()=>update({autonomous_reviews:false})}>Отключить усиленный режим (сохранить расписание)</button>}
+   <small className="muted">Настройки вступят в силу только после сохранения расписания.</small>
+  </section>
   <div className="automation-cards">{[
    {key:'reviews',title:'Отзывы',description:'Обновление отзывов и подготовка ответов покупателям.',icon:'Отзывы',sync:'reviews_sync_enabled',generation:'drafts_enabled',syncHours:'reviews_hours',generationHours:'drafts_hours'},
    {key:'questions',title:'Вопросы',description:'Обновление вопросов и подготовка ответов перед покупкой.',icon:'Вопросы',sync:'questions_sync_enabled',generation:'question_drafts_enabled',syncHours:'questions_hours',generationHours:'question_drafts_hours'},

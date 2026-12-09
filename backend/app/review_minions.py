@@ -44,9 +44,11 @@ def restart(job):
     job.result = {**state, 'message': 'Миньон возобновит проверку отзывов'}
 
 
-def enabled_for(db, schedule):
+def enabled_for(db, schedule, provider=None):
+    from .review_autonomy import enabled
     return (schedule.get('enabled') and schedule.get('drafts_enabled')
-        and setting(db, 'review_minions_enabled', False) and setting(db, 'assistant_enabled', True))
+        and (setting(db, 'review_minions_enabled', False) or enabled(schedule, provider))
+        and setting(db, 'assistant_enabled', True))
 
 
 def eligible_review():
@@ -72,13 +74,22 @@ def interrupted_text_check():
 
 def handoff_context(db, draft, review):
     """Route a stale publication candidate to the ordinary repair worker."""
-    return handoff(db, draft, review, context_changed=True)
+    from .review_autonomy import active, evidence_key
+    key = None
+    if active(db, review.marketplace):
+        from .db import Product
+        from .services import matching_owner_rules, review_verified_facts
+        product = db.get(Product, review.product_id)
+        if product:
+            rules = matching_owner_rules(db, product)
+            key = evidence_key(review, product, rules, review_verified_facts(db, review, product, rules), draft.text)
+    return handoff(db, draft, review, context_changed=True, context_key=key)
 
 
-def handoff(db, draft, review, *, context_changed=False):
+def handoff(db, draft, review, *, context_changed=False, context_key=None):
     """Wake the durable store worker after a retryable verification failure."""
     proof = (draft.quality or {}).get('owner_rules') or {}
-    if not enabled_for(db, setting(db, 'automation_schedule', {})):
+    if not enabled_for(db, setting(db, 'automation_schedule', {}), review.marketplace):
         return None
     if not context_changed and (not proof.get('technical_error') or proof.get('continuation')
         or (proof.get('retryable') is False and proof.get('failure_code') != 'retry_exhausted')
@@ -100,9 +111,10 @@ def handoff(db, draft, review, *, context_changed=False):
         db.add(audit)
     if context_changed:
         from .review_context import context_proof
-        key = context_proof(review, draft.text)
+        key = context_key or context_proof(review, draft.text)
         if audit.status in ('retry', 'ready_to_deliver') or (
-                audit.status == 'handoff' and (audit.verification_progress or {}).get('_context_handoff') == key):
+                (audit.status == 'handoff' or context_key and audit.status in ('attention', 'blocked', 'technical_attention'))
+                and (audit.verification_progress or {}).get('_context_handoff') == key):
             return job
     elif (audit.verification_progress or {}).get('_minion_revision') == draft.revision:
         if audit.status == 'retry':
@@ -133,6 +145,11 @@ def candidate(db, job, current):
     handed_off = func.coalesce(audit.status == 'handoff', False)
     fresh = or_(audit.review_id.is_(None), changed, handed_off)
     retry = and_(audit.status == 'retry', audit.retry_at <= current)
+    from .review_autonomy import active
+    store = db.get(StoreProfile, job.result['account_id'])
+    autonomous = bool(store and active(db, store.provider))
+    deferred = and_(audit.status == 'technical_attention', audit.retry_at <= current,
+        Draft.quality['owner_rules']['failure_code'].as_string() == 'retry_exhausted') if autonomous else False
     prefer_fresh = job.result.get('last_lane') == 'retry'
     progress = audit.verification_progress
     repaired = progress['_minion_pending_repair']['proof']
@@ -146,8 +163,8 @@ def candidate(db, job, current):
         .where(
             Review.wb_account_id == job.result['account_id'], eligible_review(),
             or_(and_(Draft.quality_attention == True, Draft.quality_technical == False),
-                interrupted_text_check(), audit.status.in_(('retry', 'handoff'))),
-            or_(fresh, retry),
+                interrupted_text_check(), audit.status.in_(('retry', 'handoff')), deferred),
+            or_(fresh, retry, deferred),
         ).order_by(*order).limit(1))
 
 
@@ -159,7 +176,10 @@ async def run_step(job_id, session_factory=Session):
         if not job or job.cancel_requested:
             return
         schedule = setting(db, 'automation_schedule', {})
-        enabled = enabled_for(db, schedule)
+        store = db.get(StoreProfile, job.result['account_id'])
+        from .review_autonomy import active
+        autonomous = bool(store and active(db, store.provider))
+        enabled = enabled_for(db, schedule, store.provider if store else None)
         delivery = db.scalar(select(ReviewLibraryAuditRow).where(
             ReviewLibraryAuditRow.job_id == job_id, ReviewLibraryAuditRow.status == 'ready_to_deliver')
             .order_by(ReviewLibraryAuditRow.updated_at, ReviewLibraryAuditRow.review_id).limit(1))
@@ -176,6 +196,22 @@ async def run_step(job_id, session_factory=Session):
         prior = db.get(ReviewLibraryAuditRow, (job_id, review_id))
         same_revision = bool(prior and (prior.verification_progress or {}).get('_minion_revision') == revision)
         previous_attempts = prior.attempts if same_revision else 0
+        prior_meta = dict(prior.verification_progress or {}) if prior and same_revision else {}
+        if (autonomous and same_revision and prior.status == 'technical_attention'
+                and prior.retry_at <= time.time()):
+            # Exhaustion of a temporary service error is not a permanent manual task.
+            # Start a new bounded cycle; retain the text, completed groups and all guards.
+            previous_attempts = 0
+            prior.attempts, prior.status, prior.retry_at = 0, 'retry', 0
+            prior.verification_progress = {**prior_meta, 'check_failures': 0}
+            draft = db.scalar(select(Draft).where(Draft.review_id == review_id, Draft.revision == revision))
+            if draft:
+                quality = draft.quality or {}
+                rules = quality.get('owner_rules') or {}
+                if rules.get('failure_code') == 'retry_exhausted':
+                    draft.quality = {**quality, 'passed': False, 'owner_rules': {
+                        **rules, 'passed': False, 'checked': False, 'retryable': True, 'check_failures': 0}}
+            db.commit()
         if prior and not same_revision:
             prior.verification_progress = None
             db.commit()
@@ -193,7 +229,7 @@ async def run_step(job_id, session_factory=Session):
                 'Некорректный ответ модели', 'Локальная модель не завершила ответ')):
             raise
         outcome = {'status': 'retry' if failure['retryable'] or failure['failure_code'] == 'verification_error'
-            else 'technical_attention', 'issues': [
+            else 'technical_attention', 'failure_code': failure['failure_code'], 'issues': [
                 'Модель вернула неполный ответ' if failure['failure_code'] == 'verification_error' else failure['reason']]}
     except Exception as error:
         from .batch_processing import transient
@@ -209,17 +245,20 @@ async def run_step(job_id, session_factory=Session):
         attempts = previous_attempts + int(not outcome.get('continuation'))
         stopped = outcome['status'] == 'technical_attention' or (
             outcome['status'] == 'retry' and attempts >= MAX_CHECK_FAILURES)
+        deferred_retry = False
         if stopped:
             draft = db.scalar(select(Draft).where(Draft.review_id == review_id,
                 Draft.revision == checked_revision).with_for_update())
             if draft and draft.quality_passed is not True:
                 quality = draft.quality or {}
                 rules = quality.get('owner_rules') or {}
+                failure_code = ('retry_exhausted' if outcome['status'] == 'retry' else
+                                outcome.get('failure_code') or rules.get('failure_code') or 'minion_stopped')
+                deferred_retry = bool(autonomous and failure_code == 'retry_exhausted')
                 draft.quality = {**quality, 'passed': False, 'owner_rules': {
                     **rules, 'status': 'error', 'retryable': False, 'technical_error': True,
                     'continuation': False, 'checked': False, 'passed': False, 'retry_at': 0,
-                    'failure_code': 'retry_exhausted' if outcome['status'] == 'retry' else
-                        rules.get('failure_code') or 'minion_stopped'}}
+                    'failure_code': failure_code}}
         if outcome['status'] == 'verified':
             from .scheduled_publication import queue_minion_reply
             queue_minion_reply(db, review_id, checked_revision)
@@ -239,6 +278,16 @@ async def run_step(job_id, session_factory=Session):
         row.issues = outcome.get('issues', [])
         row.updated_at = now()
         row.verification_progress = {**(row.verification_progress or {}), '_minion_revision': checked_revision}
+        if prior_meta.get('_context_handoff'):
+            row.verification_progress = {**row.verification_progress, '_context_handoff': prior_meta['_context_handoff']}
+        if deferred_retry:
+            from .review_autonomy import retry_delay as deferred_delay
+            cycle = int(prior_meta.get('_autonomy_retry_round', 0)) + 1
+            row.retry_at = time.time() + deferred_delay(cycle)
+            row.verification_progress = {**row.verification_progress, '_autonomy_retry_round': cycle}
+            row.issues = [*row.issues, 'Временная ошибка: запланирован автоматический повтор.']
+        elif prior_meta.get('_autonomy_retry_round') and row.status == 'retry':
+            row.verification_progress = {**row.verification_progress, '_autonomy_retry_round': prior_meta['_autonomy_retry_round']}
         db.flush()
         more_handoffs = db.scalar(select(ReviewLibraryAuditRow.review_id)
             .join(Review, Review.id == ReviewLibraryAuditRow.review_id).join(Draft, Draft.review_id == Review.id)
@@ -252,7 +301,7 @@ async def run_step(job_id, session_factory=Session):
         new_handoff = state.get('handoff_at') if more_handoffs else None
         job.result = {**state, 'processed': job.result.get('processed', 0) + int(row.status != 'retry'),
             'verified': job.result.get('verified', 0) + int(row.status == 'verified'),
-            'needs_person': job.result.get('needs_person', 0) + int(row.status in ('attention', 'blocked', 'technical_attention')),
+            'needs_person': job.result.get('needs_person', 0) + int(row.status in ('attention', 'blocked', 'technical_attention') and not deferred_retry),
             'handoff_at': new_handoff, 'continuation_pending': bool(more_continuations),
             'retry_at': 0 if new_handoff or more_continuations else time.time() + 5,
             'last_progress_at': now(), 'wait_reason': 'cadence',

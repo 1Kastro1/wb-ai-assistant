@@ -225,7 +225,7 @@ def previous_answer_examples(db, review, product, limit=5):
 
 def shared_reply_style(db):
     return {**owner_style_profile(db),
-            'learned_from_edits': shared_counters(db, 'learned_edit_preferences:'),
+            'learned_from_edits': shared_counters(db, 'learned_owner_edit_preferences_v2:'),
             'owner_feedback': shared_counters(db, 'reply_feedback:')}
 
 
@@ -604,11 +604,15 @@ def assess_candidate(review, product, reply, comparisons=(), verified_facts=None
     return quality
 
 
-def learn_from_edit(db, draft, old, new):
-    if old.strip() == new.strip():
+def learn_from_edit(db, draft, old, new, actor_id=''):
+    actor = db.get(User, actor_id) if actor_id else None
+    if not actor or not actor.enabled or old.strip() == new.strip():
         return
     review = db.get(Review, draft.review_id)
-    key = 'learned_edit_preferences:' + review.wb_account_id
+    # Never infer the owner's style from generated revisions or employee edits.
+    # Legacy mixed counters remain intact but are no longer model evidence.
+    key = ('learned_owner_edit_preferences_v2:' if actor.role == 'owner' else
+           'learned_staff_edit_preferences_v2:') + review.wb_account_id
     learned = setting(db, key, {'edit_count': 0, 'longer': 0, 'shorter': 0, 'greeting_added': 0, 'apology_added': 0})
     learned['edit_count'] = int(learned.get('edit_count', 0)) + 1
     learned['longer' if len(new) > len(old) else 'shorter'] = int(learned.get('longer' if len(new) > len(old) else 'shorter', 0)) + 1
@@ -622,7 +626,9 @@ def learn_from_edit(db, draft, old, new):
 def quality_report(db, days=30, account_id=''):
     from .quality_summary import quality_summary
     result = quality_summary(db, days, account_id, QUALITY_EVALUATOR_VERSION)
-    result['learned_preferences'] = shared_counters(db, 'learned_edit_preferences:')
+    result['learned_preferences'] = shared_counters(db, 'learned_owner_edit_preferences_v2:')
+    result['staff_edit_preferences'] = shared_counters(db, 'learned_staff_edit_preferences_v2:')
+    result['legacy_mixed_edit_counts'] = shared_counters(db, 'learned_edit_preferences:')
     return result
 
 
@@ -872,7 +878,7 @@ async def generate_question_draft(db, question, instruction='', *, catalog_only=
             messages = draft_messages(system, {
                 'question': question.text, 'internal_analysis': analysis, 'question_type': intent,
                 'product': product.name, 'brand': product.brand, 'similar_previous_answers': examples[:1],
-                'reply_style': shared_reply_style(db), 'learned_preferences': shared_counters(db, 'learned_edit_preferences:'),
+                'reply_style': shared_reply_style(db), 'learned_preferences': shared_counters(db, 'learned_owner_edit_preferences_v2:'),
                 'previous_answer': existing.text[:600] if existing else '', 'owner_instruction': instruction,
             }, context_memories, [{'text': fact.get('text', ''), 'kind': fact.get('kind', '')} for fact in verified_facts])
             seconds = cpu_request_seconds(messages, minimum=QUESTION_GENERATION_SECONDS)
@@ -1303,6 +1309,8 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         from .reply_supervisor import observe
         await observe(skills, review, reply, verified_facts, quality)
     skills.save(quality, model, route)
+    from .review_autonomy import record_evidence
+    record_evidence(quality, review, product, memories, verified_facts, reply)
     quality['timing'] = {'total_seconds': round(time.monotonic() - generation_started, 3), 'web_seconds': round(web_seconds, 3), 'model_seconds': round(model_seconds, 3), 'route': route, 'fallback_reason': (fallback_reason or 'quality') if route == 'fallback' else ''}
     # Generation may have awaited Ollama while another request published the review.
     db.refresh(review)
@@ -1380,13 +1388,13 @@ def edit_draft(db, draft_id, value, revision, actor_id='', learn_preferences=Tru
         sources = [{'text': fact.get('text',''), 'source': fact.get('source','Карточка товара'), 'verification_status':'VERIFIED'} for fact in trusted_product_facts(db, product)]
         draft.quality = assess_question_answer(review, product, value, sources, owner_rules=rules)
     else:
-        draft.quality = assess_reply(review, product, value, trusted_product_facts(db, product))
+        draft.quality = assess_reply(review, product, value, review_verified_facts(db, review, product, rules))
     if generation_timing:
         draft.quality = {**draft.quality, 'timing': generation_timing}
     draft.quality = attach_rule_quality(draft.quality, saved_rule_quality(
         value, rules, previous_rule_quality, changed=value != old, review=review))
-    if learn_preferences:
-        learn_from_edit(db, draft, old, value)
+    if learn_preferences and actor_id:
+        learn_from_edit(db, draft, old, value, actor_id)
     review.status = 'manual_review' if review.manual or not draft.quality['passed'] else 'draft_ready'
     if commit: db.commit()
     else: db.flush()

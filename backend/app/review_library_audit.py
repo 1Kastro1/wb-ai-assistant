@@ -270,6 +270,8 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
                 quality['timing']={'total_seconds':0,'web_seconds':0,'model_seconds':0,'route':'template'}
             if automatic and quality.get('passed') and verdict.get('checked') and not verdict.get('technical_error'):
                 quality['automatic_audit']={'checked_at':now(),'input_key':key}
+            from .review_autonomy import record_evidence
+            record_evidence(quality, review, product, fresh_rules, fresh_facts, answer)
             if replacement:
                 quality['automatic_repair']={**replacement[1]['automatic_repair'],
                     'previous_issues':defects,'historical_reference':was_published}
@@ -314,6 +316,7 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
                 'technical_attention' if verdict.get('technical_error') and verdict.get('failure_code')=='retry_exhausted' else
                 'blocked' if verdict.get('technical_error') else 'attention',
                 'input_key':key,'template_id':tid,'issues':quality.get('issues',[]),'continuation':bool(verdict.get('continuation')),
+                'failure_code':verdict.get('failure_code'),
                 'auto_repaired':bool(replacement and not was_published),'template_reused':template_reused}
     return await exclusive_generation(rid,verify,session_factory)
 
