@@ -52,8 +52,11 @@ def _template_aliases(edits):
 def library_aliases(db, edits):
     owner_aliases = _template_aliases(edits)
     shared = setting(db, SHARED_ALIASES_KEY, {})
+    from .template_integrity import report
+    blocked = {item['id'] for item in report(db).get('items', []) if not item.get('active')}
+    # Never make an archived canonical text visible through an active sibling.
     return {**{alias: owner_aliases.get(target, target) for alias, target in shared.items()
-               if alias not in edits}, **owner_aliases}
+               if alias not in edits and target not in blocked and owner_aliases.get(target, target) not in blocked}, **owner_aliases}
 
 
 def _brand_options(brands):
@@ -73,8 +76,9 @@ def template_creation_options(db):
 
 def _template_facets(db, aliases, edits, market, brand, category):
     proof = VerifiedReplyContext
+    from .template_integrity import active
     sources = select(proof.template_id, proof.source_review_id).where(
-        proof.source_review_id != '',
+        active(proof), proof.source_review_id != '',
         proof.source_marketplace.in_(('', *REVIEW_MARKETS))).distinct().subquery()
     examples = (select(sources.c.template_id, Review, Product.category, Product.brand, VerifiedReplyText.text)
                 .join(Review, Review.id == sources.c.source_review_id)
@@ -125,6 +129,8 @@ def _template_facets(db, aliases, edits, market, brand, category):
 
 def saved_review_templates(db, market='', search='', offset=0, limit=20, *, brand='', category=''):
     from .safety import mask_vin
+    from .template_integrity import active
+    from .reply_text_integrity import text_issues
 
     edits = setting(db, EDITS_KEY, {})
     proof = VerifiedReplyContext
@@ -155,7 +161,7 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
         func.max(case((proof.kind == 'shared_candidate', 1), else_=0)).label('shared'),
         *(func.max(case((marketplace == value, 1), else_=0)).label(value) for value in REVIEW_MARKETS)
     ).outerjoin(Review, and_(proof.source_marketplace == '', proof.source_review_id == Review.id)
-    ).where(marketplace.in_(REVIEW_MARKETS)).group_by(template).subquery()
+    ).where(marketplace.in_(REVIEW_MARKETS), active(proof)).group_by(template).subquery()
     text = (case({key: edit['text'] for key, edit in edits.items()},
                  value=VerifiedReplyText.id, else_=VerifiedReplyText.text) if edits else VerifiedReplyText.text)
     manual_id = VerifiedReplyText.id.in_(manual)
@@ -193,8 +199,8 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
          'revision': edits.get(row['id'], {}).get('revision', 0), 'manual': row['id'] in manual,
          'complaint': manual.get(row['id'], {}).get('complaint', ''),
          'fixedComplaint': bool(manual.get(row['id'], {}).get('scenario')),
-         'scope_warning': POSITIVE_MISMATCH if (row['id'] in manual and
-             manual[row['id']]['category'] not in POSITIVE_CATEGORIES and positive_only(row['text'])) else '',
+         'scope_warning': '; '.join(text_issues(row['text'])) or (POSITIVE_MISMATCH if (row['id'] in manual and
+             manual[row['id']]['category'] not in POSITIVE_CATEGORIES and positive_only(row['text'])) else ''),
          'shared': bool(row['shared']),
          **{key: sorted(counts.get(row['id'], {}).get(key, ())) for key in ('categories', 'products', 'ratings')},
          'brands': _brand_options(counts.get(row['id'], {}).get('brands', ()))}
@@ -380,17 +386,19 @@ def remember_shared(db, key, answer, verdict, *, source, marketplace, verified_a
     edits = setting(db, EDITS_KEY, {})
     protected = set(edits) | set(_template_aliases(edits))
     proof = VerifiedReplyContext
+    from .template_integrity import active, report
+    blocked = {item['id'] for item in report(db).get('items', []) if not item.get('active')}
     signature = verdict.get('shared_template_signature', '')
     wording = _shared_wording(answer, signature)
     existing = db.execute(select(proof, VerifiedReplyText.text)
         .join(VerifiedReplyText, VerifiedReplyText.id == proof.template_id)
-        .where(proof.kind == 'shared_candidate', proof.context_key == key)
+        .where(active(proof), proof.kind == 'shared_candidate', proof.context_key == key)
         .order_by(proof.verified_at, proof.id)).all()
-    canonical = aliases.get(tid, tid) if tid not in protected else tid
+    canonical = aliases.get(tid, tid) if tid not in protected and aliases.get(tid, tid) not in blocked else tid
     if tid == canonical and tid not in protected and tid not in aliases.values():
         for entry, text in existing:
             target = aliases.get(entry.template_id, entry.template_id)
-            if entry.template_id in protected or target in protected:
+            if entry.template_id in protected or target in protected or target in blocked:
                 continue
             body_text = render(text, entry.presentation)
             if _shared_wording(body_text, entry.verdict.get('shared_template_signature', '')) == wording:
@@ -431,10 +439,12 @@ def remember(db,key,kind,answer,verdict,source='',marketplace='',verified_at=Non
 
 def variants(db,key,kind,*,exclude_marketplace=''):
     from .learned_reply_templates import MAX_AGE
+    from .template_integrity import active
+    from .reply_text_integrity import text_issues
     kinds = (kind,) if kind == 'shared_candidate' else (kind, 'legacy')
     query=(select(VerifiedReplyContext,VerifiedReplyText.text)
         .join(VerifiedReplyText,VerifiedReplyText.id==VerifiedReplyContext.template_id)
-        .where(VerifiedReplyContext.context_key==key,VerifiedReplyContext.kind.in_(kinds))
+        .where(VerifiedReplyContext.context_key==key,VerifiedReplyContext.kind.in_(kinds), active(VerifiedReplyContext))
         .order_by(VerifiedReplyContext.verified_at.desc(),VerifiedReplyContext.id).limit(12)
         .execution_options(populate_existing=True))
     if exclude_marketplace:
@@ -444,7 +454,10 @@ def variants(db,key,kind,*,exclude_marketplace=''):
     result=[]
     for entry,text in rows:
         if entry.kind=='legacy' and time.time()-entry.verified_at>MAX_AGE:continue
-        result.append({'answer':render(text,entry.presentation),'verdict':deepcopy(entry.verdict),
+        answer = render(text, entry.presentation)
+        if text_issues(answer):
+            continue
+        result.append({'answer':answer,'verdict':deepcopy(entry.verdict),
             'at':entry.verified_at,'source':entry.source_review_id,'template_id':entry.template_id,'durable':entry.kind!='legacy'})
     return result
 

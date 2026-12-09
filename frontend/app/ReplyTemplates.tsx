@@ -15,6 +15,7 @@ type Template = {
 };
 type Options = {brands:string[];categories:string[]};
 type TemplatePage = {items:Template[];total:number;filters?:Options};
+type IntegrityReport = {checked_at?:string;templates_checked:number;contexts_checked:number;quarantined_contexts:number;fully_quarantined_templates:number;items:{id:string;text:string;checked:number;quarantined:number;active:number;reasons:Record<string,number>}[];manual_issues:{id:string;text:string;reasons:string[]}[];similar_families:{name:string;variants:number}[];repaired_builtin_templates:{id:string;before:string;after:string}[]};
 
 function NewTemplate({onCancel,onSaved}:{onCancel:()=>void;onSaved:()=>void}){
  const [options,setOptions]=useState<Options|null>(null);
@@ -75,6 +76,8 @@ export default function ReplyTemplates(){
  const [offset,setOffset]=useState(0),[result,setResult]=useState<TemplatePage|null>(null);
  const [error,setError]=useState(''),[loading,setLoading]=useState(true),[feedback,setFeedback]=useState('');
  const [reload,setReload]=useState(0);
+ const [integrity,setIntegrity]=useState<IntegrityReport|null>(null);
+ useEffect(()=>{let active=true;api('/review-library/template-integrity').then(data=>{if(active)setIntegrity(data)}).catch(()=>{});return()=>{active=false}},[reload]);
  const [editor,setEditor]=useState<{id:string;text:string;revision:number;complaint?:string}|null>(null);
  const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState('');
  useEffect(()=>{
@@ -111,6 +114,15 @@ export default function ReplyTemplates(){
     <button className="primary" type="button" disabled={creating||editor!==null} onClick={()=>{setFeedback('');setCreating(true)}}>Новый шаблон</button>
    </div>
   </div>
+  {integrity?.checked_at&&<details className="card">
+   <summary>Аудит библиотеки · исключено контекстов {integrity.quarantined_contexts.toLocaleString('ru-RU')}</summary>
+   <p>Проверено текстов: {integrity.templates_checked.toLocaleString('ru-RU')}, контекстов: {integrity.contexts_checked.toLocaleString('ru-RU')}. Полностью исключено шаблонов: {integrity.fully_quarantined_templates.toLocaleString('ru-RU')}.</p>
+   <p className="muted">Исходные тексты и история сохранены. Исключённые контексты не участвуют в подборе. Опубликованные ответы не изменены.</p>
+   {integrity.items.map(item=><details key={item.id}><summary>Исключено {item.quarantined} из {item.checked} · {Object.keys(item.reasons).join('; ')}</summary><p className="library-answer">{item.text}</p></details>)}
+   {integrity.manual_issues.map(item=><details key={item.id}><summary>Ручной шаблон: {item.reasons.join('; ')}</summary><p className="library-answer">{item.text}</p></details>)}
+   {integrity.repaired_builtin_templates.map(item=><details key={item.id}><summary>Исправлен стандартный шаблон</summary><p>Было: {item.before}</p><p>Стало: {item.after}</p></details>)}
+   {integrity.similar_families.length>0&&<><h3>Смысловые группы (варианты сохранены)</h3>{integrity.similar_families.map(item=><p key={item.name}>{item.name}: {item.variants}</p>)}</>}
+  </details>}
   {creating&&<NewTemplate onCancel={()=>setCreating(false)} onSaved={()=>{setCreating(false);clearFilters();setFeedback('Шаблон добавлен.');setReload(value=>value+1)}}/>}
   <form className="card library-template-filters" onSubmit={event=>{event.preventDefault();setFeedback('');setSearch(input.trim());setOffset(0);setReload(value=>value+1)}}>
    <label>Ответ или тема отзыва<input type="search" disabled={editor!==null} value={input} maxLength={120} onChange={event=>setInput(event.target.value)} placeholder="Найти фразу в шаблоне"/></label>

@@ -13,6 +13,7 @@ import unicodedata
 from sqlalchemy import select
 from .db import Setting
 from .template_suitability import matches_review_tone
+from .reply_text_integrity import text_issues, fact_issues, technical_claims, reusable_context_issues
 
 BUCKET_LIMIT = 64
 MAX_AGE = 14 * 86400
@@ -82,7 +83,7 @@ def load_template(db, review, product, rules, facts, assess, *, previous='', exa
             answer, verdict = item.get('answer',''), item.get('verdict') or {}
             if exact_answer is not None and answer != exact_answer:
                 continue
-            if (same_answer(answer, previous) or not verdict.get('checked') or not verdict.get('passed')
+            if (verdict.get('library_quarantine') or text_issues(answer) or reusable_context_issues(review, answer) or fact_issues(answer, facts, product) or same_answer(answer, previous) or not verdict.get('checked') or not verdict.get('passed')
                     or verdict.get('technical_error') or verdict.get('issues')
                     or not context_current(review, answer, verdict) or not matches_review_tone(review, answer)):
                 continue
@@ -103,6 +104,7 @@ def load_template(db, review, product, rules, facts, assess, *, previous='', exa
 
 def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
     from .db import VerifiedReplyContext, setting
+    from .template_integrity import active
     from .owner_reply_policy import local_issues
     from .verified_reply_library import COMPLAINT_CATEGORY, EDITS_KEY, REVIEW_MARKETS, _review_categories
     from .complaint_templates import matches_complaint, warranty_cases
@@ -133,7 +135,7 @@ def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
             if item.get('complaint') and analyze_customer_message(message, review.rating)['buyer_asks_about_money']:
                 continue
             reply = item['text']
-            if matches_review_tone(review, reply) and not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
+            if not text_issues(reply) and not reusable_context_issues(review, reply) and not fact_issues(reply, facts, product) and matches_review_tone(review, reply) and not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
                 return reply
     edited_ids = [key for key, item in edits.items() if not item.get('manual')]
     if not edited_ids:
@@ -145,11 +147,11 @@ def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
             continue
         query = (select(VerifiedReplyContext.template_id)
                  .where(VerifiedReplyContext.context_key == key,
-                        VerifiedReplyContext.kind == kind, VerifiedReplyContext.template_id.in_(edited_ids))
+                        VerifiedReplyContext.kind == kind, VerifiedReplyContext.template_id.in_(edited_ids), active(VerifiedReplyContext))
                  .order_by(VerifiedReplyContext.verified_at.desc(), VerifiedReplyContext.id))
         for template_id in db.scalars(query):
             reply = edits[template_id]['text']
-            if matches_review_tone(review, reply) and not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
+            if not text_issues(reply) and not reusable_context_issues(review, reply) and not fact_issues(reply, facts, product) and matches_review_tone(review, reply) and not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
                 return reply
     return None
 
@@ -180,7 +182,7 @@ def similar_candidate(db, review, product, rules, facts, assess, *, previous='')
     from .verified_reply_library import variants
     for item in variants(db,key,'candidate') + _variants((row.value or {}).get(key) if row else None, db):
         verdict, answer = item.get('verdict') or {}, item.get('answer', '')
-        if ((item.get('durable') or time.time()-float(item.get('at',0)) <= MAX_AGE) and not same_answer(answer, previous)
+        if (not verdict.get('library_quarantine') and not text_issues(answer) and not reusable_context_issues(review, answer) and not fact_issues(answer, facts, product) and (item.get('durable') or time.time()-float(item.get('at',0)) <= MAX_AGE) and not same_answer(answer, previous)
                 and verdict.get('checked') is True and verdict.get('passed') is True
                 and not verdict.get('technical_error') and matches_review_tone(review, answer) and assess(answer)['passed']):
             return answer
@@ -250,7 +252,11 @@ def shared_candidate(db, review, product, rules, assess, *, previous=''):
             answer = validate_reply(apply_signature(answer, rules))
         except ValueError:
             continue
-        if matches_review_tone(review, answer) and not same_answer(answer, previous) and not local_issues(answer, rules, review) and assess(answer)['passed']:
+        if technical_claims(answer):
+            from .services import review_verified_facts
+            if fact_issues(answer, review_verified_facts(db, review, product, rules), product):
+                continue
+        if not text_issues(answer) and not reusable_context_issues(review, answer) and matches_review_tone(review, answer) and not same_answer(answer, previous) and not local_issues(answer, rules, review) and assess(answer)['passed']:
             return answer
     return None
 
@@ -281,7 +287,7 @@ def remember_template(db, review, product, rules, facts, draft):
     key = context_key(review, product, rules, facts)
     quality = draft.quality or {}
     verdict = quality.get('owner_rules') or {}
-    if (not key or quality.get('passed') is not True or quality.get('text_issues') or
+    if (not key or verdict.get('library_quarantine') or text_issues(draft.text) or reusable_context_issues(review, draft.text) or fact_issues(draft.text, facts, product) or quality.get('passed') is not True or quality.get('text_issues') or
         verdict.get('checked') is not True or verdict.get('passed') is not True or
         verdict.get('technical_error') or verdict.get('issues') or
         not context_current(review, draft.text, verdict) or not matches_review_tone(review, draft.text) or
@@ -313,6 +319,7 @@ def backfill_shared_replies(db, *, limit=250):
     from .review_context import context_current
     from .services import review_verified_facts
     from .verified_reply_library import REVIEW_MARKETS, render
+    from .template_integrity import active
 
     progress_key = 'shared_review_template_backfill_v2'
     progress = setting(db, progress_key, {})
@@ -323,7 +330,7 @@ def backfill_shared_replies(db, *, limit=250):
         .join(Review, Review.id == proof.source_review_id)
         .join(Product, Product.id == Review.product_id)
         .join(VerifiedReplyText, VerifiedReplyText.id == proof.template_id)
-        .where(proof.kind == 'exact', proof.id > progress.get('cursor', ''),
+        .where(active(proof), proof.kind == 'exact', proof.id > progress.get('cursor', ''),
                Review.marketplace.in_(REVIEW_MARKETS))
         .order_by(proof.id).limit(limit)).all()
     indexed = progress.get('indexed', 0)
@@ -357,9 +364,10 @@ def backfill_equivalent_templates(db):
     from .owner_reply_policy import attach_rule_quality
     from .services import assess_reply,review_verified_facts
     from .equivalent_reviews import message_group,VERSION
+    from .template_integrity import active
     cursor='';indexed=0;seen=0
     while True:
-        rows=list(db.scalars(select(VerifiedReplyContext).where(VerifiedReplyContext.kind=='exact',
+        rows=list(db.scalars(select(VerifiedReplyContext).where(active(VerifiedReplyContext), VerifiedReplyContext.kind=='exact',
             VerifiedReplyContext.id>cursor).order_by(VerifiedReplyContext.id).limit(300)))
         if not rows:break
         for entry in rows:
