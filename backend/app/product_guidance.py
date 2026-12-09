@@ -35,7 +35,7 @@ def positive_detail(text):
     if 'пенится' in value:
         details.append('Вы отметили хорошее пенообразование')
     if any(x in value for x in ('отмывает', 'отмыл', 'чистит', 'очистил', 'чистят')) and not re.search(r'не\s+(?:отмы|чист|очист)|плохо\s+чист', value):
-        details.append('Вы остались довольны результатом очистки')
+        details.append('результат очистки Вам понравился')
     elif any(x in value for x in ('отработал', 'работает', 'рабочими')):
         details.append('Вы довольны работой товара')
     if any(x in value for x in ('подош', 'встали как родные', 'установился', 'установка', 'подходит', 'встал отлично')) and not re.search(r'(?<!\w)не\s+подош|не\s+установ', value):
