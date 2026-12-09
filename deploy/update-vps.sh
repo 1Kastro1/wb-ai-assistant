@@ -22,6 +22,15 @@ check_space "$docker_root" 20
 if [[ -d /var/lib/containerd ]]; then
   check_space /var/lib/containerd 20
 fi
+# Capture the actual running image IDs before replacing containers.
+# Preserve them by an explicit project-owned rollback tag.
+for service in backend frontend; do
+  cid=$(docker compose ps -q "$service")
+  if [[ -n "$cid" ]]; then
+    old_image=$(docker inspect --format '{{.Image}}' "$cid")
+    docker image tag "$old_image" "wb-ai-assistant-${service}:previous-verified"
+  fi
+done
 echo "Preparing verified backup..."
 WB_ASSISTANT_UPDATE_LOCK_HELD=1 /usr/local/sbin/wb-assistant-backup --prepare-only
 stamp=$(cat /var/backups/wb-ai-assistant/latest-verified)
