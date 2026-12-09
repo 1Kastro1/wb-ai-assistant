@@ -209,3 +209,92 @@ def test_review_start_leaves_questions_paused(client, monkeypatch):
     assert client.post('/auto-replies/start').status_code == 200
     value = client.get('/settings/schedule').json()
     assert value['drafts_enabled'] and not value['question_drafts_enabled']
+
+
+def test_autonomy_retries_missing_drafts_between_normal_runs_without_changing_cadence(client):
+    from app.automation_schedule import enqueue_generation, normalize_schedule, AUTONOMOUS_RECOVERY_SECONDS
+    from app.db import Product, Review, Draft, Publication
+    from datetime import datetime, timezone
+    current=time.time()
+    receipt=datetime.fromtimestamp(current-600,timezone.utc).isoformat()
+    with Session() as db:
+        db.add(Account(id='owner',encrypted_token='unused'))
+        db.add(Product(id='recovery-product',name='Synthetic product'))
+        db.flush()
+        for rid,overrides in [
+                ('late',{}),('recent',{'created_at':receipt}),('already-drafted',{}),
+                ('answered',{'is_answered':True}),('reserved',{}),
+                ('question',{'marketplace':'wb_question'}),('other',{'wb_account_id':'other'}),
+                ('in-flight',{'status':'publishing'})]:
+            values=dict(id=rid,wb_review_id=rid,wb_account_id='owner',marketplace='wb',
+                        product_id='recovery-product',rating=1,text='Не подошло',
+                        received_at=receipt,created_at='2025-01-01')
+            db.add(Review(**{**values,**overrides}))
+        db.flush()
+        db.add(Draft(id='already-drafted',review_id='already-drafted',text='Saved',original='Saved'))
+        db.add(Publication(id='reserved-pub',review_id='reserved',action_id='test',status='uncertain'))
+        db.commit()
+        schedule=normalize_schedule({'enabled':True,'drafts_enabled':True,'autonomous_reviews':True,
+            'drafts_all_history':True,'last_drafts:owner':current-60,'fresh_received_since':receipt})
+        store=db.get(StoreProfile,'owner')
+        assert enqueue_generation(db,schedule,store,'drafts',current)
+        db.flush()
+        jobs=list(db.scalars(select(Job).where(Job.kind=='drafts')))
+        assert len(jobs)==1
+        job=jobs[0]
+        assert job.result['autonomy_missing_draft_recovery'] is True
+        assert job.result['selected_ids']==['late','recent']
+        assert job.result['scheduled'] and job.result['fresh_reviews']
+        assert schedule['last_drafts:owner']==current-60
+        assert not enqueue_generation(db,schedule,store,'drafts',current+1)
+        job.status='completed';db.flush()
+        assert not enqueue_generation(db,schedule,store,'drafts',current+AUTONOMOUS_RECOVERY_SECONDS-1)
+        assert enqueue_generation(db,schedule,store,'drafts',current+AUTONOMOUS_RECOVERY_SECONDS)
+        db.flush()
+        assert len(list(db.scalars(select(Job).where(Job.kind=='drafts'))))==2
+        # The normal archive deadline is still intact; after completion, a
+        # normal due run creates both the fresh and the archive jobs.
+        for item in db.scalars(select(Job).where(Job.kind=='drafts')):
+            item.status='completed'
+        db.flush()
+        assert enqueue_generation(db,schedule,store,'drafts',current+6*3600)
+        db.flush()
+        jobs=list(db.scalars(select(Job).where(Job.kind=='drafts',Job.status=='queued')))
+        assert len(jobs)==2
+        assert sum(bool(item.result.get('archive')) for item in jobs)==1
+        assert not any(item.result.get('autonomy_missing_draft_recovery') for item in jobs)
+
+
+def test_autonomy_probe_is_opt_in_store_scoped_and_skips_empty_ozon(client):
+    from app.automation_schedule import enqueue_generation, normalize_schedule, AUTONOMOUS_RECOVERY_SECONDS, AUTONOMOUS_RECOVERY_LIMIT
+    from app.db import Product,Review
+    current=time.time()
+    with Session() as db:
+        db.add_all([StoreProfile(id='oz-probe',provider='ozon',name='Synthetic store'),
+                    Account(id='oz-probe',encrypted_token='unused'),
+                    Product(id='oz-probe-product',name='Synthetic product')])
+        db.flush()
+        db.add(Review(id='oz-empty',wb_review_id='oz-empty',wb_account_id='oz-probe',marketplace='ozon',
+            product_id='oz-probe-product',text='  ',rating=5))
+        db.commit()
+        store=db.get(StoreProfile,'oz-probe')
+        schedule=normalize_schedule({'enabled':True,'drafts_enabled':True,
+            'last_drafts:oz-probe':current,'autonomous_reviews':False})
+        assert not enqueue_generation(db,schedule,store,'drafts',current)
+        assert 'last_autonomy_draft_probe:oz-probe' not in schedule
+        schedule['autonomous_reviews']=True
+        schedule['publication_markets']['ozon']=False
+        assert not enqueue_generation(db,schedule,store,'drafts',current)
+        schedule['publication_markets']['ozon']=True
+        assert not enqueue_generation(db,schedule,store,'drafts',current)
+        assert schedule['last_autonomy_draft_probe:oz-probe']==current
+        for i in range(AUTONOMOUS_RECOVERY_LIMIT+3):
+            db.add(Review(id=f'oz-text-{i}',wb_review_id=f'oz-text-{i}',wb_account_id='oz-probe',
+                marketplace='ozon',product_id='oz-probe-product',text='Не подошло',rating=2))
+        db.flush()
+        assert not enqueue_generation(db,schedule,store,'drafts',current+1)
+        assert enqueue_generation(db,schedule,store,'drafts',current+AUTONOMOUS_RECOVERY_SECONDS)
+        db.flush()
+        job=db.scalar(select(Job).where(Job.kind=='drafts'))
+        assert len(job.result['selected_ids'])==AUTONOMOUS_RECOVERY_LIMIT
+        assert 'oz-empty' not in job.result['selected_ids']
