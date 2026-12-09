@@ -70,7 +70,9 @@ def candidate_query(store_id, schedule, cursor=None):
             Review.status == 'manual_review', Review.rating >= 4, ~question, Draft.quality_technical == True), and_(
             Review.status == 'manual_review', Review.rating.between(1, 3), ~question,
             bool(schedule.get('publication_low_ratings', False)))),
-        Review.manual == False, Review.safety_critical == False, Review.risk == 'NORMAL',
+        or_(and_(Review.manual == False, Review.safety_critical == False, Review.risk == 'NORMAL'),
+            and_(~question,Draft.quality['protected_delivery']['passed'].as_boolean()==True)
+            if schedule.get('autonomous_reviews') else False),
         or_(and_(Draft.quality_passed == True, Draft.quality_pending == False, Draft.quality_technical == False,
                  Draft.quality_attention == False),
             and_(Review.rating >= 4, ~question, Draft.quality_technical == True)),
@@ -137,8 +139,19 @@ def eligibility_reason(db, review, draft, schedule):
     store = db.get(StoreProfile, review.wb_account_id)
     if not store or provider != store.provider or provider not in PROVIDERS:
         return 'Маркетплейс обращения не совпадает с магазином.'
-    if (review.manual or review.safety_critical or review.risk != 'NORMAL' or
-        not question and (not schedule.get('publication_low_ratings', False) if low else not schedule.get('publication_reviews', True)) or
+    from .protected_review_delivery import protected, admitted
+    from .review_autonomy import enabled, EVIDENCE_STALE
+    if protected(review):
+        if question or not enabled(schedule,review.marketplace):
+            return 'Нужна личная проверка или этот тип ответов выключен.'
+        product=db.get(Product,review.product_id)
+        from .services import review_verified_facts
+        if not product:
+            return 'Товар не найден.'
+        rules=matching_owner_rules(db,product)
+        if not admitted(review,product,draft,rules,review_verified_facts(db,review,product,rules),schedule):
+            return EVIDENCE_STALE
+    if (not question and (not schedule.get('publication_low_ratings', False) if low else not schedule.get('publication_reviews', True)) or
         question and not schedule.get('publication_questions', True)):
         return 'Нужна личная проверка или этот тип ответов выключен.'
     if low and not schedule.get('publication_all_low_ratings', False):

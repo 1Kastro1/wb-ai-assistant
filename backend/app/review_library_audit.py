@@ -95,6 +95,15 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
     from .rule_execution import verification_key
     from .learned_reply_templates import load_template,remember_template
     from .rule_retry import technical_check
+    # The protected lane has fixed wording and never rewrites safety advice with a model.
+    if live_minion:
+        from .protected_review_delivery import protected, inspect
+        from .review_autonomy import active
+        with session_factory() as db:
+            review=db.get(Review,rid)
+            safe_lane=bool(review and protected(review) and active(db,review.marketplace))
+        if safe_lane:
+            return await inspect(job_id,rid,session_factory)
     # Generate only missing drafts, through the ordinary rules-aware pipeline.
     with session_factory() as db:
         review=db.get(Review,rid)

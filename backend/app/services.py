@@ -1572,7 +1572,9 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
             content_check = owner_content_issues if owner_approval else semantic_reply_issues
             if content_check(review, db.get(Product, review.product_id), draft.text):
                 raise ValueError('Ответ не соответствует отзыву. Подготовьте ответ и подтверждение заново.')
-        if review.manual and not manual_ack:
+        # Scheduled protected replies have passed the exact fixed-text gate
+        # above under current owner authorization. Other actions keep acknowledgement.
+        if review.manual and not manual_ack and scheduled_config is None:
             raise ValueError('Нужно отдельное подтверждение ручной проверки опасного отзыва')
         if validate_reply(draft.text) != draft.text:
             raise ValueError('Текст требует очистки. Подготовьте новое подтверждение')

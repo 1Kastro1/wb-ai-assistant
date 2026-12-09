@@ -12,7 +12,7 @@ def enabled(schedule, provider=None):
     return bool(schedule.get('autonomous_reviews') and schedule.get('enabled')
                 and schedule.get('drafts_enabled')
                 and (provider is None or provider in MARKETS
-                     and schedule.get('publication_markets', {}).get(provider, True)))
+                     and (schedule.get('publication_markets') or {}).get(provider, True)))
 
 
 def active(db, provider=None):

@@ -51,11 +51,11 @@ def enabled_for(db, schedule, provider=None):
         and setting(db, 'assistant_enabled', True))
 
 
-def eligible_review():
+def eligible_review(autonomous=False):
     return and_(
         Review.marketplace.in_(PROVIDERS), Review.is_answered == False,
-        Review.status.in_(('manual_review', 'draft_ready')), Review.manual == False,
-        Review.safety_critical == False, Review.risk == 'NORMAL',
+        Review.status.in_(('manual_review', 'draft_ready')),
+        True if autonomous else and_(Review.manual == False, Review.safety_critical == False, Review.risk == 'NORMAL'),
         ~and_(Review.marketplace == 'ozon', func.trim(Review.text) == ''),
         ~select(Publication.id).where(Publication.review_id == Review.id,
             Publication.status != 'retryable').exists(),
@@ -98,7 +98,8 @@ def handoff(db, draft, review, *, context_changed=False, context_key=None):
     store = db.get(StoreProfile, review.wb_account_id)
     if not store or store.provider != review.marketplace or not db.get(Account, store.id):
         return None
-    if not db.scalar(select(Review.id).where(Review.id == review.id, eligible_review())):
+    from .review_autonomy import active
+    if not db.scalar(select(Review.id).where(Review.id == review.id, eligible_review(active(db,review.marketplace)))):
         return None
     enqueue(db, store)
     job = db.scalar(select(Job).where(Job.id == f'{KIND}:{store.id}').with_for_update()
@@ -162,9 +163,11 @@ def candidate(db, job, current):
     return db.scalar(select(Review.id).join(Draft, Draft.review_id == Review.id)
         .outerjoin(audit, and_(audit.job_id == job.id, audit.review_id == Review.id))
         .where(
-            Review.wb_account_id == job.result['account_id'], eligible_review(),
+            Review.wb_account_id == job.result['account_id'], eligible_review(autonomous),
             or_(and_(Draft.quality_attention == True, Draft.quality_technical == False),
-                interrupted_text_check(), audit.status.in_(('retry', 'handoff')), deferred),
+                interrupted_text_check(), audit.status.in_(('retry', 'handoff')), deferred,
+                and_(or_(Review.manual == True, Review.safety_critical == True, Review.risk != 'NORMAL'),
+                     func.coalesce(Draft.quality['protected_delivery']['passed'].as_boolean(),False)==False) if autonomous else False),
             or_(fresh, retry, deferred),
         ).order_by(*order).limit(1))
 
@@ -246,16 +249,16 @@ async def run_step(job_id, session_factory=Session):
         attempts = previous_attempts + int(not outcome.get('continuation'))
         stopped = outcome['status'] == 'technical_attention' or (
             outcome['status'] == 'retry' and attempts >= MAX_CHECK_FAILURES)
-        deferred_retry = bool(stopped and autonomous and outcome.get('failure_code') == 'supervisor_unavailable')
+        deferred_retry = bool(stopped and autonomous and (outcome.get('failure_code') in ('supervisor_unavailable','protected_check_unavailable','retry_exhausted') or outcome['status']=='retry'))
         if stopped:
             draft = db.scalar(select(Draft).where(Draft.review_id == review_id,
                 Draft.revision == checked_revision).with_for_update())
-            if draft and draft.quality_passed is not True and outcome.get('failure_code') != 'supervisor_unavailable':
+            if draft and draft.quality_passed is not True and outcome.get('failure_code') not in ('supervisor_unavailable','protected_check_unavailable'):
                 quality = draft.quality or {}
                 rules = quality.get('owner_rules') or {}
                 failure_code = ('retry_exhausted' if outcome['status'] == 'retry' else
                                 outcome.get('failure_code') or rules.get('failure_code') or 'minion_stopped')
-                deferred_retry = bool(autonomous and failure_code == 'retry_exhausted')
+                deferred_retry = deferred_retry or bool(autonomous and failure_code == 'retry_exhausted')
                 draft.quality = {**quality, 'passed': False, 'owner_rules': {
                     **rules, 'status': 'error', 'retryable': False, 'technical_error': True,
                     'continuation': False, 'checked': False, 'passed': False, 'retry_at': 0,
@@ -293,10 +296,10 @@ async def run_step(job_id, session_factory=Session):
         more_handoffs = db.scalar(select(ReviewLibraryAuditRow.review_id)
             .join(Review, Review.id == ReviewLibraryAuditRow.review_id).join(Draft, Draft.review_id == Review.id)
             .where(ReviewLibraryAuditRow.job_id == job.id, ReviewLibraryAuditRow.status == 'handoff',
-                eligible_review()).limit(1))
+                eligible_review(autonomous)).limit(1))
         more_continuations = db.scalar(select(ReviewLibraryAuditRow.review_id)
             .join(Review, Review.id == ReviewLibraryAuditRow.review_id).join(Draft, Draft.review_id == Review.id)
-            .where(ReviewLibraryAuditRow.job_id == job.id, eligible_review(), continuation_check(time.time())).limit(1))
+            .where(ReviewLibraryAuditRow.job_id == job.id, eligible_review(autonomous), continuation_check(time.time())).limit(1))
         job.status = 'queued'
         state = {k: v for k, v in job.result.items() if k not in ('failure_attempts', 'error_type', 'detail')}
         new_handoff = state.get('handoff_at') if more_handoffs else None
