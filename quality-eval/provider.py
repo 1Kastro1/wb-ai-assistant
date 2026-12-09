@@ -20,6 +20,16 @@ def evaluate(case):
         text=case['review'], marketplace=case['marketplace'], sections=case.get('sections',{}),
         **classify(case['review'], product.category))
     answer = case['candidate']
+    if case.get('check') == 'context':
+        from app.review_context import context_current, context_proof
+        approved = case['approved']
+        prior = SimpleNamespace(**{**vars(review), 'text':approved['review'],
+            'sections':approved.get('sections',{}), 'rating':approved.get('rating',2),
+            'marketplace':approved.get('marketplace','wb')})
+        verdict = {'checked':True,'passed':approved.get('passed',True),
+            'review_context_proof':context_proof(prior,approved['candidate'])}
+        return {'status':'ALLOW','issues':[]} if context_current(review,answer,verdict) else {
+            'status':'BLOCK','issues':['Контекст или точный текст ответа изменились после проверки']}
     issues = fact_issues(answer, case.get('facts',[]), product)
     if case.get('check') != 'facts':
         try:

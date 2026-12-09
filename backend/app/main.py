@@ -2838,7 +2838,8 @@ def memory_scope(aid: str, body: MemoryInput, request: Request, auth: OWNER, db:
 
 @app.get('/memory')
 def memories(auth: AUTH, db: DB):
-    return [{**public(m),**setting(db,'memory-meta:'+m.id,{})} for m in db.scalars(select(Memory))]
+    from .memory_listing import list_rules
+    return list_rules(db)
 
 
 class MemoryEnabled(Payload):

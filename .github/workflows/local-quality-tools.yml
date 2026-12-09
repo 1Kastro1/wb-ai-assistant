@@ -7,6 +7,8 @@ on:
       - 'frontend/app/SimilarityAudit.tsx'
       - 'frontend/app/ReplyTemplates.tsx'
       - 'frontend/app/MemoryRules.tsx'
+      - 'frontend/app/rule-pages.mjs'
+      - 'backend/app/memory_listing.py'
       - 'backend/app/local_similarity.py'
   workflow_dispatch:
 
@@ -74,6 +76,7 @@ jobs:
             if curl -fsS http://127.0.0.1:8000/health >/dev/null && curl -fsS http://127.0.0.1:3000/ >/dev/null; then break; fi
             sleep 1
           done
+          python quality-eval/seed_rules.py
           if ! python quality-eval/browser_smoke.py; then
             tail -n 80 "$RUNNER_TEMP/quality-backend.log"
             tail -n 80 "$RUNNER_TEMP/quality-frontend.log"
