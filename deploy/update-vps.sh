@@ -23,12 +23,13 @@ if [[ -d /var/lib/containerd ]]; then
   check_space /var/lib/containerd 20
 fi
 # Capture the actual running image IDs before replacing containers.
-# Preserve them by an explicit project-owned rollback tag.
+# Preserve them under a temporary rollback tag; do not overwrite the
+# previous successful rollback reference until the new release is healthy.
 for service in backend frontend; do
   cid=$(docker compose ps -q "$service")
   if [[ -n "$cid" ]]; then
     old_image=$(docker inspect --format '{{.Image}}' "$cid")
-    docker image tag "$old_image" "wb-ai-assistant-${service}:previous-verified"
+    docker image tag "$old_image" "wb-ai-assistant-${service}:update-candidate-rollback"
   fi
 done
 echo "Preparing verified backup..."
@@ -57,3 +58,25 @@ test -n "$(docker compose ps --status running -q worker)"
 data_mount=$(docker volume inspect -f '{{ .Mountpoint }}' wb-ai-assistant_wb_data)
 python3 /usr/local/lib/wb-ai-assistant/backup_retention.py apply \
   --stamp "$stamp" --data-backups "$data_mount/backups"
+
+# Rotate only references explicitly managed by this updater after success.
+# Never prune global cache, volumes, or arbitrary historical tags.
+for service in backend frontend; do
+  repo="wb-ai-assistant-${service}"
+  candidate="$repo:update-candidate-rollback"
+  previous="$repo:previous-verified"
+  if ! docker image inspect "$candidate" >/dev/null 2>&1; then continue; fi
+  obsolete=$(docker image inspect --format '{{.Id}}' "$previous" 2>/dev/null || true)
+  docker image tag "$candidate" "$previous"
+  docker image rm "$candidate"
+  if [[ -n "$obsolete" ]]; then
+    # Only an untagged image formerly managed by this updater is eligible.
+    # No force: Docker also refuses removal of container-referenced images.
+    tags=$(docker image inspect --format '{{len .RepoTags}}' "$obsolete" 2>/dev/null || echo unknown)
+    digests=$(docker image inspect --format '{{len .RepoDigests}}' "$obsolete" 2>/dev/null || echo unknown)
+    if [[ "$tags" == 0 && "$digests" == 0 ]]; then
+      docker image rm "$obsolete" || echo "Retaining referenced rollback image $obsolete" >&2
+    fi
+  fi
+done
+df -h "$docker_root"
