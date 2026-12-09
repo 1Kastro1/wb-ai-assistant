@@ -574,6 +574,9 @@ def assess_reply(review, product, reply, verified_facts=None):
             score = min(score, 75)
             issues.append('способ применения не подтверждён сведениями о товаре')
     contradictions = semantic_reply_issues(review, product, reply)
+    if verified_facts is not None:
+        from .reply_text_integrity import fact_issues
+        contradictions.extend(fact_issues(reply, verified_facts))
     if contradictions:
         issues.extend(contradictions)
         score = min(score, 70)
@@ -1447,7 +1450,10 @@ def propose_publish(db, review_ids):
             raise ValueError('Перед публикацией проверьте правила магазина: ' + '; '.join(rule_quality['issues']))
         if not is_question:
             from .reply_policy import semantic_reply_issues
+            from .reply_text_integrity import technical_claims, fact_issues
             semantic_issues = semantic_reply_issues(review, product, draft.text)
+            if technical_claims(draft.text):
+                semantic_issues.extend(fact_issues(draft.text, review_verified_facts(db, review, product, rules)))
             if semantic_issues:
                 raise ValueError('Ответ не соответствует отзыву: ' + '; '.join(semantic_issues))
         if is_question and (draft.quality or {}).get('fitment',{}).get('status') in ('NEEDS_CATALOG','CONFLICT'):
@@ -1562,8 +1568,10 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
             from .reply_policy import semantic_reply_issues
             from .bulk_publication import owner_content_issues
             content_check = owner_content_issues if owner_approval else semantic_reply_issues
-            if content_check(review, db.get(Product, review.product_id), draft.text):
-                raise ValueError('Ответ не соответствует отзыву. Подготовьте ответ и подтверждение заново.')
+            from .reply_text_integrity import technical_claims, fact_issues
+            if (content_check(review, product, draft.text) or (technical_claims(draft.text) and
+                    fact_issues(draft.text, review_verified_facts(db, review, product, rules)))):
+                raise ValueError('Ответ не соответствует отзыву или подтверждённым характеристикам. Подготовьте ответ и подтверждение заново.')
         if review.manual and not manual_ack:
             raise ValueError('Нужно отдельное подтверждение ручной проверки опасного отзыва')
         if validate_reply(draft.text) != draft.text:

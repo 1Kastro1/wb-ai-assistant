@@ -73,8 +73,9 @@ def template_creation_options(db):
 
 def _template_facets(db, aliases, edits, market, brand, category):
     proof = VerifiedReplyContext
+    from .template_integrity import active
     sources = select(proof.template_id, proof.source_review_id).where(
-        proof.source_review_id != '',
+        active(proof), proof.source_review_id != '',
         proof.source_marketplace.in_(('', *REVIEW_MARKETS))).distinct().subquery()
     examples = (select(sources.c.template_id, Review, Product.category, Product.brand, VerifiedReplyText.text)
                 .join(Review, Review.id == sources.c.source_review_id)
@@ -125,6 +126,8 @@ def _template_facets(db, aliases, edits, market, brand, category):
 
 def saved_review_templates(db, market='', search='', offset=0, limit=20, *, brand='', category=''):
     from .safety import mask_vin
+    from .template_integrity import active
+    from .reply_text_integrity import text_issues
 
     edits = setting(db, EDITS_KEY, {})
     proof = VerifiedReplyContext
@@ -155,7 +158,7 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
         func.max(case((proof.kind == 'shared_candidate', 1), else_=0)).label('shared'),
         *(func.max(case((marketplace == value, 1), else_=0)).label(value) for value in REVIEW_MARKETS)
     ).outerjoin(Review, and_(proof.source_marketplace == '', proof.source_review_id == Review.id)
-    ).where(marketplace.in_(REVIEW_MARKETS)).group_by(template).subquery()
+    ).where(marketplace.in_(REVIEW_MARKETS), active(proof)).group_by(template).subquery()
     text = (case({key: edit['text'] for key, edit in edits.items()},
                  value=VerifiedReplyText.id, else_=VerifiedReplyText.text) if edits else VerifiedReplyText.text)
     manual_id = VerifiedReplyText.id.in_(manual)
@@ -193,8 +196,8 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
          'revision': edits.get(row['id'], {}).get('revision', 0), 'manual': row['id'] in manual,
          'complaint': manual.get(row['id'], {}).get('complaint', ''),
          'fixedComplaint': bool(manual.get(row['id'], {}).get('scenario')),
-         'scope_warning': POSITIVE_MISMATCH if (row['id'] in manual and
-             manual[row['id']]['category'] not in POSITIVE_CATEGORIES and positive_only(row['text'])) else '',
+         'scope_warning': '; '.join(text_issues(row['text'])) or (POSITIVE_MISMATCH if (row['id'] in manual and
+             manual[row['id']]['category'] not in POSITIVE_CATEGORIES and positive_only(row['text'])) else ''),
          'shared': bool(row['shared']),
          **{key: sorted(counts.get(row['id'], {}).get(key, ())) for key in ('categories', 'products', 'ratings')},
          'brands': _brand_options(counts.get(row['id'], {}).get('brands', ()))}
@@ -431,10 +434,12 @@ def remember(db,key,kind,answer,verdict,source='',marketplace='',verified_at=Non
 
 def variants(db,key,kind,*,exclude_marketplace=''):
     from .learned_reply_templates import MAX_AGE
+    from .template_integrity import active
+    from .reply_text_integrity import text_issues
     kinds = (kind,) if kind == 'shared_candidate' else (kind, 'legacy')
     query=(select(VerifiedReplyContext,VerifiedReplyText.text)
         .join(VerifiedReplyText,VerifiedReplyText.id==VerifiedReplyContext.template_id)
-        .where(VerifiedReplyContext.context_key==key,VerifiedReplyContext.kind.in_(kinds))
+        .where(VerifiedReplyContext.context_key==key,VerifiedReplyContext.kind.in_(kinds), active(VerifiedReplyContext))
         .order_by(VerifiedReplyContext.verified_at.desc(),VerifiedReplyContext.id).limit(12)
         .execution_options(populate_existing=True))
     if exclude_marketplace:
@@ -444,7 +449,10 @@ def variants(db,key,kind,*,exclude_marketplace=''):
     result=[]
     for entry,text in rows:
         if entry.kind=='legacy' and time.time()-entry.verified_at>MAX_AGE:continue
-        result.append({'answer':render(text,entry.presentation),'verdict':deepcopy(entry.verdict),
+        answer = render(text, entry.presentation)
+        if text_issues(answer):
+            continue
+        result.append({'answer':answer,'verdict':deepcopy(entry.verdict),
             'at':entry.verified_at,'source':entry.source_review_id,'template_id':entry.template_id,'durable':entry.kind!='legacy'})
     return result
 
