@@ -1,8 +1,8 @@
 """Server-owned schedules with independent review/question controls."""
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
-from sqlalchemy import select, func
-from .db import Job, StoreProfile, Account, Review, setting
+from sqlalchemy import select, func, or_, and_
+from .db import Job, StoreProfile, Account, Review, Draft, Publication, setting
 
 DEFAULTS = {'enabled': False, 'reviews_hours': 3, 'questions_hours': 3,
             'products_hours': 24, 'backup_hours': 24, 'drafts_enabled': False,
@@ -51,6 +51,91 @@ def schedule_status(db, schedule, store_id, current):
     return result
 
 
+AUTONOMOUS_RECOVERY_SECONDS = 15 * 60
+AUTONOMOUS_RECOVERY_LIMIT = 25
+
+
+def fresh_review_boundary(db, schedule, current):
+    # Receipt belongs to the live lane until a draft exists. Advancing this
+    # boundary on each attempt would strand a late, old-dated review.
+    if not schedule.get('fresh_received_since'):
+        schedule['fresh_received_since'] = db.scalar(select(func.min(Review.received_at)).where(
+            Review.received_at > '')) or datetime.fromtimestamp(current-86400, timezone.utc).isoformat()
+    since = (datetime.fromtimestamp(current, timezone.utc) -
+             timedelta(days=int(schedule.get('drafts_days', 7)))).isoformat()
+    return since, schedule['fresh_received_since']
+
+
+def missing_review_conditions(store_id, provider):
+    return (
+        Review.wb_account_id == store_id, Review.marketplace == provider,
+        Review.is_answered == False, Review.status.not_in(('publishing', 'published',
+            'answer_pending', 'pending_confirmation')),
+        Draft.id.is_(None),
+        ~and_(Review.marketplace == 'ozon', func.trim(Review.text) == ''),
+        ~select(Publication.id).where(Publication.review_id == Review.id).exists(),
+    )
+
+
+def recovery_store(db, store_id):
+    """Check current mode, provider and connection, not a queued job's old snapshot."""
+    from .review_autonomy import active
+    store = db.get(StoreProfile, store_id)
+    if store and active(db, store.provider) and db.get(Account, store_id):
+        return store
+    return None
+
+
+def enqueue_missing_review_recovery(db, schedule, store, current):
+    """Bounded extra draft batch between the normal generation intervals.
+
+    Called under the existing schedule transaction. The per-store probe is
+    durable even if there is no work, and cannot change the normal archive
+    cadence or authorize publication. A normal batch remains the fallback
+    for the full backlog.
+    """
+    from .review_autonomy import enabled
+    if not enabled(schedule, store.provider):
+        return False
+    if not db.get(Account, store.id) or not setting(db, 'assistant_enabled', True):
+        return False
+    if pending(db, 'drafts', store.id, archive=False):
+        return False
+    key = f'last_autonomy_draft_probe:{store.id}'
+    if current - float(schedule.get(key, 0)) < AUTONOMOUS_RECOVERY_SECONDS:
+        return False
+    schedule[key] = current
+    since, received_since = fresh_review_boundary(db, schedule, current)
+    # Use the same receipt boundary as ordinary live generation; include
+    # old-dated reviews imported late. Do not retry an already answered,
+    # reserved, or unsupported marketplace item.
+    query = (select(Review.id, Review.created_at).outerjoin(Draft, Draft.review_id == Review.id)
+        .where(*missing_review_conditions(store.id, store.provider),
+               or_(Review.created_at >= since, Review.received_at >= received_since)))
+    # Rotate through the eligible backlog so persistent failures in one
+    # batch cannot prevent the remaining reviews from receiving a turn.
+    cursor_key = f'autonomy_draft_probe_cursor:{store.id}'
+    cursor = schedule.get(cursor_key)
+    bounded = query.order_by(Review.created_at.asc(), Review.id.asc()).limit(AUTONOMOUS_RECOVERY_LIMIT)
+    if isinstance(cursor, list) and len(cursor) == 2 and all(isinstance(value, str) for value in cursor):
+        rows = list(db.execute(bounded.where(or_(Review.created_at > cursor[0],
+            and_(Review.created_at == cursor[0], Review.id > cursor[1])))))
+        if not rows:
+            rows = list(db.execute(bounded))
+    else:
+        rows = list(db.execute(bounded))
+    if not rows:
+        schedule.pop(cursor_key, None)
+        return False
+    schedule[cursor_key] = [rows[-1].created_at, rows[-1].id]
+    db.add(Job(id=str(uuid4()), kind='drafts', priority=250, result={
+        'account_id':store.id, 'scheduled':True, 'fresh_reviews':True,
+        'autonomy_missing_draft_recovery':True, 'selected_ids':[row.id for row in rows],
+        'since':since, 'received_since':received_since,
+        'message':'Автономный повтор подготовки отсутствующих черновиков'}))
+    return True
+
+
 def enqueue_generation(db, schedule, store, kind, current):
     enabled = schedule.get('question_drafts_enabled') if kind == 'question_drafts' else schedule.get('drafts_enabled')
     if not schedule.get('enabled') or not enabled or not setting(db, 'assistant_enabled', True):
@@ -62,20 +147,21 @@ def enqueue_generation(db, schedule, store, kind, current):
     last_key = f'last_{kind}:{store.id}'
     last = float(schedule.get(last_key, schedule.get('last_' + kind, 0) if store.id == 'owner' else 0))
     hours = schedule.get('question_drafts_hours', schedule.get('drafts_hours', 6)) if kind == 'question_drafts' else schedule.get('drafts_hours', 6)
-    if current - last < max(1, int(hours)) * 3600 or pending(db, kind, store.id, archive=False):
+    if pending(db, kind, store.id, archive=False):
+        return False
+    if current - last < max(1, int(hours)) * 3600:
+        if kind == 'drafts' and not refreshing:
+            return enqueue_missing_review_recovery(db, schedule, store, current)
         return False
     result = {'account_id': store.id, 'scheduled': True,
               'message': 'Плановая подготовка ответов на вопросы' if kind == 'question_drafts' else 'Плановая подготовка ответов на отзывы'}
     result.update(fresh_reviews=True)
     if kind == 'drafts':
-        result['since'] = (datetime.fromtimestamp(current, timezone.utc) - timedelta(days=int(schedule.get('drafts_days', 7)))).isoformat()
-        # Receipt belongs to the live lane until a draft exists. Advancing this
-        # boundary on each scheduled attempt would strand a late, old-dated
-        # review after an outage or a concurrent import changed its text.
-        if not schedule.get('fresh_received_since'):
-            schedule['fresh_received_since'] = db.scalar(select(func.min(Review.received_at)).where(
-                Review.received_at > '')) or datetime.fromtimestamp(current-86400, timezone.utc).isoformat()
-        result['received_since'] = schedule['fresh_received_since']
+        result['since'], result['received_since'] = fresh_review_boundary(db, schedule, current)
+        # Avoid an immediate extra attempt after the ordinary scheduled batch.
+        from .review_autonomy import enabled as autonomous_enabled
+        if autonomous_enabled(schedule, store.provider):
+            schedule[f'last_autonomy_draft_probe:{store.id}'] = current
         archive_audit=db.scalar(select(Job.id).where(Job.kind=='review_library_audit',
             Job.status.in_(('queued','running')),Job.cancel_requested==False).limit(1))
         if schedule.get('drafts_all_history') and not refreshing and not archive_audit and not pending(db, kind, store.id, archive=True):

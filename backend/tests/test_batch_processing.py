@@ -435,3 +435,44 @@ def test_imported_review_change_cannot_save_an_answer_for_old_text(client, seede
         with pytest.raises(GenerationBusy, match='обновлены синхронизацией'):
             asyncio.run(services.generate_draft(db, 'r4', fast_only=True))
         assert db.scalar(select(Draft.id).where(Draft.review_id == 'r4')) is None
+
+
+def test_missing_draft_recovery_rechecks_reserved_reviews_at_execution(client, seeded, monkeypatch):
+    from app.db import Account, Publication, set_setting
+    with Session() as db:
+        db.add(Account(id='owner',encrypted_token='unused'))
+        set_setting(db,'automation_schedule',{'enabled':True,'drafts_enabled':True,'autonomous_reviews':True})
+        db.add(Publication(id='late-reservation',review_id='r1',action_id='test',status='uncertain'))
+        db.get(Review,'r2').is_answered=True
+        db.commit()
+    start_job(scheduled=True, fresh_reviews=True, autonomy_missing_draft_recovery=True,
+              selected_ids=['r1','r2','r3'])
+    seen=[]
+    async def generate(db,rid,instruction=''):
+        seen.append(rid)
+        return save(db,rid)
+    monkeypatch.setattr(main,'generate_draft',generate)
+    asyncio.run(main.run_sync_job('batch'))
+    assert seen==['r3']
+    with Session() as db:
+        assert db.get(Job,'batch').status=='completed'
+        assert db.get(Publication,'late-reservation').status=='uncertain'
+        assert db.get(Draft,'answer-r1') is None
+        assert db.get(Draft,'answer-r4') is None
+
+
+def test_missing_draft_recovery_stops_when_owner_disables_autonomy(client, seeded, monkeypatch):
+    from app.db import Account, set_setting
+    with Session() as db:
+        db.add(Account(id='owner',encrypted_token='unused'))
+        set_setting(db,'automation_schedule',{'enabled':True,'drafts_enabled':True,'autonomous_reviews':False})
+        db.commit()
+    start_job(scheduled=True, fresh_reviews=True, autonomy_missing_draft_recovery=True,
+              selected_ids=['r1','r3'])
+    async def generate(*args,**kwargs):
+        raise AssertionError('Disabled recovery must not call generation')
+    monkeypatch.setattr(main,'generate_draft',generate)
+    asyncio.run(main.run_sync_job('batch'))
+    with Session() as db:
+        assert db.get(Job,'batch').status=='cancelled'
+        assert db.scalar(select(Draft.id)) is None
