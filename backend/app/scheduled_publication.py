@@ -165,9 +165,10 @@ def eligibility_reason(db, review, draft, schedule):
             return 'Публикация уже выполнялась или ожидает безопасного повтора.'
     from .confirmed_reply_repair import BLOCKED, UNCHECKED, confirmed_issue, repair_unverified
     if confirmed_issue(review, draft.text):
-        return BLOCKED
+        from .review_autonomy import CONTENT_STALE
+        return CONTENT_STALE if not question and enabled(schedule, review.marketplace) else BLOCKED
     if repair_unverified(draft.quality):
-        return UNCHECKED
+        return EVIDENCE_STALE if not question and enabled(schedule, review.marketplace) else UNCHECKED
     quality = draft.quality or {}
     if quality.get('passed') is not True or quality.get('text_issues'):
         return 'Сначала завершите проверку текста.'
@@ -190,12 +191,13 @@ def eligibility_reason(db, review, draft, schedule):
     if question and stale_question_template(db, review, draft, product, rules):
         return STALE
     if not saved_rule_quality(draft.text, rules, quality.get('owner_rules'), review=review)['passed']:
-        return 'Сначала проверьте ответ по актуальным правилам.'
+        return EVIDENCE_STALE if not question and enabled(schedule, review.marketplace) else 'Сначала проверьте ответ по актуальным правилам.'
     if question and quality.get('fitment', {}).get('status') in ('NEEDS_CATALOG', 'CONFLICT'):
         return 'Нужна проверка применяемости по каталогу.'
     try:
         if validate_reply(draft.text) != draft.text or provider == 'yandex' and len(draft.text) > 4096:
-            return 'Текст требует исправления перед отправкой.'
+            from .review_autonomy import CONTENT_STALE
+            return CONTENT_STALE if not question and enabled(schedule, review.marketplace) else 'Текст требует исправления перед отправкой.'
         if not question:
             from .reply_policy import semantic_reply_issues
             if semantic_reply_issues(review, product, draft.text):
@@ -209,7 +211,8 @@ def eligibility_reason(db, review, draft, schedule):
             if issue := delivery_issue(review, product, draft, rules, facts, schedule):
                 return issue
     except ValueError:
-        return 'Текст требует проверки.'
+        from .review_autonomy import CONTENT_STALE
+        return CONTENT_STALE if not question and enabled(schedule, review.marketplace) else 'Текст требует проверки.'
     return ''
 
 
@@ -253,7 +256,7 @@ def enqueue(db, schedule, store, current, *, target=None):
     return True
 
 
-def queue_verified_reply(db, review_id, revision):
+def queue_verified_reply(db, review_id, revision, *, from_minion=False):
     row = db.scalar(select(Setting).where(Setting.key == 'automation_schedule').with_for_update()
         .execution_options(populate_existing=True))
     schedule = dict(row.value or {}) if row else {}
@@ -274,15 +277,18 @@ def queue_verified_reply(db, review_id, revision):
         if not reason:
             enqueue(db, schedule, store, time.time(), target={review_id: revision})
         else:
-            from .review_autonomy import enabled, EVIDENCE_STALE, CONTENT_STALE, INDEPENDENT_REQUIRED
-            from .review_context import STALE_CONTEXT
-            if enabled(schedule, review.marketplace) and reason in (EVIDENCE_STALE, CONTENT_STALE, INDEPENDENT_REQUIRED, STALE_CONTEXT):
+            from .review_autonomy import enabled, recoverable_delivery_issue
+            if enabled(schedule, review.marketplace) and recoverable_delivery_issue(reason):
+                if from_minion:
+                    # Do not silently discard a new failure while this audit row
+                    # is ready_to_deliver. The caller retains the bounded retry.
+                    return reason
                 from .review_minions import handoff_context
                 handoff_context(db, draft, review)
 
 
-# Existing callers and saved minion handoffs use the same admission path.
-queue_minion_reply = queue_verified_reply
+def queue_minion_reply(db, review_id, revision):
+    return queue_verified_reply(db, review_id, revision, from_minion=True)
 
 
 def handoff_verified_draft(db, review, draft):
@@ -407,9 +413,8 @@ async def run_step(job_id, session_factory=Session):
                 recover_positive_verdict(db, review, draft)
             reason = eligibility_reason(db, review, draft, schedule)
             from .confirmed_reply_repair import BLOCKED
-            from .review_context import STALE_CONTEXT
-            from .review_autonomy import EVIDENCE_STALE, CONTENT_STALE, INDEPENDENT_REQUIRED
-            if reason in (STALE_CONTEXT, EVIDENCE_STALE, CONTENT_STALE, INDEPENDENT_REQUIRED):
+            from .review_autonomy import recoverable_delivery_issue
+            if recoverable_delivery_issue(reason):
                 from .review_minions import handoff_context
                 if not handoff_context(db, draft, review):
                     from .rule_change_recheck import enqueue_draft

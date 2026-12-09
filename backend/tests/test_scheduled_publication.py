@@ -456,3 +456,49 @@ def test_recheck_delivers_exact_low_rating_revision_without_waiting_for_schedule
     assert [call[1] for call in ready] == [rid]
     with Session() as db:
         assert approval_delivery_latency(db, store)['samples'] == 1
+
+
+def test_autonomous_invalid_checked_reply_is_requeued_instead_of_sent(client, ready):
+    from app.review_autonomy import CONTENT_STALE
+    from app.db import ReviewLibraryAuditRow
+    from app.owner_reply_policy import fingerprint
+    from app.review_context import context_proof
+    enable(client, enabled=True, drafts_enabled=True, autonomous_reviews=True,
+        publication_low_ratings=True, publication_all_low_ratings=True, publication_questions=False)
+    with Session() as db:
+        review,draft=db.get(Review,'ownerreview'),db.get(Draft,'ownerreview')
+        review.rating=2
+        review.text='Товар не подошёл'
+        draft.text='Здравствуйте! Спасибо за отзыв. Извините, что товар не подошёл. Мы вернём Вам деньги.'
+        draft.quality={'passed':True,'owner_rules':{'fingerprint':fingerprint([]),'checked':True,
+            'passed':True,'review_context_proof':context_proof(review,draft.text)}}
+        schedule=setting(db,'automation_schedule')
+        assert automatic.eligibility_reason(db,review,draft,schedule)==CONTENT_STALE
+        assert automatic.eligibility_reason(db,review,draft,{**schedule,'autonomous_reviews':False})!=CONTENT_STALE
+        automatic.queue_verified_reply(db,review.id,draft.revision)
+        row=db.get(ReviewLibraryAuditRow,('review_minion:owner',review.id))
+        assert row and row.status=='handoff'
+        db.commit()
+    assert not ready
+
+
+def test_minion_retains_delivery_recheck_instead_of_marking_verified(client,ready,monkeypatch):
+    from app.db import ReviewLibraryAuditRow
+    from app.review_autonomy import EVIDENCE_STALE
+    from app.review_minions import enqueue,run_step
+    enable(client, enabled=True,drafts_enabled=True,autonomous_reviews=True,publication_questions=False)
+    with Session() as db:
+        job=enqueue(db,db.get(StoreProfile,'owner'))
+        job_id='review_minion:owner'
+        draft=db.get(Draft,'ownerreview')
+        row=ReviewLibraryAuditRow(job_id=job_id,review_id='ownerreview',status='ready_to_deliver',
+            verification_progress={'_minion_revision':draft.revision})
+        db.add(row);db.commit()
+    monkeypatch.setattr(automatic,'queue_minion_reply',lambda *_:EVIDENCE_STALE)
+    asyncio.run(run_step(job_id))
+    with Session() as db:
+        row=db.get(ReviewLibraryAuditRow,(job_id,'ownerreview'))
+        assert row.status=='retry' and row.retry_at>0 and EVIDENCE_STALE in row.issues
+        assert db.get(Job,job_id).result.get('verified',0)==0
+        assert db.get(Draft,'ownerreview').revision==9
+    assert not ready
