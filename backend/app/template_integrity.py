@@ -6,8 +6,6 @@ Run in the AI-assistant container:
 """
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
-from functools import lru_cache
-
 from sqlalchemy import select
 from .db import Product, Review, Setting, VerifiedReplyContext, VerifiedReplyText, setting, set_setting
 from .reply_text_integrity import text_issues, technical_claims, fact_issues
@@ -71,7 +69,7 @@ def courtesy_family(answer):
 
 
 def audit(db, *, apply=False):
-    from .verified_reply_library import EDITS_KEY, render, text_id, edit_template
+    from .verified_reply_library import EDITS_KEY, render, edit_template
     from .complaint_templates import BATTERY_WARRANTY, LEGACY_WARRANTY_ANSWERS
     from .services import review_verified_facts
     from .safety import mask_vin

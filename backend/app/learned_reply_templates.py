@@ -83,7 +83,7 @@ def load_template(db, review, product, rules, facts, assess, *, previous='', exa
             answer, verdict = item.get('answer',''), item.get('verdict') or {}
             if exact_answer is not None and answer != exact_answer:
                 continue
-            if (text_issues(answer) or fact_issues(answer, facts) or same_answer(answer, previous) or not verdict.get('checked') or not verdict.get('passed')
+            if (verdict.get('library_quarantine') or text_issues(answer) or fact_issues(answer, facts) or same_answer(answer, previous) or not verdict.get('checked') or not verdict.get('passed')
                     or verdict.get('technical_error') or verdict.get('issues')
                     or not context_current(review, answer, verdict) or not matches_review_tone(review, answer)):
                 continue
@@ -169,7 +169,7 @@ def _variants(entry, db=None):
             tid=item['template_id']
             row=db.get(Setting,'verified-texts:'+tid[0])
             item['answer']=((row.value or {}).get(tid) or {}).get('answer','') if row else ''
-        if item.get('answer') and not text_issues(item['answer']) and not (item.get('verdict') or {}).get('library_quarantine') and not any(same_answer(item['answer'],v['answer']) for v in result):
+        if item.get('answer') and not any(same_answer(item['answer'],v['answer']) for v in result):
             result.append(item)
     return result
 
@@ -182,7 +182,7 @@ def similar_candidate(db, review, product, rules, facts, assess, *, previous='')
     from .verified_reply_library import variants
     for item in variants(db,key,'candidate') + _variants((row.value or {}).get(key) if row else None, db):
         verdict, answer = item.get('verdict') or {}, item.get('answer', '')
-        if (not text_issues(answer) and not fact_issues(answer, facts) and (item.get('durable') or time.time()-float(item.get('at',0)) <= MAX_AGE) and not same_answer(answer, previous)
+        if (not verdict.get('library_quarantine') and not text_issues(answer) and not fact_issues(answer, facts) and (item.get('durable') or time.time()-float(item.get('at',0)) <= MAX_AGE) and not same_answer(answer, previous)
                 and verdict.get('checked') is True and verdict.get('passed') is True
                 and not verdict.get('technical_error') and matches_review_tone(review, answer) and assess(answer)['passed']):
             return answer
@@ -287,7 +287,7 @@ def remember_template(db, review, product, rules, facts, draft):
     key = context_key(review, product, rules, facts)
     quality = draft.quality or {}
     verdict = quality.get('owner_rules') or {}
-    if (not key or text_issues(draft.text) or fact_issues(draft.text, facts) or quality.get('passed') is not True or quality.get('text_issues') or
+    if (not key or verdict.get('library_quarantine') or text_issues(draft.text) or fact_issues(draft.text, facts) or quality.get('passed') is not True or quality.get('text_issues') or
         verdict.get('checked') is not True or verdict.get('passed') is not True or
         verdict.get('technical_error') or verdict.get('issues') or
         not context_current(review, draft.text, verdict) or not matches_review_tone(review, draft.text) or
@@ -319,6 +319,7 @@ def backfill_shared_replies(db, *, limit=250):
     from .review_context import context_current
     from .services import review_verified_facts
     from .verified_reply_library import REVIEW_MARKETS, render
+    from .template_integrity import active
 
     progress_key = 'shared_review_template_backfill_v2'
     progress = setting(db, progress_key, {})
@@ -329,7 +330,7 @@ def backfill_shared_replies(db, *, limit=250):
         .join(Review, Review.id == proof.source_review_id)
         .join(Product, Product.id == Review.product_id)
         .join(VerifiedReplyText, VerifiedReplyText.id == proof.template_id)
-        .where(proof.kind == 'exact', proof.id > progress.get('cursor', ''),
+        .where(active(proof), proof.kind == 'exact', proof.id > progress.get('cursor', ''),
                Review.marketplace.in_(REVIEW_MARKETS))
         .order_by(proof.id).limit(limit)).all()
     indexed = progress.get('indexed', 0)
@@ -363,9 +364,10 @@ def backfill_equivalent_templates(db):
     from .owner_reply_policy import attach_rule_quality
     from .services import assess_reply,review_verified_facts
     from .equivalent_reviews import message_group,VERSION
+    from .template_integrity import active
     cursor='';indexed=0;seen=0
     while True:
-        rows=list(db.scalars(select(VerifiedReplyContext).where(VerifiedReplyContext.kind=='exact',
+        rows=list(db.scalars(select(VerifiedReplyContext).where(active(VerifiedReplyContext), VerifiedReplyContext.kind=='exact',
             VerifiedReplyContext.id>cursor).order_by(VerifiedReplyContext.id).limit(300)))
         if not rows:break
         for entry in rows:

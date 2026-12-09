@@ -51,6 +51,7 @@ def fact_issues(reply, facts):
     known_seconds = {re.sub(r'\s+', '', m[1]).replace('–', '-').replace('—', '-')
                      for m in SECONDS.finditer(evidence)}
     known_articles = {m[1] for m in ARTICLE.finditer(evidence)}
+    known_articles.update(re.findall(r'\bартикул\s*(?:№|:)?\s*(\d{5,})\b', evidence, re.I))
     # Catalog links in verified accessory records can omit the word "артикул".
     known_articles.update(re.findall(r'\bwildberries\.ru/catalog/(\d+)/', evidence, re.I))
     values = {'температура света': known_temps, 'время применения': known_seconds,

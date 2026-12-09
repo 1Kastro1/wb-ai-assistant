@@ -52,8 +52,11 @@ def _template_aliases(edits):
 def library_aliases(db, edits):
     owner_aliases = _template_aliases(edits)
     shared = setting(db, SHARED_ALIASES_KEY, {})
+    from .template_integrity import report
+    blocked = {item['id'] for item in report(db).get('items', []) if not item.get('active')}
+    # Never make an archived canonical text visible through an active sibling.
     return {**{alias: owner_aliases.get(target, target) for alias, target in shared.items()
-               if alias not in edits}, **owner_aliases}
+               if alias not in edits and target not in blocked and owner_aliases.get(target, target) not in blocked}, **owner_aliases}
 
 
 def _brand_options(brands):
@@ -383,17 +386,19 @@ def remember_shared(db, key, answer, verdict, *, source, marketplace, verified_a
     edits = setting(db, EDITS_KEY, {})
     protected = set(edits) | set(_template_aliases(edits))
     proof = VerifiedReplyContext
+    from .template_integrity import active, report
+    blocked = {item['id'] for item in report(db).get('items', []) if not item.get('active')}
     signature = verdict.get('shared_template_signature', '')
     wording = _shared_wording(answer, signature)
     existing = db.execute(select(proof, VerifiedReplyText.text)
         .join(VerifiedReplyText, VerifiedReplyText.id == proof.template_id)
-        .where(proof.kind == 'shared_candidate', proof.context_key == key)
+        .where(active(proof), proof.kind == 'shared_candidate', proof.context_key == key)
         .order_by(proof.verified_at, proof.id)).all()
-    canonical = aliases.get(tid, tid) if tid not in protected else tid
+    canonical = aliases.get(tid, tid) if tid not in protected and aliases.get(tid, tid) not in blocked else tid
     if tid == canonical and tid not in protected and tid not in aliases.values():
         for entry, text in existing:
             target = aliases.get(entry.template_id, entry.template_id)
-            if entry.template_id in protected or target in protected:
+            if entry.template_id in protected or target in protected or target in blocked:
                 continue
             body_text = render(text, entry.presentation)
             if _shared_wording(body_text, entry.verdict.get('shared_template_signature', '')) == wording:
