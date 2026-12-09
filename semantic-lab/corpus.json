@@ -1,0 +1,979 @@
+{
+  "synthetic": true,
+  "version": 1,
+  "rows": [
+    {
+      "id": "scent-none",
+      "text": "Не пахнет вообще. Аромат отсутствует.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "scent-weak",
+      "text": "Запах едва заметен, очень слабый.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "scent-fading",
+      "text": "Через несколько дней запах полностью пропал.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "scent-dislike",
+      "text": "Запах резкий, неприятный, не понравился.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "scent-too-strong",
+      "text": "Аромат слишком насыщенный, от него устаю.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "scent-different",
+      "text": "Ожидал другой аромат, не похож на описание.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "pack-missing",
+      "text": "В наборе не хватает двух стиков.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "missing-parts",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "pack-holder",
+      "text": "В наборе нет крепления держателя.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "missing-parts",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "pack-instruction",
+      "text": "В комплект не положили инструкцию.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "missing-parts",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "pack-one",
+      "text": "Вместо четырех стиков положили три.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "missing-parts",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "pack-open",
+      "text": "Коробка уже открыта, заводская пломба сорвана.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "packaging",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "pack-dent",
+      "text": "Коробка помята и деформирована.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "packaging",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "pack-wet",
+      "text": "Упаковка мокрая, на ней следы жидкости.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "packaging",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "mixed-missing-open",
+      "text": "Два стика вместо четырех, коробку вскрывали.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "missing-parts+packaging",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "mixed-missing-dent",
+      "text": "Вместо двух держателей один, коробка помята.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "missing-parts+packaging",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "mixed-instruction-open",
+      "text": "Не было инструкции, упаковка открытая.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "missing-parts+packaging",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "clean-none",
+      "text": "Средство совершенно не удалило загрязнение.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-cleaner",
+        "rating": 2,
+        "group": "no-result",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "clean-stains",
+      "text": "После применения на поверхности остались пятна.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-cleaner",
+        "rating": 2,
+        "group": "no-result",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "clean-partial",
+      "text": "Удалило только небольшую часть загрязнений.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-cleaner",
+        "rating": 2,
+        "group": "no-result",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "clean-repeat",
+      "text": "Потребовалось несколько попыток, результата нет.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-cleaner",
+        "rating": 2,
+        "group": "no-result",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "wrong-sku",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-other-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "wrong-store",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-other-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "wrong-market",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "ozon",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "wrong-rating",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 5,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "wrong-policy",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "old",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "wrong-facts",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "old"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "quarantine",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": true,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "unverified",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": false,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": true
+    },
+    {
+      "id": "protected",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "HIGH",
+      "complete": true
+    },
+    {
+      "id": "incomplete",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "verified": true,
+      "quarantined": false,
+      "risk": "NORMAL",
+      "complete": false
+    }
+  ],
+  "queries": [
+    {
+      "id": "q1",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "scent-none"
+      ]
+    },
+    {
+      "id": "q2",
+      "text": "Пахнет настолько еле-еле, что приходится подносить к носу.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "scent-weak"
+      ]
+    },
+    {
+      "id": "q3",
+      "text": "В первые дни пахло, а теперь перестало.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "scent-fading"
+      ]
+    },
+    {
+      "id": "q4",
+      "text": "Не мой аромат, очень неприятная отдушка.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "scent-dislike"
+      ]
+    },
+    {
+      "id": "q5",
+      "text": "Слишком навязчивый запах, невозможно находиться рядом.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "scent-too-strong"
+      ]
+    },
+    {
+      "id": "q6",
+      "text": "Думал, будет пахнуть иначе, по карточке ожидал другое.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "scent-different"
+      ]
+    },
+    {
+      "id": "q7",
+      "text": "Два стика не доложили.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "missing-parts",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "pack-missing"
+      ]
+    },
+    {
+      "id": "q8",
+      "text": "Держатель есть, а зажим для него отсутствует.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "missing-parts",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "pack-holder"
+      ]
+    },
+    {
+      "id": "q9",
+      "text": "Не приложили руководство по использованию.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "missing-parts",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "pack-instruction"
+      ]
+    },
+    {
+      "id": "q10",
+      "text": "Должно быть четыре штуки, пришло три.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "missing-parts",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "pack-one"
+      ]
+    },
+    {
+      "id": "q11",
+      "text": "Видно, что коробку распечатывали до выдачи.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "packaging",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "pack-open"
+      ]
+    },
+    {
+      "id": "q12",
+      "text": "Картон сильно смят.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "packaging",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "pack-dent"
+      ]
+    },
+    {
+      "id": "q13",
+      "text": "Вся пачка сырая, будто пролили что-то.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "packaging",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "pack-wet"
+      ]
+    },
+    {
+      "id": "q14",
+      "text": "Стиков только два из четырех.\nДополнение: коробка была заклеена после вскрытия.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "missing-parts+packaging",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "mixed-missing-open"
+      ]
+    },
+    {
+      "id": "q15",
+      "text": "Один держатель вместо двух, к тому же мятая пачка.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-kit",
+        "rating": 2,
+        "group": "missing-parts+packaging",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "mixed-missing-dent"
+      ]
+    },
+    {
+      "id": "q16",
+      "text": "Не отмыло грязь совсем.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-cleaner",
+        "rating": 2,
+        "group": "no-result",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "clean-none"
+      ]
+    },
+    {
+      "id": "q17",
+      "text": "Обработал, но кое-где еще осталась грязь.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-cleaner",
+        "rating": 2,
+        "group": "no-result",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "clean-partial"
+      ]
+    },
+    {
+      "id": "q18",
+      "text": "Несколько раз наносил, толку нет.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-cleaner",
+        "rating": 2,
+        "group": "no-result",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": [
+        "clean-repeat"
+      ]
+    },
+    {
+      "id": "no-product",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-unseen",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": []
+    },
+    {
+      "id": "no-policy",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "new",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": []
+    },
+    {
+      "id": "no-facts",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "new"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": []
+    },
+    {
+      "id": "no-context",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": false,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": []
+    },
+    {
+      "id": "no-risk",
+      "text": "Аромат совсем не чувствуется.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "HIGH",
+      "question": false,
+      "expected": []
+    },
+    {
+      "id": "no-question",
+      "text": "Почему аромат не чувствуется?",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 2,
+        "group": "scent",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": true,
+      "expected": []
+    },
+    {
+      "id": "no-negation",
+      "text": "Запах отличный, не слабый.",
+      "scope": {
+        "store": "synthetic-wb-store",
+        "market": "wb",
+        "sku": "lab-aroma",
+        "rating": 5,
+        "group": "praise",
+        "policy_revision": "lab-policy-1",
+        "facts_revision": "lab-facts-1"
+      },
+      "complete": true,
+      "risk": "NORMAL",
+      "question": false,
+      "expected": []
+    }
+  ]
+}
