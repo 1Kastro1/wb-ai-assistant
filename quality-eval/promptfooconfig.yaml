@@ -1,3 +1,4 @@
+sharing: false
 description: "WB AI Assistant — synthetic public reply gate regression"
 prompts:
   - '{{candidate}}'
@@ -8,5 +9,4 @@ defaultTest:
   assert:
     - type: equals
       value: '{{expected}}'
-tests:
-  - file://cases.json
+tests: file://cases.json

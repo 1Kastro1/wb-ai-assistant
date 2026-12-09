@@ -24,7 +24,6 @@ jobs:
     env:
       WB_ENABLE_REAL_PUBLISH: '0'
       WB_BROWSER_SMOKE_ISOLATED: '1'
-      WB_DATA_DIR: ${{ runner.temp }}/wb-quality-smoke-${{ github.run_id }}
       DATABASE_URL: ''
       NEXT_TELEMETRY_DISABLED: '1'
       PROMPTFOO_DISABLE_TELEMETRY: '1'
@@ -41,7 +40,7 @@ jobs:
           cache-dependency-path: backend/requirements.lock.txt
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version: '22.22.2'
       - name: Install test dependencies only on runner
         run: |
           python -m pip install -r backend/requirements.lock.txt playwright==1.65.3
@@ -50,7 +49,8 @@ jobs:
         working-directory: quality-eval
         env:
           PYTHONPATH: ${{ github.workspace }}/backend
-        run: npx --yes promptfoo@0.127.0 eval -c promptfooconfig.yaml --no-cache
+          WB_DATA_DIR: ${{ runner.temp }}/wb-quality-eval-${{ github.run_id }}
+        run: npx --yes promptfoo@0.127.0 eval -c promptfooconfig.yaml --no-cache --no-share
       - name: Build test frontend
         working-directory: frontend
         run: |
