@@ -298,3 +298,10 @@ def test_autonomy_probe_is_opt_in_store_scoped_and_skips_empty_ozon(client):
         job=db.scalar(select(Job).where(Job.kind=='drafts'))
         assert len(job.result['selected_ids'])==AUTONOMOUS_RECOVERY_LIMIT
         assert 'oz-empty' not in job.result['selected_ids']
+        first=set(job.result['selected_ids'])
+        job.status='completed';db.flush()
+        assert enqueue_generation(db,schedule,store,'drafts',current+2*AUTONOMOUS_RECOVERY_SECONDS)
+        db.flush()
+        next_job=db.scalar(select(Job).where(Job.kind=='drafts',Job.status=='queued'))
+        assert len(next_job.result['selected_ids'])==3
+        assert not first.intersection(next_job.result['selected_ids'])

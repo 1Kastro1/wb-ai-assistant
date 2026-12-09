@@ -89,20 +89,33 @@ def enqueue_missing_review_recovery(db, schedule, store, current):
     # Use the same receipt boundary as ordinary live generation; include
     # old-dated reviews imported late. Do not retry an already answered,
     # reserved, or unsupported marketplace item.
-    rows = list(db.scalars(select(Review.id).outerjoin(Draft, Draft.review_id == Review.id)
+    query = (select(Review.id, Review.created_at).outerjoin(Draft, Draft.review_id == Review.id)
         .where(Review.wb_account_id == store.id, Review.marketplace == store.provider,
                Review.is_answered == False, Review.status.not_in(('publishing', 'published',
                    'answer_pending', 'pending_confirmation')),
                Draft.id.is_(None),
                or_(Review.created_at >= since, Review.received_at >= received_since),
                ~and_(Review.marketplace == 'ozon', func.trim(Review.text) == ''),
-               ~select(Publication.id).where(Publication.review_id == Review.id).exists())
-        .order_by(Review.created_at.asc(), Review.id.asc()).limit(AUTONOMOUS_RECOVERY_LIMIT)))
+               ~select(Publication.id).where(Publication.review_id == Review.id).exists()))
+    # Rotate through the eligible backlog so persistent failures in one
+    # batch cannot prevent the remaining reviews from receiving a turn.
+    cursor_key = f'autonomy_draft_probe_cursor:{store.id}'
+    cursor = schedule.get(cursor_key)
+    bounded = query.order_by(Review.created_at.asc(), Review.id.asc()).limit(AUTONOMOUS_RECOVERY_LIMIT)
+    if isinstance(cursor, list) and len(cursor) == 2 and all(isinstance(value, str) for value in cursor):
+        rows = list(db.execute(bounded.where(or_(Review.created_at > cursor[0],
+            and_(Review.created_at == cursor[0], Review.id > cursor[1])))))
+        if not rows:
+            rows = list(db.execute(bounded))
+    else:
+        rows = list(db.execute(bounded))
     if not rows:
+        schedule.pop(cursor_key, None)
         return False
+    schedule[cursor_key] = [rows[-1].created_at, rows[-1].id]
     db.add(Job(id=str(uuid4()), kind='drafts', priority=250, result={
         'account_id':store.id, 'scheduled':True, 'fresh_reviews':True,
-        'autonomy_missing_draft_recovery':True, 'selected_ids':rows,
+        'autonomy_missing_draft_recovery':True, 'selected_ids':[row.id for row in rows],
         'since':since, 'received_since':received_since,
         'message':'Автономный повтор подготовки отсутствующих черновиков'}))
     return True
