@@ -35,7 +35,7 @@ def canonical(review, product, rules):
             raw = 'Добрый день! Спасибо за Вашу высокую оценку и отзыв! Желаем Вам хорошего дня!'
         elif not message.strip() and 1 <= review.rating <= 3:
             raw = 'Добрый день! ' + low_rating_body(shadow)
-        else:
+        elif message == review.text:
             from .brake_feedback import template
             exact = template(review,product,rules)
             if exact:

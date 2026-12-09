@@ -3415,6 +3415,12 @@ def review_library_cases(auth: OWNER, db: DB, view: str = 'attention',
     return cases(db,view,offset,limit)
 
 
+@app.get('/review-library/template-integrity')
+def review_library_integrity(auth: OWNER, db: DB):
+    from .template_integrity import report
+    return report(db)
+
+
 @app.get('/review-library/templates')
 def review_library_templates(auth: OWNER, db: DB, marketplace: Literal['', 'wb', 'ozon', 'yandex'] = '',
                              q: str = Query(default='', max_length=120),
