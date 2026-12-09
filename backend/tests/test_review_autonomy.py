@@ -85,3 +85,26 @@ def test_optional_independent_model_is_required_for_exact_complex_reply(monkeypa
     draft.text += ' Другой ответ.'
     review_autonomy.record_evidence(draft.quality, review, product, [], [], draft.text)
     assert review_autonomy.delivery_issue(review, product, draft, [], [], SCHEDULE) == review_autonomy.INDEPENDENT_REQUIRED
+
+
+def test_public_text_recovery_does_not_inherit_approval_or_normalize_approved_text():
+    review=SimpleNamespace(marketplace='wb',rating=2,text='Не подошло',sections={})
+    quality={'passed':True,'issues':[],'text_issues':[]}
+    invalid=[
+        'Здравствуйте! Спасибо за отзыв. Мы вернём Вам деньги.',
+        'Здравствуйте! Спасибо за высокую оценку!',
+        'Здравствуйте! {"text":"Спасибо"}',
+        'Здравствуйте! Спасибо, что вы написали.',
+    ]
+    for answer in invalid:
+        result=review_autonomy.assess_public_text(review,answer,quality)
+        assert not result['passed'] and result['text_issues'], answer
+    assert quality['passed'] is True and not quality['issues']
+    answer='Здравствуйте! Спасибо за отзыв. Извините, что деталь не подошла.'
+    assert review_autonomy.assess_public_text(review,answer,quality)==quality
+    previous={'confirmed_repair':{'issue':'old defect','status':'pending'}}
+    assert 'confirmed_repair' not in review_autonomy.completed_confirmed_repair(review,answer,dict(quality),previous)
+    verified={**quality,'delivery_evidence_key':'new-key','owner_rules':{'checked':True,'passed':True}}
+    assert review_autonomy.completed_confirmed_repair(review,answer,verified,previous)['confirmed_repair']=={
+        'issue':'old defect','status':'rechecked'}
+    assert previous['confirmed_repair']['status']=='pending'

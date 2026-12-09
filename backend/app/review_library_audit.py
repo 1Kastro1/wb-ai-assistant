@@ -137,7 +137,11 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
             rules=matching_owner_rules(db,product)
             facts=review_verified_facts(db,review,product,rules)
             key=verification_key(answer,review,product,rules,facts)
-            assess=lambda text:assess_reply(review,product,text,facts)
+            from .review_autonomy import active, assess_public_text
+            autonomous=bool(live_minion and active(db,review.marketplace))
+            def assess(text):
+                quality=assess_reply(review,product,text,facts)
+                return assess_public_text(review,text,quality) if autonomous else quality
             expected=(was_published,review.status,review.existing_answer,draft.id if draft else '',draft.revision if draft else 0,answer)
             local_quality=assess(answer)
             defects=list(dict.fromkeys([*((local_quality.get('issues') or []) if not local_quality.get('passed') else []),*local_issues(answer,rules,review)]))
@@ -327,8 +331,10 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
                 quality['timing']={'total_seconds':0,'web_seconds':0,'model_seconds':0,'route':'template'}
             if automatic and quality.get('passed') and verdict.get('checked') and not verdict.get('technical_error'):
                 quality['automatic_audit']={'checked_at':now(),'input_key':key}
-            from .review_autonomy import record_evidence
+            from .review_autonomy import record_evidence, completed_confirmed_repair
             record_evidence(quality, review, product, fresh_rules, fresh_facts, answer)
+            if autonomous and draft:
+                completed_confirmed_repair(review, answer, quality, draft.quality or {})
             if replacement:
                 quality['automatic_repair']={**replacement[1]['automatic_repair'],
                     'previous_issues':defects,'historical_reference':was_published}
