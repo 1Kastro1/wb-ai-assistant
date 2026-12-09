@@ -87,3 +87,46 @@ async def certify(review, product, rules, facts, answer, previous=None):
     verdict = await check_reply(review, answer, facts)
     return {**verdict, 'model': ModelRouter().choose('REPLY_SUPERVISOR')['model'],
             'mode': 'enforce', 'input_key': key}
+
+
+def recoverable_delivery_issue(reason):
+    from .review_context import STALE_CONTEXT
+    return reason in (EVIDENCE_STALE, CONTENT_STALE, INDEPENDENT_REQUIRED, STALE_CONTEXT)
+
+
+def assess_public_text(review, answer, quality):
+    """The minion must reject the same text defects as the final send gate.
+
+    Do not silently normalize a checked revision: the exact changed text must
+    acquire its own proof. This function never mutates the caller's verdict.
+    """
+    from .safety import validate_reply
+    from .confirmed_reply_repair import confirmed_issue
+    issues = []
+    try:
+        if validate_reply(answer) != answer:
+            issues.append('Текст требует нормализации перед отправкой')
+    except ValueError as error:
+        issues.append(str(error))
+    if review.marketplace == 'yandex' and len(answer) > 4096:
+        issues.append('Ответ превышает ограничение длины Яндекс Маркета')
+    if issue := confirmed_issue(review, answer):
+        issues.append(issue)
+    if not issues:
+        return quality
+    return {**quality, 'passed': False,
+        'issues': list(dict.fromkeys([*(quality.get('issues') or []), *issues])),
+        'text_issues': list(dict.fromkeys([*(quality.get('text_issues') or []), *issues]))}
+
+
+def completed_confirmed_repair(review, answer, quality, previous):
+    """Keep repair history but do not retain a stale pending/blocked marker."""
+    from .confirmed_reply_repair import confirmed_issue, repair_unverified
+    proof = quality.get('owner_rules') or {}
+    if (repair_unverified(previous) and quality.get('delivery_evidence_key')
+            and quality.get('passed') is True and proof.get('checked') is True
+            and proof.get('passed') is True and not proof.get('technical_error')
+            and not proof.get('issues') and not proof.get('violations')
+            and not confirmed_issue(review, answer)):
+        quality['confirmed_repair'] = {**previous['confirmed_repair'], 'status': 'rechecked'}
+    return quality

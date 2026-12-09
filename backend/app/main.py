@@ -1692,6 +1692,19 @@ def reply_generation_metrics(auth: OWNER, db: DB):
     return generation_metrics(db, active_store(db, auth))
 
 
+@app.get('/generation/diagnostics')
+def reply_generation_diagnostics(auth: OWNER, db: DB):
+    from .autonomy_diagnostics import snapshot
+    return snapshot(db, active_store(db, auth))
+
+
+@app.get('/generation/diagnostics/prometheus')
+def reply_diagnostics_prometheus(auth: OWNER, db: DB):
+    from .autonomy_diagnostics import snapshot, exposition
+    payload, content_type = exposition(snapshot(db, active_store(db, auth)))
+    return Response(content=payload, headers={'Content-Type':content_type,'Cache-Control':'no-store'})
+
+
 @app.get('/jobs/drafts/preview')
 def preview_all_drafts(auth: AUTH, db: DB):
     active = active_store(db, auth)
@@ -2838,7 +2851,8 @@ def memory_scope(aid: str, body: MemoryInput, request: Request, auth: OWNER, db:
 
 @app.get('/memory')
 def memories(auth: AUTH, db: DB):
-    return [{**public(m),**setting(db,'memory-meta:'+m.id,{})} for m in db.scalars(select(Memory))]
+    from .memory_listing import list_rules
+    return list_rules(db)
 
 
 class MemoryEnabled(Payload):

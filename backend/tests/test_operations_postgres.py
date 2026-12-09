@@ -12,6 +12,37 @@ from app.queue_policy import next_job
 
 @unittest.skipUnless(os.environ.get('WB_POSTGRES_TEST') == '1', 'Disposable PostgreSQL required')
 class PostgresOperations(unittest.TestCase):
+    def test_memory_listing_reads_exact_metadata_without_n_plus_one(self):
+        from app.db import Memory
+        from app.memory_listing import list_rules
+        from sqlalchemy import event
+        url=make_url(os.environ['DATABASE_URL']);self.assertEqual(url.database,'wb_workbench_tests')
+        engine=create_engine(url);Base.metadata.create_all(engine);factory=sessionmaker(engine)
+        prefix='memory-list-'+uuid4().hex
+        try:
+            with factory() as db:
+                db.add_all([Memory(id=prefix+str(i),text='Synthetic rule '+str(i),
+                    enabled=i!=1,scope='global') for i in range(12)])
+                set_setting(db,'memory-meta:'+prefix+'1',{'duplicate_of':prefix+'0'})
+                db.flush()
+                statements=[]
+                connection=db.connection()
+                def count(conn,cursor,statement,parameters,context,executemany):
+                    statements.append(statement)
+                event.listen(connection,'before_cursor_execute',count)
+                try:
+                    rows=[row for row in list_rules(db) if row['id'].startswith(prefix)]
+                finally:
+                    event.remove(connection,'before_cursor_execute',count)
+                self.assertEqual(len(statements),1)
+                self.assertEqual(len(rows),12)
+                archived=next(row for row in rows if row['id']==prefix+'1')
+                self.assertFalse(archived['enabled'])
+                self.assertEqual(archived['duplicate_of'],prefix+'0')
+                db.rollback()
+        finally:
+            engine.dispose()
+
     def test_rule_saves_serialize_across_postgres_connections(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event

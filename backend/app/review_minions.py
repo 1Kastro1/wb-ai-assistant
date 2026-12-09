@@ -246,6 +246,12 @@ async def run_step(job_id, session_factory=Session):
         if not job or job.cancel_requested:
             return
         checked_revision = revision + int(bool(outcome.get('auto_repaired')))
+        if outcome['status'] == 'verified':
+            from .scheduled_publication import queue_minion_reply
+            delivery_issue = queue_minion_reply(db, review_id, checked_revision)
+            if delivery_issue:
+                outcome = {**outcome, 'status': 'retry', 'continuation': False,
+                    'issues': [delivery_issue], 'failure_code': 'delivery_recheck'}
         attempts = previous_attempts + int(not outcome.get('continuation'))
         stopped = outcome['status'] == 'technical_attention' or (
             outcome['status'] == 'retry' and attempts >= MAX_CHECK_FAILURES)
@@ -263,9 +269,6 @@ async def run_step(job_id, session_factory=Session):
                     **rules, 'status': 'error', 'retryable': False, 'technical_error': True,
                     'continuation': False, 'checked': False, 'passed': False, 'retry_at': 0,
                     'failure_code': failure_code}}
-        if outcome['status'] == 'verified':
-            from .scheduled_publication import queue_minion_reply
-            queue_minion_reply(db, review_id, checked_revision)
         job = db.scalar(select(Job).where(Job.id == job_id).with_for_update()
             .execution_options(populate_existing=True))
         if job.cancel_requested:

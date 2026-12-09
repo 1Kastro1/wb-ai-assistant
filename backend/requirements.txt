@@ -13,3 +13,4 @@ torch>=2.14,<2.15
 vosk>=0.3.45,<0.4
 pytest>=9.0.3,<10
 rapidfuzz>=3.14.7,<4
+prometheus-client>=0.26,<0.27
