@@ -1,0 +1,12 @@
+description: "WB AI Assistant — synthetic public reply gate regression"
+prompts:
+  - '{{candidate}}'
+providers:
+  - id: file://provider.py
+    label: Local deterministic application checks
+defaultTest:
+  assert:
+    - type: equals
+      value: '{{expected}}'
+tests:
+  - file://cases.json
