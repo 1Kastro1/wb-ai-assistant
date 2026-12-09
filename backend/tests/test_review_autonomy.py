@@ -41,7 +41,7 @@ def test_learning_only_from_identified_humans_and_separate_roles(client):
         db.add(Product(id='autonomy-p',name='Товар',brand='B'))
         db.flush()
         db.add(Review(id='autonomy-r',wb_review_id='autonomy-r',product_id='autonomy-p',wb_account_id='owner',text='Отзыв',rating=2))
-        db.add(User(id='autonomy-staff',username='autonomy-staff',password_hash='unused',role='member',enabled=True))
+        db.add(User(id='autonomy-staff',username='autonomy-staff',display_name='Тестовый сотрудник',password_hash='unused',role='member',enabled=True))
         db.flush()
         draft=Draft(id='autonomy-d',review_id='autonomy-r',text='Старый',original='Старый')
         db.add(draft);db.flush()
