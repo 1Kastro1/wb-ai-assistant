@@ -105,4 +105,6 @@ def rank_candidates(db, review, items):
         Review.wb_account_id==review.wb_account_id, Review.marketplace==review.marketplace,
         Review.rating==review.rating))}
     target = buyer_message(review)
-    return sorted(items, key=lambda item:-similarity(target,source.get(item.get('source'),'')))
+    lexical = sorted(items, key=lambda item:-similarity(target,source.get(item.get('source'),'')))
+    from .semantic_ranking import rerank
+    return rerank(target, lexical, source)
