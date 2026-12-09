@@ -2,6 +2,7 @@
 
 import {useEffect,useState} from 'react';
 import {api} from './client';
+import SimilarityAudit from './SimilarityAudit';
 
 const markets: Record<string,string> = {wb:'Wildberries',ozon:'Ozon',yandex:'Яндекс Маркет'};
 const pageSize = 20;
@@ -123,6 +124,7 @@ export default function ReplyTemplates(){
    {integrity.repaired_builtin_templates.map(item=><details key={item.id}><summary>Исправлен стандартный шаблон</summary><p>Было: {item.before}</p><p>Стало: {item.after}</p></details>)}
    {integrity.similar_families.length>0&&<><h3>Смысловые группы (варианты сохранены)</h3>{integrity.similar_families.map(item=><p key={item.name}>{item.name}: {item.variants}</p>)}</>}
   </details>}
+  <SimilarityAudit kind="templates"/>
   {creating&&<NewTemplate onCancel={()=>setCreating(false)} onSaved={()=>{setCreating(false);clearFilters();setFeedback('Шаблон добавлен.');setReload(value=>value+1)}}/>}
   <form className="card library-template-filters" onSubmit={event=>{event.preventDefault();setFeedback('');setSearch(input.trim());setOffset(0);setReload(value=>value+1)}}>
    <label>Ответ или тема отзыва<input type="search" disabled={editor!==null} value={input} maxLength={120} onChange={event=>setInput(event.target.value)} placeholder="Найти фразу в шаблоне"/></label>

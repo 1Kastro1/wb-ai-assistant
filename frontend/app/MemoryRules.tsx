@@ -1,6 +1,7 @@
 'use client';
 import {useState,useRef} from 'react';
 import {api} from './client';
+import SimilarityAudit from './SimilarityAudit';
 import {ruleTitle} from './presentation.mjs';
 import {duplicateRule} from './rule-duplicates.mjs';
 
@@ -41,6 +42,7 @@ export default function MemoryRules({items,products,owner,onRefresh,onPropose,on
   <div className="segmented rule-kind-tabs" role="tablist" aria-label="Тип правил">
    {(['REVIEW_RULE','QUESTION_RULE'] as RuleKind[]).map(value=><button key={value} id={'rules-'+value} role="tab" aria-selected={audience===value} aria-pressed={audience===value} aria-controls="rule-kind-panel" disabled={busy} onClick={()=>changeAudience(value)}>{kindLabels[value]} <span className="pill">{items.filter(m=>!m.duplicate_of&&matchesKind(m,value)&&m.enabled).length}</span></button>)}
   </div>
+  {owner&&<SimilarityAudit kind="rules"/>}
   {error&&<div className="error" role="alert">{error}</div>}
   {success&&<p className="pill green" style={{whiteSpace:'normal'}} role="status">{success}</p>}
   <div id="rule-kind-panel" role="tabpanel" aria-labelledby={'rules-'+audience} className="rules-layout" style={{marginTop:20}}>

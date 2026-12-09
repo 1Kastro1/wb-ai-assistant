@@ -38,9 +38,9 @@ def context_key(review, product, rules, facts, *, praise_group=False, candidate_
     if candidate_group:
         from .reply_policy import analyze_customer_message
         from .vehicle_identifiers import vehicle_identifiers
-        analysis = analyze_customer_message(review.text, review.rating)
+        analysis = analyze_customer_message(message, review.rating)
         if (not analysis['complaints'] or analysis['is_question'] or analysis['buyer_asks_about_money']
-                or vehicle_identifiers(review.text)):
+                or vehicle_identifiers(message)):
             return None
         # This key finds a drafting example, NEVER a reusable approval. Every
         # different buyer message must undergo a fresh complete rule check.
@@ -180,7 +180,9 @@ def similar_candidate(db, review, product, rules, facts, assess, *, previous='')
         return None
     row = db.get(Setting, 'verified-replies:' + key[0])
     from .verified_reply_library import variants
-    for item in variants(db,key,'candidate') + _variants((row.value or {}).get(key) if row else None, db):
+    from .local_similarity import rank_candidates
+    candidates = variants(db,key,'candidate') + _variants((row.value or {}).get(key) if row else None, db)
+    for item in rank_candidates(db, review, candidates):
         verdict, answer = item.get('verdict') or {}, item.get('answer', '')
         if (not verdict.get('library_quarantine') and not text_issues(answer) and not reusable_context_issues(review, answer) and not fact_issues(answer, facts, product) and (item.get('durable') or time.time()-float(item.get('at',0)) <= MAX_AGE) and not same_answer(answer, previous)
                 and verdict.get('checked') is True and verdict.get('passed') is True

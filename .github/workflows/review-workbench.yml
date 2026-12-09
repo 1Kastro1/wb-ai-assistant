@@ -3,9 +3,9 @@ name: Review workbench regression
 on:
   push:
     branches: [main]
-    paths: ['backend/**', 'frontend/**', '.github/workflows/review-workbench.yml']
+    paths: ['backend/**', 'frontend/**', 'quality-eval/**', '.github/workflows/review-workbench.yml']
   pull_request:
-    paths: ['backend/**', 'frontend/**', '.github/workflows/review-workbench.yml']
+    paths: ['backend/**', 'frontend/**', 'quality-eval/**', '.github/workflows/review-workbench.yml']
   workflow_dispatch:
 
 permissions:
