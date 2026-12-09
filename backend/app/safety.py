@@ -2,7 +2,7 @@ from .vehicle_identifiers import mask_frames
 import re
 from .review_cases import specific_review_case
 from .product_guidance import product_usage_reply, is_cleaner, positive_review_reply
-from .reply_policy import analyze_customer_message, contextual_complaint_reply, official_support_reply, strip_other_product_comparisons, faded_scent, subtle_scent_complaint, yellow_light_complaint, weak_cleaning_result, authenticity_concern, quantity_shortage
+from .reply_policy import analyze_customer_message, contextual_complaint_reply, official_support_reply, strip_other_product_comparisons, faded_scent, subtle_scent_complaint, yellow_light_complaint, weak_cleaning_result, authenticity_concern, quantity_shortage, opened_packaging
 
 VIN = re.compile(r'\b[A-HJ-NPR-Z0-9]{17}\b', re.I)
 HIGH = ('хуже тормоз', 'плохо тормоз', 'ухудшен', 'провалива', 'дым', 'перегрев', 'заклини', 'утеч', 'скрежет', 'сильн', 'не тормоз', 'отказ тормоз')
@@ -23,7 +23,7 @@ def review_intent(text):
         return 'WRONG_ITEM'
     if quantity_shortage(value) or _contains_any(value, ('нет детал', 'не хватает', 'неполная комплектац', 'не доложили')):
         return 'MISSING_PARTS'
-    if any(x in value for x in ('упаковка поврежд', 'упаковка помят', 'коробка помят', 'плохо упакован', 'упаковка вскрыт')):
+    if opened_packaging(value) or any(x in value for x in ('упаковка поврежд', 'упаковка помят', 'коробка помят', 'плохо упакован', 'упаковка вскрыт')):
         return 'PACKAGING_ISSUE'
     if ('сломал' in value and not re.search(r'\bне\s+сломал',value)) or any(x in value for x in ('сломан', 'разбит', 'поврежден', 'помят')):
         return 'DAMAGED_ITEM'
@@ -33,7 +33,7 @@ def review_intent(text):
     if weak_cleaning_result(value): return 'NO_RESULT'
     if _contains_any(value, ('не увидел результата', 'не увидела результата', 'нет результата', 'не помог', 'не помогло', 'не очищает', 'не очистил', 'не отмыл', 'не отмыла', 'деньги на ветер', 'толку нет')):
         return 'NO_RESULT'
-    if 'воняет' in value or (any(x in value for x in ('запах', 'аромат')) and _contains_any(value, ('неприят', 'резк', 'ужасн', 'не понрав'))):
+    if 'ODOR_COMPLAINT' in analyze_customer_message(text)['complaints']:
         return 'ODOR_COMPLAINT'
     if faded_scent(text) or subtle_scent_complaint(text) or _contains_any(value, ('запаха почти нет', 'слабый запах', 'слабый аромат', 'слабо пахнет', 'пахнет слабо', 'не пахнет', 'аромат не чувств', 'запах не чувств', 'почти не пах', 'еле пах', 'нет запаха')):
         return 'WEAK_SCENT'
@@ -155,15 +155,16 @@ def cleaner_effectiveness_complaint(review, product):
 
 
 def rule_reply(review, product, revision=0, facts=None):
-    analysis = analyze_customer_message(review.text, review.rating)
     from .review_context import buyer_message
-    if not buyer_message(review).strip():
+    message = buyer_message(review)
+    analysis = analyze_customer_message(message, review.rating)
+    if not message.strip():
         from .rule_execution import low_rating_body, positive_body
         return 'Добрый день! ' + (positive_body(review, revision) if review.rating >= 4 else low_rating_body(review, revision))
     specific = specific_review_case(review, product)
     if specific:
         return specific['answer']
-    if review_intent(review.text) == 'WRONG_ITEM' and len(analysis['complaints']) <= 1:
+    if review_intent(message) == 'WRONG_ITEM' and len(analysis['complaints']) <= 1:
         return 'Здравствуйте! Приносим искренние извинения за то, что вам пришёл не тот товар. Понимаем ваше разочарование: вы ожидали получить именно выбранный товар. Спасибо, что сообщили нам об этой ситуации.'
     if review.risk == 'HIGH':
         return 'Здравствуйте! Спасибо, что сообщили о проблеме. Нам искренне жаль, что возникла такая ситуация. Описанные симптомы требуют проверки тормозной системы специалистом до дальнейшей эксплуатации. По отзыву установить причину невозможно. Пожалуйста, обратитесь в сервис для диагностики.'
@@ -179,7 +180,7 @@ def rule_reply(review, product, revision=0, facts=None):
         return positive
     if len(analysis['complaints']) > 1:
         return None
-    intent = review_intent(review.text)
+    intent = review_intent(message)
     if intent == 'DESCRIPTION_MISMATCH':
         return description_mismatch_reply(revision, review.text)
     if review.rating >= 4 and intent == 'POSITIVE_EXPERIENCE' and any(x in review.text.lower() for x in ('пах', 'аромат', 'запах')):
