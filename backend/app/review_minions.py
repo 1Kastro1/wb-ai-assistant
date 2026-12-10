@@ -182,10 +182,13 @@ def candidate(db, job, current):
                 GenerationClaim.expires_at >= current).exists(),
             or_(and_(Draft.quality_attention == True, Draft.quality_technical == False),
                 interrupted_text_check(), audit.status.in_(('retry', 'handoff')), deferred,
-                # Pending rule checks are not necessarily technical failures
-                # or quality_attention. Recover these complaints via the
-                # ordinary verifier, without approving the draft.
-                and_(Review.rating.between(1, 3), Draft.quality_pending == True,
+                # A nontechnical pending check may have no attention flag.
+                # Recover all textual reviews through the ordinary verifier,
+                # regardless of rating; retain the existing low-rating lane
+                # for eligible reviews without text. Selection is not approval.
+                and_(or_(Review.rating.between(1, 3),
+                         and_(Review.rating.between(4, 5), func.trim(Review.text) != '')),
+                     Draft.quality_pending == True,
                      Draft.quality_technical == False) if autonomous else False,
                 and_(or_(Review.manual == True, Review.safety_critical == True, Review.risk != 'NORMAL'),
                      func.coalesce(Draft.quality['protected_delivery']['passed'].as_boolean(),False)==False) if autonomous else False),
