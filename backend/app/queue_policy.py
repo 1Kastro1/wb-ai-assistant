@@ -82,14 +82,17 @@ def queue_ordering():
     background_turn = overdue_generation & archive_generation(Job) & live_recent & ~background_recent
     approved_send = overdue_send & (Job.kind != 'scheduled_publication')
     priority_aged = aged & (~(fresh_waiting | expedited_waiting) | approved_send | direct_request)
-    # A store may retain a handoff marker across thousands of slices. Its
-    # expedited band must not exclude other ready review minions forever.
-    # After the existing five-minute generation aging threshold, share that
-    # band with peer minions and use the existing oldest-served tie breaker.
-    # Keep manual requests, approved delivery, backoff and cancellation rules.
-    peer_minion_turn = (Job.kind == 'review_minion') & overdue_generation & handoff_waiting
+    # Persistent handoffs must not starve other review minions or leave
+    # newly imported reviews without a draft. After the existing five-minute
+    # aging threshold, give those ready jobs a turn in the same oldest-served
+    # band. Restrict generation promotion to fresh review batches: thousands
+    # of historical rechecks must not flood this expedited band.
+    # Manual requests, approved delivery, backoff and cancellation rules
+    # remain unchanged.
+    fresh_review_batch = (Job.kind == 'drafts') & Job.result['fresh_reviews'].as_boolean().is_(True)
+    peer_review_turn = or_(Job.kind == 'review_minion', fresh_review_batch) & overdue_generation & handoff_waiting
     interactive = case((priority_aged, -8), (direct_delivery, -7),
-                       (or_(minion_handoff_pending(), peer_minion_turn), -6), (background_turn, -5),
+                       (or_(minion_handoff_pending(), peer_review_turn), -6), (background_turn, -5),
                        (fresh_due, -4), (aged, -3), (urgent_positive, -1),
                        (Job.kind.in_(('single_draft', 'single_question_draft')), 0),
                        (manual_check, 1),
