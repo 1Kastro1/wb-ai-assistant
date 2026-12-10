@@ -54,6 +54,10 @@ def verification_failure(error):
             'Некорректный результат проверки правил', 'Проверка не указала нарушенное правило')):
         return {'retryable': True, 'failure_code': 'invalid_model_response',
                 'reason': 'модель вернула некорректную проверку'}
+    from .auto_review_repair import RepairGenerationTimeout
+    if isinstance(error, RepairGenerationTimeout):
+        return {'retryable': True, 'failure_code': 'timeout',
+                'reason': 'истекло время подготовки исправленного ответа'}
     if transient(error):
         return {'retryable': True, 'failure_code': 'timeout' if isinstance(error, TimeoutError) else 'service_unavailable',
                 'reason': 'истекло время проверки' if isinstance(error, TimeoutError) else 'сервис проверки недоступен'}

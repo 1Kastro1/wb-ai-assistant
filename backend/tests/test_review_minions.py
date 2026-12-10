@@ -356,3 +356,73 @@ def test_autonomous_recent_negative_burst_leaves_turn_for_other_work(monkeypatch
         job = db.get(Job, jid)
         assert job.result['recent_negative_streak'] == 0
         assert candidate(db, job, time.time()) == 'negative-' + str(RECENT_NEGATIVE_BURST)
+
+@pytest.mark.parametrize('provider', ['wb', 'ozon', 'yandex'])
+def test_minion_skips_active_generation_lease_but_revisits_expired_claim(provider):
+    from app.db import GenerationClaim
+
+    with Session() as db:
+        db.add(Product(id='p', name='Product'))
+        db.flush()
+        for rid, created in [('busy', '2026-12-10T09:00:00+00:00'),
+                             ('ready', '2026-12-09T09:00:00+00:00')]:
+            db.add(Review(id=rid, wb_review_id=rid, wb_account_id='owner',
+                marketplace=provider, product_id='p', rating=2, text='Не подошло',
+                status='manual_review', created_at=created))
+            db.flush()
+            db.add(Draft(id=rid, review_id=rid, text='Спасибо!', original='Спасибо!',
+                quality={'passed': False, 'owner_rules': {'technical_error': True, 'retryable': True}}))
+        enqueue(db, StoreProfile(id='owner', provider=provider, name='Shop'))
+        current = time.time()
+        claim = GenerationClaim(review_id='busy', token='existing-owner', expires_at=current+60)
+        db.add(claim)
+        db.commit()
+        job = db.get(Job, 'review_minion:owner')
+        assert candidate(db, job, current) == 'ready'
+        assert db.get(GenerationClaim, 'busy').token == 'existing-owner'
+        assert candidate(db, job, current+61) == 'busy'
+
+
+def test_generation_contention_does_not_exhaust_verification_attempts(monkeypatch):
+    from app.generation_control import GenerationBusy
+
+    jid = 'review_minion:owner'
+    quality = {'passed': False, 'owner_rules': {'technical_error': True, 'retryable': True}}
+    proof = {'_minion_revision': 7, 'group_progress': {'completed': [0, 1]}}
+    with Session() as db:
+        set_setting(db, 'review_minions_enabled', True)
+        set_setting(db, 'automation_schedule', {'enabled': True, 'drafts_enabled': True})
+        db.add(Product(id='p', name='Product'))
+        db.flush()
+        db.add(Review(id='r', wb_review_id='r', wb_account_id='owner', marketplace='wb',
+            product_id='p', rating=2, text='Не подошло', status='manual_review'))
+        db.flush()
+        db.add(Draft(id='r', review_id='r', revision=7, text='Спасибо!', original='Спасибо!', quality=quality))
+        enqueue(db, StoreProfile(id='owner', provider='wb', name='Shop'))
+        db.flush()
+        db.add(ReviewLibraryAuditRow(job_id=jid, review_id='r', status='retry',
+            attempts=4, retry_at=0, input_key='saved-input', verification_progress=proof))
+        db.commit()
+
+    inspect = AsyncMock(side_effect=GenerationBusy('another operation holds the lease'))
+    monkeypatch.setattr('app.review_library_audit.inspect_review', inspect)
+    asyncio.run(run_step(jid))
+    with Session() as db:
+        row = db.get(ReviewLibraryAuditRow, (jid, 'r'))
+        assert row.status == 'retry' and row.attempts == 4
+        assert row.retry_at > time.time()
+        assert row.input_key == 'saved-input'
+        assert row.verification_progress == proof
+        assert db.get(Draft, 'r').quality == quality
+        assert not db.get(Job, jid).result.get('needs_person')
+        assert candidate(db, db.get(Job, jid), time.time()) is None
+        row.retry_at = 0
+        db.commit()
+
+    # Real model failures still consume the bounded retry budget.
+    inspect.side_effect = TimeoutError()
+    asyncio.run(run_step(jid))
+    with Session() as db:
+        row = db.get(ReviewLibraryAuditRow, (jid, 'r'))
+        assert row.status == 'technical_attention' and row.attempts == 5
+        assert db.get(Draft, 'r').quality['owner_rules']['failure_code'] == 'retry_exhausted'
