@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import and_, case, func, or_, select
 
-from .db import Account, Draft, IS_SQLITE, Job, Publication, Review, ReviewLibraryAuditRow, Session, StoreProfile, now, setting
+from .db import Account, Draft, GenerationClaim, IS_SQLITE, Job, Publication, Review, ReviewLibraryAuditRow, Session, StoreProfile, now, setting
 from .generation_control import GenerationBusy
 from .rule_retry import MAX_CHECK_FAILURES, retry_delay, verification_failure
 
@@ -178,6 +178,8 @@ def candidate(db, job, current):
         .outerjoin(audit, and_(audit.job_id == job.id, audit.review_id == Review.id))
         .where(
             Review.wb_account_id == job.result['account_id'], eligible_review(autonomous),
+            ~select(GenerationClaim.review_id).where(GenerationClaim.review_id == Review.id,
+                GenerationClaim.expires_at >= current).exists(),
             or_(and_(Draft.quality_attention == True, Draft.quality_technical == False),
                 interrupted_text_check(), audit.status.in_(('retry', 'handoff')), deferred,
                 # Pending rule checks are not necessarily technical failures
@@ -249,7 +251,7 @@ async def run_step(job_id, session_factory=Session):
         else:
             outcome = await inspect_review(job_id, review_id, session_factory, live_minion=True)
     except GenerationBusy:
-        outcome = {'status': 'retry', 'issues': ['Черновик уже обрабатывается']}
+        outcome = {'status': 'retry', 'failure_code': 'generation_busy', 'issues': ['Черновик уже обрабатывается']}
     except (TimeoutError, ValueError) as error:
         failure = verification_failure(error)
         if failure['failure_code'] == 'verification_error' and not str(error).startswith((
@@ -275,9 +277,13 @@ async def run_step(job_id, session_factory=Session):
             if delivery_issue:
                 outcome = {**outcome, 'status': 'retry', 'continuation': False,
                     'issues': [delivery_issue], 'failure_code': 'delivery_recheck'}
-        attempts = previous_attempts + int(not outcome.get('continuation'))
+        # Lease contention is not a failed model check. A competing operation
+        # can acquire the review after candidate selection; retry without
+        # consuming the verification budget or discarding completed groups.
+        busy = outcome.get('failure_code') == 'generation_busy'
+        attempts = previous_attempts + int(not outcome.get('continuation') and not busy)
         stopped = outcome['status'] == 'technical_attention' or (
-            outcome['status'] == 'retry' and attempts >= MAX_CHECK_FAILURES)
+            outcome['status'] == 'retry' and not busy and attempts >= MAX_CHECK_FAILURES)
         deferred_retry = bool(stopped and autonomous and (outcome.get('failure_code') in ('supervisor_unavailable','protected_check_unavailable','retry_exhausted') or outcome['status']=='retry'))
         if stopped:
             draft = db.scalar(select(Draft).where(Draft.review_id == review_id,
@@ -303,8 +309,9 @@ async def run_step(job_id, session_factory=Session):
         row.attempts = attempts
         row.status = 'technical_attention' if stopped else outcome['status']
         row.retry_at = time.time() + (0 if outcome.get('continuation') else retry_delay(row.attempts)) if row.status == 'retry' else 0
-        row.input_key = outcome.get('input_key', '')
-        row.template_id = outcome.get('template_id', '')
+        if not busy:
+            row.input_key = outcome.get('input_key', '')
+            row.template_id = outcome.get('template_id', '')
         row.issues = outcome.get('issues', [])
         row.updated_at = now()
         row.verification_progress = {**(row.verification_progress or {}), '_minion_revision': checked_revision}
