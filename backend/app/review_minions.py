@@ -1,5 +1,6 @@
 """One durable review repair worker per connected marketplace store."""
 import time
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import and_, case, func, or_, select
 
@@ -9,6 +10,11 @@ from .rule_retry import MAX_CHECK_FAILURES, retry_delay, verification_failure
 
 KIND = 'review_minion'
 PROVIDERS = ('wb', 'ozon', 'yandex')
+RECENT_NEGATIVE_BURST = 3
+
+
+def recent_negative_cutoff(current):
+    return (datetime.fromtimestamp(current, timezone.utc) - timedelta(days=7)).isoformat()
 
 
 def enqueue(db, store):
@@ -158,14 +164,27 @@ def candidate(db, job, current):
     remaining = (func.coalesce(repaired['semantic_groups'].as_integer(), progress['semantic_groups'].as_integer(), 1000)
         - func.coalesce(repaired['verified_groups'].as_integer(), progress['verified_groups'].as_integer(), 0))
     continuing = func.coalesce(continuation_check(current), False)
-    order = [continuing.desc(), case((continuing, remaining), else_=0), handed_off.desc(),
-        fresh.desc() if prefer_fresh else fresh.asc(), Review.created_at.desc(), Review.id]
+    order = [continuing.desc(), case((continuing, remaining), else_=0)]
+    if autonomous:
+        # Keep started verification ahead of new work. Give recent complaints
+        # three turns, then a turn to other eligible work if any exists.
+        recent_negative = and_(Review.rating.between(1, 3),
+            Review.created_at >= recent_negative_cutoff(current))
+        ordinary_turn = int(job.result.get('recent_negative_streak', 0)) >= RECENT_NEGATIVE_BURST
+        order.append(case((recent_negative, int(ordinary_turn)), else_=int(not ordinary_turn)))
+    order.extend([handed_off.desc(),
+        fresh.desc() if prefer_fresh else fresh.asc(), Review.created_at.desc(), Review.id])
     return db.scalar(select(Review.id).join(Draft, Draft.review_id == Review.id)
         .outerjoin(audit, and_(audit.job_id == job.id, audit.review_id == Review.id))
         .where(
             Review.wb_account_id == job.result['account_id'], eligible_review(autonomous),
             or_(and_(Draft.quality_attention == True, Draft.quality_technical == False),
                 interrupted_text_check(), audit.status.in_(('retry', 'handoff')), deferred,
+                # Pending rule checks are not necessarily technical failures
+                # or quality_attention. Recover these complaints via the
+                # ordinary verifier, without approving the draft.
+                and_(Review.rating.between(1, 3), Draft.quality_pending == True,
+                     Draft.quality_technical == False) if autonomous else False,
                 and_(or_(Review.manual == True, Review.safety_critical == True, Review.risk != 'NORMAL'),
                      func.coalesce(Draft.quality['protected_delivery']['passed'].as_boolean(),False)==False) if autonomous else False),
             or_(fresh, retry, deferred),
@@ -187,7 +206,8 @@ async def run_step(job_id, session_factory=Session):
         delivery = db.scalar(select(ReviewLibraryAuditRow).where(
             ReviewLibraryAuditRow.job_id == job_id, ReviewLibraryAuditRow.status == 'ready_to_deliver')
             .order_by(ReviewLibraryAuditRow.updated_at, ReviewLibraryAuditRow.review_id).limit(1))
-        review_id = delivery.review_id if delivery else candidate(db, job, time.time()) if enabled else None
+        current = time.time()
+        review_id = delivery.review_id if delivery else candidate(db, job, current) if enabled else None
         if not review_id:
             job.status = 'queued'
             job.result = {**job.result, 'handoff_at': None, 'continuation_pending': False, 'retry_at': time.time() + 120,
@@ -195,6 +215,9 @@ async def run_step(job_id, session_factory=Session):
                 'message': 'Ожидает сложных отзывов' if enabled else 'Подготовка ответов выключена'}
             db.commit()
             return
+        selected = db.get(Review, review_id) if autonomous and not delivery else None
+        recent_negative = bool(selected and 1 <= selected.rating <= 3
+            and selected.created_at >= recent_negative_cutoff(current))
         revision = ((delivery.verification_progress or {}).get('_minion_revision') if delivery else
             db.scalar(select(Draft.revision).where(Draft.review_id == review_id)))
         prior = db.get(ReviewLibraryAuditRow, (job_id, review_id))
@@ -306,6 +329,9 @@ async def run_step(job_id, session_factory=Session):
         job.status = 'queued'
         state = {k: v for k, v in job.result.items() if k not in ('failure_attempts', 'error_type', 'detail')}
         new_handoff = state.get('handoff_at') if more_handoffs else None
+        if autonomous and not delivery:
+            state['recent_negative_streak'] = (min(RECENT_NEGATIVE_BURST,
+                int(state.get('recent_negative_streak', 0)) + 1) if recent_negative else 0)
         job.result = {**state, 'processed': job.result.get('processed', 0) + int(row.status != 'retry'),
             'verified': job.result.get('verified', 0) + int(row.status == 'verified'),
             'needs_person': job.result.get('needs_person', 0) + int(row.status in ('attention', 'blocked', 'technical_attention') and not deferred_retry),
