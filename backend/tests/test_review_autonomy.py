@@ -76,12 +76,19 @@ def test_optional_independent_model_is_required_for_exact_complex_reply(monkeypa
     draft.quality['independent_review'] = proof
     assert proof['status'] == 'attention'
     assert review_autonomy.delivery_issue(review, product, draft, [], [], SCHEDULE) == review_autonomy.INDEPENDENT_REQUIRED
+    assert 240 <= check.await_args.kwargs['timeout_seconds'] <= 480
+    check.side_effect = TimeoutError()
+    proof = asyncio.run(review_autonomy.certify(review, product, [], [], draft.text, proof))
+    draft.quality['independent_review'] = proof
+    assert proof['status'] == 'unavailable' and proof['failure_code'] == 'timeout'
+    assert review_autonomy.delivery_issue(review, product, draft, [], [], SCHEDULE) == review_autonomy.INDEPENDENT_REQUIRED
+    check.side_effect = None
     check.return_value = {'issues':[]}
     proof = asyncio.run(review_autonomy.certify(review, product, [], [], draft.text, proof))
     draft.quality['independent_review'] = proof
     assert not review_autonomy.delivery_issue(review, product, draft, [], [], SCHEDULE)
     assert asyncio.run(review_autonomy.certify(review, product, [], [], draft.text, proof)) == proof
-    assert check.await_count == 2
+    assert check.await_count == 3
     draft.text += ' Другой ответ.'
     review_autonomy.record_evidence(draft.quality, review, product, [], [], draft.text)
     assert review_autonomy.delivery_issue(review, product, draft, [], [], SCHEDULE) == review_autonomy.INDEPENDENT_REQUIRED

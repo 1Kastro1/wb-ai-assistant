@@ -84,7 +84,7 @@ async def certify(review, product, rules, facts, answer, previous=None):
         return None
     if independent_clear(previous, key):
         return previous
-    verdict = await check_reply(review, answer, facts)
+    verdict = await check_reply(review, answer, facts, enforce=True)
     return {**verdict, 'model': ModelRouter().choose('REPLY_SUPERVISOR')['model'],
             'mode': 'enforce', 'input_key': key}
 
