@@ -1,5 +1,17 @@
 """Prepare a replacement under current owner rules; never approve by default."""
 VERSION = 'automatic-review-repair-2026-11-12-v1'
+MINION_REPAIR_MIN_SECONDS = 240
+MINION_REPAIR_MAX_SECONDS = 480
+
+
+class RepairGenerationTimeout(TimeoutError):
+    """The replacement-generation stage timed out, not its later verification."""
+
+
+def repair_generation_seconds(messages, requested):
+    from .generation_budget import cpu_request_seconds
+    return cpu_request_seconds(messages, minimum=max(MINION_REPAIR_MIN_SECONDS, requested),
+                               maximum=MINION_REPAIR_MAX_SECONDS)
 
 
 async def repair(review, product, rules, facts, assess, *, local_only=False, generation_seconds=None, resume=None,
@@ -43,9 +55,17 @@ async def repair(review, product, rules, facts, assess, *, local_only=False, gen
                 'previous_answer':rejected['text'] if rejected else candidate,
                 'content_issues':rejected['issues'] if rejected else assess(candidate).get('issues',[])},
             select_rules(rules,review,product)[0], facts)
-        options = {'timeout_seconds': generation_seconds} if generation_seconds else {}
-        budget = GenerationBudget(generation_seconds) if generation_seconds else GenerationBudget()
-        variants = await budget.run(lambda: ollama.reply_variants(messages, count=1, **options))
+        # Live minion repairs previously had a fixed 150-second limit, even
+        # for CPU prompts whose evaluation alone can exceed that. Bound the
+        # actual request and its outer cancellation using the same estimate.
+        from httpx import TimeoutException
+        seconds = repair_generation_seconds(messages, generation_seconds) if generation_seconds else None
+        options = {'timeout_seconds': seconds} if seconds else {}
+        budget = GenerationBudget(seconds) if seconds else GenerationBudget()
+        try:
+            variants = await budget.run(lambda: ollama.reply_variants(messages, count=1, **options))
+        except (TimeoutError, TimeoutException):
+            raise RepairGenerationTimeout('Истекло время подготовки исправленного ответа') from None
         candidate=validate_reply(variants[0])
         generated=True
     from .generation_control import FastPathUnavailable
