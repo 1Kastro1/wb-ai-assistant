@@ -77,6 +77,16 @@ class QueueVerificationPostgres(unittest.TestCase):
             engine.dispose()
 
 
+    def test_fresh_reviews_share_the_handoff_band_without_promoting_history(self):
+        engine = self.engine()
+        try:
+            with sessionmaker(engine)() as db:
+                assert_fresh_review_generation_rotation(self, db)
+                db.rollback()
+        finally:
+            engine.dispose()
+
+
 def assert_review_minion_rotation(test, db):
     prefix = 'minion-fair-' + uuid4().hex
     current = datetime.now(timezone.utc)
@@ -161,3 +171,96 @@ class QueueMinionFairnessSQLite(unittest.TestCase):
                 db.rollback()
         finally:
             engine.dispose()
+
+
+    def test_fresh_reviews_share_the_handoff_band_without_promoting_history(self):
+        engine = create_engine('sqlite://')
+        try:
+            Job.__table__.create(engine)
+            with sessionmaker(engine)() as db:
+                assert_fresh_review_generation_rotation(self, db)
+                db.rollback()
+        finally:
+            engine.dispose()
+
+
+def assert_fresh_review_generation_rotation(test, db):
+    prefix = 'fresh-fair-' + uuid4().hex
+    current = datetime.now(timezone.utc)
+
+    def stamp(minutes):
+        return (current - timedelta(minutes=minutes)).isoformat()
+
+    accounts = []
+
+    def add(name, kind, age, flags=None, unserved=False, **fields):
+        account = prefix + name
+        state = {'account_id': account, 'checkpoint': {'processed': 25}, **(flags or {})}
+        if not unserved:
+            state['last_served_at'] = stamp(age)
+        job = Job(id=account, kind=kind, priority=220, created_at=stamp(age+10),
+                  result=state, **fields)
+        accounts.append(account)
+        db.add(job)
+        return job
+
+    handoff = add('handoff', 'review_minion', 1, {'handoff_at': stamp(60)})
+    peer = add('peer', 'review_minion', 6)
+    fresh_flags = {'fresh_reviews': True, 'scheduled': True, 'retry_at': 0}
+    never_served = add('new', 'drafts', 1440, fresh_flags, unserved=True)
+    wb = add('wb', 'drafts', 1250, fresh_flags)
+    ozon = add('ozon', 'drafts', 1240, fresh_flags)
+    recent = add('recent', 'drafts', 4, fresh_flags)
+    # Older archive work must not enter the expedited review band.
+    archive = add('archive', 'drafts', 4000, {'fresh_reviews': False})
+    recheck = add('recheck', 'draft_recheck', 5000, {'policy_scan': True})
+    delayed = add('delayed', 'drafts', 3000,
+                  {**fresh_flags, 'retry_at': current.timestamp()+3600})
+    canceled = add('canceled', 'drafts', 3000, fresh_flags, cancel_requested=True)
+    running = add('running', 'drafts', 3000, fresh_flags, status='running')
+    delivery = add('delivery', 'scheduled_publication', 0, {'has_priority_reviews': True})
+    reconcile = add('reconcile', 'publication_reconcile', 2)
+    db.flush()
+
+    def pick():
+        return next_job(db, account_ids=accounts).id
+
+    test.assertEqual(pick(), reconcile.id)
+    reconcile.status = 'completed'
+    db.flush()
+    test.assertEqual(pick(), delivery.id)
+    delivery.status = 'completed'
+    db.flush()
+
+    # Each ready, long-waiting fresh batch wins exactly one cooperative
+    # turn before its refreshed last-served time restores normal priority.
+    for job in (never_served, wb, ozon, peer):
+        test.assertEqual(pick(), job.id)
+        test.assertEqual(job.result['checkpoint'], {'processed': 25})
+        job.result = {**job.result, 'last_served_at': current.isoformat()}
+        db.flush()
+    test.assertEqual(pick(), handoff.id)
+    test.assertEqual(handoff.result['handoff_at'], stamp(60))
+    test.assertEqual(recent.result['last_served_at'], stamp(4))
+
+    # A user-requested draft keeps its existing aged priority over both lanes.
+    direct = add('direct', 'single_draft', 2)
+    wb.result = {**wb.result, 'last_served_at': stamp(60)}
+    db.flush()
+    test.assertEqual(pick(), direct.id)
+    direct.status = 'completed'
+    db.flush()
+    test.assertEqual(pick(), wb.id)
+
+    # A handoff in backoff is not an expedited waiter. Normal fresh and
+    # archive ordering applies; no delayed, canceled or running job is taken.
+    wb.result = {**wb.result, 'last_served_at': current.isoformat()}
+    handoff.result = {**handoff.result, 'retry_at': current.timestamp()+3600}
+    # Remove completed slices from this final scenario so the only fresh
+    # due job is the recent batch, ahead of the historical backlog.
+    for job in (never_served, wb, ozon, peer):
+        job.status = 'completed'
+    db.flush()
+    test.assertEqual(pick(), recent.id)
+    test.assertEqual(archive.result['checkpoint'], {'processed': 25})
+    test.assertEqual(recheck.result['checkpoint'], {'processed': 25})
