@@ -62,6 +62,11 @@ class OllamaProvider:
         from .generation_budget import GenerationBudget
         budget = GenerationBudget(request_options['timeout_seconds']) if task == 'OWNER_RULES' else None
         from .model_request_metrics import log_request
+        # The FAST route also handles other structured tasks. Identify the
+        # reply-variant schema without changing model routing or its budget.
+        properties = schema.get('properties') if isinstance(schema, dict) else None
+        metric_phase = ('REPLY_CANDIDATE' if phase == 'FAST' and isinstance(properties, dict)
+                        and set(properties) == {'variants'} else phase)
         while True:
             operation = lambda: guard.request('ollama', 'chat', body=body, **request_options)
             context = body['options']['num_ctx']
@@ -70,18 +75,18 @@ class OllamaProvider:
             try:
                 result = await budget.run(operation) if budget else await operation()
             except asyncio.CancelledError:
-                log_request(phase, context, time.monotonic()-started, http_timeout, 'cancelled')
+                log_request(metric_phase, context, time.monotonic()-started, http_timeout, 'cancelled', estimated_tokens=needed)
                 raise
             except TimeoutError:
-                log_request(phase, context, time.monotonic()-started, http_timeout, 'timeout')
+                log_request(metric_phase, context, time.monotonic()-started, http_timeout, 'timeout', estimated_tokens=needed)
                 raise
             except Exception:
-                log_request(phase, context, time.monotonic()-started, http_timeout, 'request_error')
+                log_request(metric_phase, context, time.monotonic()-started, http_timeout, 'request_error', estimated_tokens=needed)
                 raise
             elapsed = time.monotonic()-started
             complete = result.get('prompt_eval_count', 0) < context - 8
-            log_request(phase, context, elapsed, http_timeout,
-                        'response' if complete else 'context_limit', result)
+            log_request(metric_phase, context, elapsed, http_timeout,
+                        'response' if complete else 'context_limit', result, estimated_tokens=needed)
             if complete:
                 break
             if task != 'OWNER_RULES' or body['options']['num_ctx'] >= MAX_CONTEXT:

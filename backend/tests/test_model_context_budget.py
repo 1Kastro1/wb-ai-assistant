@@ -107,3 +107,43 @@ def test_large_context_checks_every_group_and_never_accepts_partial_success(monk
     assert quality['passed'] is (not fail_last)
     assert quality['checked'] is (not fail_last)
     assert quality['verified_groups'] == quality['semantic_groups'] - int(fail_last)
+
+
+def test_focused_candidate_preserves_all_non_rule_fields_and_whole_rules():
+    from copy import deepcopy
+    from app.model_context import draft_messages, compact_review_candidate
+    rule = 'Если покупатель сообщил о повреждении: ' + 'Сохраняй все условия. ' * 35
+    rules = [rule, rule] + [rule + str(i) for i in range(10)]
+    facts = [{'text': 'Подтверждённое свойство.', 'source': 'card', 'kind': 'product'}]
+    payload = {'buyer_message': 'Достоинства: удобно. Дополнение: сломалось.',
+               'rating': 4, 'product': 'Товар',
+               'required_style': {'greetings': ['Здравствуйте.'], 'signature': 'Подпись'},
+               'previous_answer': 'Старый ответ', 'content_issues': ['Учесть дополнение']}
+    full = draft_messages('Соблюдай факты и правила.', payload, rules, facts, limit=MAX_CONTEXT)
+    original = deepcopy(full)
+    focused = compact_review_candidate(full, limit=2700)
+    before, after = [json.loads(value[-1]['content']) for value in (full, focused)]
+    assert full == original
+    assert {k: v for k, v in after.items() if k != 'owner_rules'} == {
+        k: v for k, v in before.items() if k != 'owner_rules'}
+    assert after['verified_facts'] == facts
+    assert after['owner_rules'] == list(dict.fromkeys(after['owner_rules']))
+    assert all(value in rules for value in after['owner_rules'])
+    assert 0 < len(after['owner_rules']) < len(before['owner_rules'])
+    assert focused[0] == full[0]
+    assert request_tokens(focused, predict=768) <= 2700
+    assert compact_review_candidate(focused, limit=2700) == focused
+
+
+def test_focused_candidate_never_truncates_large_buyer_or_evidence_payload():
+    from app.model_context import draft_messages, compact_review_candidate
+    facts = [{'text': 'Подтверждённые сведения. ' * 100}]
+    full = draft_messages('Обязательно учитывай сведения.',
+        {'buyer_message': 'Полный отзыв. ' * 100, 'required_style': {'signature': 'Подпись'}},
+        ['Правило для ответа.'], facts, limit=MAX_CONTEXT)
+    focused = compact_review_candidate(full, limit=1500)
+    before, after = [json.loads(value[-1]['content']) for value in (full, focused)]
+    assert after == {**before, 'owner_rules': []}
+    assert after['verified_facts'] == facts
+    assert request_tokens(focused, predict=768) > 1500
+    assert compact_review_candidate(full, limit=MAX_CONTEXT) is full

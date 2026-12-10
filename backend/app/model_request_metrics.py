@@ -3,7 +3,7 @@ import logging
 
 logger = logging.getLogger(__name__)
 PHASES = {'OWNER_RULES': 'owner_rules', 'REPLY_SUPERVISOR': 'supervisor',
-          'FAST': 'structured', 'STANDARD': 'generation'}
+          'FAST': 'structured', 'STANDARD': 'generation', 'REPLY_CANDIDATE': 'reply_candidate'}
 OUTCOMES = {'response', 'context_limit', 'cancelled', 'timeout', 'request_error'}
 REASONS = {'stop', 'length', 'load', 'unload'}
 
@@ -18,7 +18,7 @@ def seconds(result, key):
     return round(value / 1e9, 3) if type(value) is int else '-'
 
 
-def log_request(task, context, elapsed, http_timeout, outcome, result=None):
+def log_request(task, context, elapsed, http_timeout, outcome, result=None, *, estimated_tokens=None):
     """Emit slow/failed attempts at WARNING, short responses at INFO.
 
     Never log prompts, answers, customer identifiers, model tags, URLs or
@@ -31,9 +31,10 @@ def log_request(task, context, elapsed, http_timeout, outcome, result=None):
     level = logging.WARNING if outcome != 'response' or elapsed >= 30 else logging.INFO
     logger.log(level,
         'model_request phase=%s outcome=%s context=%s http_timeout_s=%s elapsed_s=%.3f '
-        'load_s=%s prompt_tokens=%s prompt_s=%s output_tokens=%s output_s=%s total_s=%s done_reason=%s',
+        'load_s=%s prompt_tokens=%s prompt_s=%s output_tokens=%s output_s=%s total_s=%s done_reason=%s estimated_request_tokens=%s',
         PHASES.get(task, 'other'), outcome if outcome in OUTCOMES else 'other',
         context, http_timeout, elapsed, seconds(result, 'load_duration'),
         counter(result, 'prompt_eval_count'), seconds(result, 'prompt_eval_duration'),
         counter(result, 'eval_count'), seconds(result, 'eval_duration'),
-        seconds(result, 'total_duration'), reason)
+        seconds(result, 'total_duration'), reason,
+        counter({'estimate': estimated_tokens}, 'estimate'))

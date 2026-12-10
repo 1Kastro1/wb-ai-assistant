@@ -62,3 +62,52 @@ def test_candidate_context_is_bounded_but_all_rules_and_facts_reach_verifier(mon
     _, quality = asyncio.run(repair(review, product, rules, facts,
         lambda text: {'passed': text == 'Кандидат ответа', 'issues': []}))
     assert not quality['passed']
+
+
+def test_live_repair_focuses_candidate_but_keeps_full_verification_and_original_deadline(monkeypatch):
+    import json
+    from app import model_context
+    from app.auto_review_repair import repair_generation_seconds
+
+    review, product = sample()
+    rules = ['Условие ' + str(i) + ': ' + 'Учитывай подтверждённые сведения. ' * 35
+             for i in range(8)]
+    facts = [{'text': 'Проверенная комплектация по карточке.', 'source': 'card'}]
+    prepared = []
+    original = model_context.draft_messages
+    def capture(*args, **kwargs):
+        messages = original(*args, **kwargs)
+        prepared.append(messages)
+        return messages
+    monkeypatch.setattr(model_context, 'draft_messages', capture)
+    monkeypatch.setattr('app.rule_execution.positive_template', lambda *a, **k: None)
+    monkeypatch.setattr('app.rule_execution.untried_template', lambda *a, **k: None)
+    monkeypatch.setattr('app.review_cases.specific_review_case', lambda *a, **k: None)
+    monkeypatch.setattr('app.safety.safe_fallback_reply', lambda *a, **k: 'Общий ответ')
+
+    async def generate(messages, count, timeout_seconds):
+        before, after = [json.loads(value[-1]['content']) for value in (prepared[0], messages)]
+        assert after['buyer_message'] == review.text
+        assert after['verified_facts'] == before['verified_facts'] == facts
+        assert after['required_style'] == before['required_style']
+        assert len(after['owner_rules']) < len(before['owner_rules'])
+        assert timeout_seconds == repair_generation_seconds(prepared[0], 150)
+        assert count == 1
+        return ['Извините, что распылитель не работает.']
+    model = AsyncMock(side_effect=generate)
+    monkeypatch.setattr('app.integrations.ollama.reply_variants', model)
+
+    async def verify(answer, row, item, all_rules, all_facts, assess, **kwargs):
+        assert all_rules == rules and all_facts == facts
+        assert kwargs['check_only'] and kwargs['group_limit'] == 1
+        return answer, {'passed': False, 'checked': False, 'continuation': True,
+                        'issues': ['Проверка продолжается']}
+    checker = AsyncMock(side_effect=verify)
+    monkeypatch.setattr('app.owner_reply_policy.enforce_owner_rules', checker)
+    _, quality = asyncio.run(repair(review, product, rules, facts,
+        lambda text: {'passed': text.startswith('Извините'), 'issues': []},
+        generation_seconds=150, rejected={'text': 'Общий ответ', 'issues': ['Уточнить содержание']}))
+    model.assert_awaited_once()
+    checker.assert_awaited_once()
+    assert not quality['passed']
+    assert quality['owner_rules']['continuation']

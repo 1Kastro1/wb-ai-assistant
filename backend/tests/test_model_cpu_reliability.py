@@ -141,3 +141,22 @@ def test_invalid_or_missing_ollama_timing_fields_do_not_leak_or_break_metrics(ca
         'prompt_eval_duration': 2**64, 'done_reason': secret})
     assert 'load_s=- prompt_tokens=- prompt_s=- output_tokens=- output_s=- total_s=- done_reason=-' in caplog.text
     assert secret not in caplog.text
+
+
+def test_cancelled_reply_candidate_reports_estimated_request_size(monkeypatch, caplog):
+    from app.integrations import OllamaProvider, guard
+    from app.model_context import request_tokens
+
+    secret = 'private review text'
+    call = AsyncMock(side_effect=asyncio.CancelledError(secret))
+    monkeypatch.setattr(guard, 'request', call)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(OllamaProvider().reply_variants([{'role': 'user', 'content': secret}],
+                                                     count=1, timeout_seconds=334))
+    body = call.await_args.kwargs['body']
+    expected = request_tokens(body['messages'], body['format'], body['options']['num_predict'])
+    assert 'phase=reply_candidate outcome=cancelled' in caplog.text
+    assert 'http_timeout_s=334' in caplog.text
+    assert f'estimated_request_tokens={expected}' in caplog.text
+    assert secret not in caplog.text
+    assert call.await_count == 1
