@@ -79,10 +79,10 @@ class OllamaProvider:
                 log_request(phase, context, time.monotonic()-started, http_timeout, 'request_error')
                 raise
             elapsed = time.monotonic()-started
-            truncated = result.get('prompt_eval_count', 0) >= context - 8
+            complete = result.get('prompt_eval_count', 0) < context - 8
             log_request(phase, context, elapsed, http_timeout,
-                        'context_limit' if truncated else 'response', result)
-            if not truncated:
+                        'response' if complete else 'context_limit', result)
+            if complete:
                 break
             if task != 'OWNER_RULES' or body['options']['num_ctx'] >= MAX_CONTEXT:
                 raise ValueError('Контекст модели переполнен; сократите повторяющиеся правила или их область применения')
