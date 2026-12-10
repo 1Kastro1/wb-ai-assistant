@@ -55,3 +55,61 @@ def test_router_requires_local_supervisor_model(monkeypatch, tag):
     monkeypatch.setattr(model_router, 'SUPERVISOR_MODEL', tag)
     with pytest.raises(ValueError):
         model_router.ModelRouter().choose('REPLY_SUPERVISOR')
+
+
+def test_enforced_deadline_scales_without_truncating_or_changing_observation():
+    short = [{'content': 'short'}]
+    long = [{'content': 'x' * 10000}]
+    huge = [{'content': 'x' * 100000}]
+    assert reply_supervisor.supervisor_deadline(short) == 45
+    assert reply_supervisor.supervisor_deadline(huge) == 45
+    assert reply_supervisor.supervisor_deadline(short, enforce=True) == 240
+    assert 240 < reply_supervisor.supervisor_deadline(long, enforce=True) < 480
+    assert reply_supervisor.supervisor_deadline(huge, enforce=True) == 480
+
+
+@pytest.mark.parametrize('error,code', [
+    (TimeoutError(), 'timeout'),
+    (ValueError('Не удалось установить соединение с внешним сервисом (ReadTimeout). Повторите позже.'), 'timeout'),
+    (ValueError('ollama: HTTP 500. Сервис временно недоступен; повторите позже.'), 'http_error'),
+    (ValueError('Не удалось установить соединение с внешним сервисом (ConnectError).'), 'transport_error'),
+    (ValueError('Правила слишком длинные для контекста модели'), 'context_limit'),
+    (json.JSONDecodeError('bad json', 'private payload', 0), 'invalid_response'),
+    (ValueError('private exception text'), 'check_error'),
+])
+def test_enforced_failure_is_not_approval_and_logs_only_safe_metadata(monkeypatch, caplog, error, code):
+    call = AsyncMock(side_effect=error)
+    monkeypatch.setattr(reply_supervisor.ollama, 'structured', call)
+    inquiry = SimpleNamespace(text='private buyer message', rating=2, risk='NORMAL')
+    result = asyncio.run(reply_supervisor.check_reply(inquiry, 'private reply', [], enforce=True))
+    assert result['status'] == 'unavailable'
+    assert result['failure_code'] == code
+    assert 240 <= result['timeout_seconds'] <= 480
+    assert result['elapsed_seconds'] >= 0
+    assert call.await_args.kwargs['timeout_seconds'] == result['timeout_seconds']
+    assert 'issues' not in result
+    assert 'code=' + code in caplog.text
+    assert 'private' not in caplog.text
+    assert 'private' not in str(result)
+
+
+def test_enforced_outer_deadline_cancels_stalled_request(monkeypatch):
+    async def stalled(*args, **kwargs):
+        await asyncio.sleep(10)
+    monkeypatch.setattr(reply_supervisor, 'ENFORCED_MIN_SECONDS', 0.01)
+    monkeypatch.setattr(reply_supervisor, 'ENFORCED_MAX_SECONDS', 0.01)
+    call = AsyncMock(side_effect=stalled)
+    monkeypatch.setattr(reply_supervisor.ollama, 'structured', call)
+    inquiry = SimpleNamespace(text='Review', rating=2, risk='NORMAL')
+    result = asyncio.run(reply_supervisor.check_reply(inquiry, 'Reply', [], enforce=True))
+    assert result['status'] == 'unavailable'
+    assert result['failure_code'] == 'timeout'
+    assert call.await_args.kwargs['timeout_seconds'] == 0.01
+
+
+def test_enforced_external_cancellation_is_not_swallowed(monkeypatch):
+    call = AsyncMock(side_effect=asyncio.CancelledError)
+    monkeypatch.setattr(reply_supervisor.ollama, 'structured', call)
+    inquiry = SimpleNamespace(text='Review', rating=2, risk='NORMAL')
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(reply_supervisor.check_reply(inquiry, 'Reply', [], enforce=True))
