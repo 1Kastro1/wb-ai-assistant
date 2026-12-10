@@ -4,7 +4,14 @@ from .db import Session, setting
 
 class ModelRouter:
     """All task classes stay local. The installed model is reused by default."""
-    PROFILES = {'economy':(2048,256),'normal':(4096,768),'quality':(8192,1536)}
+    # Ollama 0.11 reloads the same weights when the context window changes.
+    # Policy verification already requires a stable 16K runner. Use that
+    # same size for ordinary generation, preserving each mode's output budget.
+    # Keep one loaded model and leave the separate supervisor profile intact.
+    PRIMARY_CONTEXT = 16384
+    PROFILES = {'economy':(PRIMARY_CONTEXT,256),
+                'normal':(PRIMARY_CONTEXT,768),
+                'quality':(PRIMARY_CONTEXT,1536)}
 
     @staticmethod
     def supervisor_available():
@@ -23,7 +30,7 @@ class ModelRouter:
         if task=='OWNER_RULES':
             # Keep one runner size across the whole policy plan. Changing
             # windows between groups evicts the shared evidence prefix.
-            return {'model':MODEL,'options':{'num_ctx':16384,'num_predict':512,'temperature':0.2}}
+            return {'model':MODEL,'options':{'num_ctx':self.PRIMARY_CONTEXT,'num_predict':512,'temperature':0.2}}
         with Session() as db:
             mode=setting(db,'performance_mode','normal')
         context,predict=self.PROFILES.get(mode,self.PROFILES['normal'])
