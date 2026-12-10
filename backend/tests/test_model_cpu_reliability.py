@@ -87,7 +87,7 @@ def test_primary_generation_shares_the_rule_verifier_runner(monkeypatch, mode, p
     assert [body['model'] for body in bodies] == ['qwen2.5:3b']*3 + ['qwen3:1.7b']
     assert [body['options']['num_ctx'] for body in bodies] == [16384, 16384, 16384, 8192]
     assert [body['options']['num_predict'] for body in bodies] == [predict, 256, 512, 256]
-    assert all(body['messages'][0]['content'] == messages[0]['content'] + '\\n/no_think'
+    assert all(body['messages'][0]['content'] == messages[0]['content'] + '\n/no_think'
                for body in bodies)
     assert messages == [{'role': 'user', 'content': 'Полный текст отзыва и подтверждённые сведения.'}]
 
