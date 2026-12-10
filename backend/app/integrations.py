@@ -2,6 +2,7 @@ import asyncio
 import html
 import json
 import re
+import time
 from datetime import datetime, timezone
 from xml.etree import ElementTree
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -45,7 +46,8 @@ class OllamaProvider:
             # Qwen 3 understands this template command even when an older Ollama build
             # ignores the API-level `think: false` flag.
             messages[-1]['content'] = messages[-1].get('content', '') + '\n/no_think'
-        body = {**ModelRouter().choose(task or ('FAST' if schema else 'STANDARD')), 'messages': messages, 'stream': False, 'think': False}
+        phase = task or ('FAST' if schema else 'STANDARD')
+        body = {**ModelRouter().choose(phase), 'messages': messages, 'stream': False, 'think': False}
         # Cyrillic policy lists need substantially more tokens than English text.
         # Never silently truncate the beginning (system instructions / conditions).
         from .model_context import request_tokens, MAX_CONTEXT, context_window
@@ -59,10 +61,28 @@ class OllamaProvider:
         request_options = {'timeout_seconds': timeout_seconds or OWNER_RULE_CHECK_SECONDS} if task == 'OWNER_RULES' or timeout_seconds else {}
         from .generation_budget import GenerationBudget
         budget = GenerationBudget(request_options['timeout_seconds']) if task == 'OWNER_RULES' else None
+        from .model_request_metrics import log_request
         while True:
             operation = lambda: guard.request('ollama', 'chat', body=body, **request_options)
-            result = await budget.run(operation) if budget else await operation()
-            if result.get('prompt_eval_count', 0) < body['options']['num_ctx'] - 8:
+            context = body['options']['num_ctx']
+            http_timeout = min(600, request_options.get('timeout_seconds') or 120)
+            started = time.monotonic()
+            try:
+                result = await budget.run(operation) if budget else await operation()
+            except asyncio.CancelledError:
+                log_request(phase, context, time.monotonic()-started, http_timeout, 'cancelled')
+                raise
+            except TimeoutError:
+                log_request(phase, context, time.monotonic()-started, http_timeout, 'timeout')
+                raise
+            except Exception:
+                log_request(phase, context, time.monotonic()-started, http_timeout, 'request_error')
+                raise
+            elapsed = time.monotonic()-started
+            truncated = result.get('prompt_eval_count', 0) >= context - 8
+            log_request(phase, context, elapsed, http_timeout,
+                        'context_limit' if truncated else 'response', result)
+            if not truncated:
                 break
             if task != 'OWNER_RULES' or body['options']['num_ctx'] >= MAX_CONTEXT:
                 raise ValueError('Контекст модели переполнен; сократите повторяющиеся правила или их область применения')
