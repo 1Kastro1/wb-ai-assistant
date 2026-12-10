@@ -70,3 +70,38 @@ def draft_messages(system, payload, rules, facts, limit=6000):
             if request_tokens(messages(), predict=768) > limit - 1024:
                 body[name].pop()
     return messages()
+
+
+# Candidate creation is not a verdict. On the shared CPU, reserve less of
+# this prompt for supplemental owner rules; the full verifier still receives
+# every original rule and fact. Do not remove any buyer or evidence field.
+AUTONOMOUS_CANDIDATE_RULE_LIMIT = 3800
+
+
+def compact_review_candidate(messages, limit=AUTONOMOUS_CANDIDATE_RULE_LIMIT):
+    """Focus an internally built review draft prompt, not a verification prompt.
+
+    Retain the complete base payload (including all previously selected facts,
+    buyer details, style and repair issues). Select whole supplemental rules
+    only; never cut a conditional policy mid-sentence. The base may itself
+    exceed the target and is then preserved in full. Callers must still use
+    the original full rule/fact sets for their publication checks.
+    """
+    body = json.loads(messages[-1]['content'])
+    rules = body['owner_rules']
+    selected = []
+    focused = {**body, 'owner_rules': selected}
+
+    def render():
+        return [*messages[:-1], {**messages[-1], 'content': json.dumps(
+            focused, ensure_ascii=False, separators=(',', ':'))}]
+
+    for rule in rules:
+        if rule in selected:
+            continue
+        selected.append(rule)
+        if request_tokens(render(), predict=768) > limit:
+            selected.pop()
+    # Do not change a short request merely for whitespace or change its
+    # established deadline. Long requests keep all non-rule fields exactly.
+    return messages if selected == rules else render()
