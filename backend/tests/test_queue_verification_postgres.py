@@ -9,7 +9,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 from app.db import Base, Product, Review, Draft, Job
 from app.draft_audit import automatic_check_condition
-from app.queue_policy import queue_ordering
+from app.queue_policy import next_job, queue_ordering
 
 
 @unittest.skipUnless(os.environ.get('WB_POSTGRES_TEST') == '1', 'Disposable PostgreSQL required')
@@ -65,3 +65,99 @@ class QueueVerificationPostgres(unittest.TestCase):
                 self.assertEqual(set(served),{'products','reviews','questions'})
                 db.rollback()
         finally:engine.dispose()
+
+
+    def test_waiting_review_minions_share_handoff_band(self):
+        engine = self.engine()
+        try:
+            with sessionmaker(engine)() as db:
+                assert_review_minion_rotation(self, db)
+                db.rollback()
+        finally:
+            engine.dispose()
+
+
+def assert_review_minion_rotation(test, db):
+    prefix = 'minion-fair-' + uuid4().hex
+    current = datetime.now(timezone.utc)
+    def stamp(**delta):
+        return (current - timedelta(**delta)).isoformat()
+
+    def add(name, kind='review_minion', age=0, flags=None, **fields):
+        account = prefix + name
+        job = Job(id=account, kind=kind, priority=220, created_at=stamp(days=2),
+            result={'account_id': account, 'last_served_at': stamp(minutes=age),
+                    **(flags or {})}, **fields)
+        db.add(job)
+        return job
+
+    wb = add('wb', flags={'handoff_at': stamp(days=1), 'retry_at': 0,
+                          'recent_negative_streak': 2})
+    ozon = add('ozon', age=17*60, flags={'retry_at': current.timestamp()-60})
+    yandex = add('yandex', age=20*60, flags={'retry_at': current.timestamp()-60})
+    delayed = add('delayed', age=30*60, flags={'retry_at': current.timestamp()+3600})
+    canceled = add('canceled', age=30*60, cancel_requested=True)
+    running = add('running', age=30*60, status='running')
+    delivery = add('delivery', kind='scheduled_publication',
+                   flags={'has_priority_reviews': True})
+    reconcile = add('reconcile', kind='publication_reconcile', age=10)
+    db.flush()
+    accounts = [job.id for job in (wb, ozon, yandex, delayed, canceled, running, delivery, reconcile)]
+    def pick():
+        return next_job(db, account_ids=accounts).id
+
+    # Approved delivery/reconciliation keep their higher bands.
+    test.assertEqual(pick(), reconcile.id)
+    reconcile.status = 'completed'
+    db.flush()
+    test.assertEqual(pick(), delivery.id)
+    delivery.status = 'completed'
+    db.flush()
+
+    # Real-world shape: WB has a durable handoff, the other stores are due
+    # and have waited many hours. Delayed/cancelled/running jobs remain excluded.
+    for peer in (yandex, ozon):
+        test.assertEqual(pick(), peer.id)
+        peer.result = {**peer.result, 'last_served_at': current.isoformat()}
+        db.flush()
+    test.assertEqual(pick(), wb.id)
+    test.assertEqual(wb.result['recent_negative_streak'], 2)
+    test.assertEqual(wb.result['handoff_at'], stamp(days=1))
+
+    # The same fairness applies when the expedite marker is a continuation.
+    wb.result = {**wb.result, 'handoff_at': None, 'continuation_pending': True}
+    ozon.result = {**ozon.result, 'last_served_at': stamp(minutes=6)}
+    db.flush()
+    test.assertEqual(pick(), ozon.id)
+    ozon.result = {**ozon.result, 'last_served_at': stamp(minutes=4)}
+    db.flush()
+    test.assertEqual(pick(), wb.id)
+
+    # A direct user request already waiting beyond its existing threshold
+    # retains its protection even while a minion handoff is pending.
+    direct = add('direct', kind='single_draft', age=2)
+    accounts.append(direct.id)
+    db.flush()
+    test.assertEqual(pick(), direct.id)
+    direct.status = 'completed'
+    db.flush()
+
+    # Without a due handoff, preserve the normal fresh-generation preference.
+    wb.result = {**wb.result, 'continuation_pending': False}
+    ozon.result = {**ozon.result, 'last_served_at': stamp(minutes=20)}
+    fresh = add('fresh', kind='drafts', age=2, flags={'fresh_reviews': True})
+    accounts.append(fresh.id)
+    db.flush()
+    test.assertEqual(pick(), fresh.id)
+
+
+class QueueMinionFairnessSQLite(unittest.TestCase):
+    def test_waiting_review_minions_share_handoff_band(self):
+        engine = create_engine('sqlite://')
+        try:
+            Job.__table__.create(engine)
+            with sessionmaker(engine)() as db:
+                assert_review_minion_rotation(self, db)
+                db.rollback()
+        finally:
+            engine.dispose()

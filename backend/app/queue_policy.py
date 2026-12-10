@@ -61,9 +61,12 @@ def queue_ordering():
     fresh_cutoff = (current - timedelta(seconds=30)).isoformat()
     fresh_due = (fresh_generation(Job) & (served < fresh_cutoff) & ~direct_waiting)
     direct_delivery = (Job.kind == 'scheduled_publication') & (Job.result['has_priority_reviews'].as_boolean() == True)
-    expedited_waiting = select(Job.id).where(Job.status == 'queued', Job.cancel_requested == False,
-        or_(direct_delivery, minion_handoff_pending()),
-        func.coalesce(Job.result['retry_at'].as_float(), 0) <= time.time()).correlate(None).exists()
+    def ready_expedited(condition):
+        return select(Job.id).where(Job.status == 'queued', Job.cancel_requested == False,
+            condition, func.coalesce(Job.result['retry_at'].as_float(), 0) <= time.time()).correlate(None).exists()
+
+    handoff_waiting = ready_expedited(minion_handoff_pending())
+    expedited_waiting = or_(ready_expedited(direct_delivery), handoff_waiting)
     aged = or_(overdue_send, overdue_sync, direct_request & (served < cutoff) & expedited_waiting, overdue_generation)
     # A large backlog of aged jobs used to bury even a fresh job waiting for
     # minutes. Give live generation turns ahead of that backlog, reserving one
@@ -79,8 +82,14 @@ def queue_ordering():
     background_turn = overdue_generation & archive_generation(Job) & live_recent & ~background_recent
     approved_send = overdue_send & (Job.kind != 'scheduled_publication')
     priority_aged = aged & (~(fresh_waiting | expedited_waiting) | approved_send | direct_request)
+    # A store may retain a handoff marker across thousands of slices. Its
+    # expedited band must not exclude other ready review minions forever.
+    # After the existing five-minute generation aging threshold, share that
+    # band with peer minions and use the existing oldest-served tie breaker.
+    # Keep manual requests, approved delivery, backoff and cancellation rules.
+    peer_minion_turn = (Job.kind == 'review_minion') & overdue_generation & handoff_waiting
     interactive = case((priority_aged, -8), (direct_delivery, -7),
-                       (minion_handoff_pending(), -6), (background_turn, -5),
+                       (or_(minion_handoff_pending(), peer_minion_turn), -6), (background_turn, -5),
                        (fresh_due, -4), (aged, -3), (urgent_positive, -1),
                        (Job.kind.in_(('single_draft', 'single_question_draft')), 0),
                        (manual_check, 1),
