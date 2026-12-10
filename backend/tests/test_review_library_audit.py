@@ -492,3 +492,40 @@ def test_long_retry_slices_cannot_starve_new_reviews_in_same_market(monkeypatch)
         assert db.get(ReviewLibraryAuditRow,(jid,'z-yandex')).status=='verified'
         assert db.get(ReviewLibraryAuditRow,(jid,'s-yandex')).attempts==1
         assert db.get(Job,jid).result['stage']==0 and db.get(Job,jid).result['checked']==1
+
+def test_contextual_minion_repair_budget_is_bounded_and_adaptive():
+    from app.auto_review_repair import repair_generation_seconds
+
+    short = repair_generation_seconds([{'content': 'short'}], 150)
+    medium = repair_generation_seconds([{'content': 'a'*8000}], 150)
+    long = repair_generation_seconds([{'content': 'a'*100000}], 150)
+    assert short == 240
+    assert short < medium < long == 480
+
+
+@pytest.mark.parametrize('transport_timeout', [False, True])
+def test_contextual_repair_timeout_is_not_reported_as_rule_verification(monkeypatch, transport_timeout):
+    import httpx
+    from app.auto_review_repair import repair, RepairGenerationTimeout, repair_generation_seconds
+    from app.integrations import ollama
+    from app.rule_retry import verification_failure
+
+    error = httpx.ReadTimeout('private detail') if transport_timeout else TimeoutError('private detail')
+    generate = AsyncMock(side_effect=error)
+    verify = AsyncMock(side_effect=AssertionError('a timed-out replacement must not be approved'))
+    monkeypatch.setattr(ollama, 'reply_variants', generate)
+    monkeypatch.setattr('app.owner_reply_policy.enforce_owner_rules', verify)
+    with Session() as db:
+        seed(db)
+        review, product = db.get(Review, 'r-wb'), db.get(Product, 'p-wb')
+        review.rating = 3
+        with pytest.raises(RepairGenerationTimeout) as caught:
+            asyncio.run(repair(review, product, [], [], lambda _: {'passed': False, 'issues': ['content']},
+                generation_seconds=150, rejected={'text': 'Спасибо!', 'issues': ['content']}))
+    messages = generate.await_args.args[0]
+    assert generate.await_args.kwargs['timeout_seconds'] == repair_generation_seconds(messages, 150)
+    assert 240 <= generate.await_args.kwargs['timeout_seconds'] <= 480
+    assert verification_failure(caught.value) == {'retryable': True, 'failure_code': 'timeout',
+        'reason': 'истекло время подготовки исправленного ответа'}
+    assert 'private' not in str(caught.value)
+    verify.assert_not_awaited()
