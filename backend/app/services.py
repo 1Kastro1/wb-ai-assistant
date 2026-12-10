@@ -1190,6 +1190,12 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         last_candidate = ''
         model_unavailable = False
         seconds = cpu_request_seconds(messages)
+        if retry_outages and not requested_instruction.strip():
+            from .review_autonomy import active as autonomous_active
+            if autonomous_active(db, review.marketplace):
+                from .model_context import compact_review_candidate
+                messages = compact_review_candidate(messages)
+                attempt_messages = messages
         budget = GenerationBudget(seconds)
         model_started = time.monotonic()
         # One usable answer is enough. Additional drafts are an explicit owner
