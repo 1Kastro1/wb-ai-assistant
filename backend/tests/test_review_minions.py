@@ -263,3 +263,96 @@ def test_minion_content_findings_use_existing_case_learning(monkeypatch, learnin
     monkeypatch.setattr('app.library_workspace.suggest_case_rule', learn)
     asyncio.run(run_step('review_minion:owner'))
     assert findings == ([('attention', 'learning-review')] if learning_enabled else [])
+
+
+@pytest.mark.parametrize('provider', ['wb', 'ozon', 'yandex'])
+@pytest.mark.parametrize('status', ['manual_review', 'draft_ready'])
+def test_autonomy_recovers_pending_nontechnical_negative_without_approving_it(provider, status):
+    from app.scheduled_publication import candidate_query
+
+    with Session() as db:
+        store = StoreProfile(id='owner', provider=provider, name='Shop')
+        db.add_all([store, Account(id='owner', encrypted_token='unused'),
+                    Product(id='p', name='Product')])
+        db.flush()
+        for rid, answered, reserved in [('pending', False, False),
+                                       ('answered', True, False),
+                                       ('reserved', False, True)]:
+            db.add(Review(id=rid, wb_review_id=rid, product_id='p',
+                marketplace=provider, rating=2, text='Not as expected',
+                status=status, is_answered=answered))
+            db.flush()
+            db.add(Draft(id=rid, review_id=rid, text='Thank you for your feedback.',
+                original='Thank you for your feedback.', quality={
+                    'passed': False, 'owner_rules': {'status': 'pending', 'checked': False}}))
+            if reserved:
+                db.add(Publication(id='reservation', review_id=rid,
+                    action_id='existing', status='uncertain'))
+        enqueue(db, store)
+        schedule = {'enabled': True, 'drafts_enabled': True, 'publication_low_ratings': True,
+                    'publication_all_low_ratings': True}
+        set_setting(db, 'automation_schedule', schedule)
+        db.commit()
+        job = db.get(Job, 'review_minion:owner')
+        draft = db.get(Draft, 'pending')
+        assert draft.quality_pending is True and draft.quality_technical is False
+        assert draft.quality_attention is False
+        assert candidate(db, job, time.time()) is None
+        schedule = {**schedule, 'autonomous_reviews': True}
+        set_setting(db, 'automation_schedule', schedule)
+        db.commit()
+        assert candidate(db, job, time.time()) == 'pending'
+        assert list(db.scalars(candidate_query('owner', schedule))) == []
+        assert db.get(Draft, 'pending').quality_passed is False
+        db.add(ReviewLibraryAuditRow(job_id=job.id, review_id='pending', status='retry',
+            retry_at=time.time() + 300, verification_progress={'_minion_revision': draft.revision}))
+        db.commit()
+        assert candidate(db, job, time.time()) is None
+        row = db.get(ReviewLibraryAuditRow, (job.id, 'pending'))
+        row.retry_at = 0
+        db.commit()
+        assert candidate(db, job, time.time()) == 'pending'
+        row.status = 'attention'
+        db.commit()
+        assert candidate(db, job, time.time()) is None
+
+
+def test_autonomous_recent_negative_burst_leaves_turn_for_other_work(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.review_minions import RECENT_NEGATIVE_BURST
+
+    jid = 'review_minion:owner'
+    current = datetime.now(timezone.utc)
+    with Session() as db:
+        store = StoreProfile(id='owner', provider='wb', name='Shop')
+        db.add_all([store, Account(id='owner', encrypted_token='unused'),
+                    Product(id='p', name='Product')])
+        set_setting(db, 'automation_schedule', {'enabled': True, 'drafts_enabled': True,
+                                               'autonomous_reviews': True})
+        db.flush()
+        for rid, rating, age in [('negative-' + str(i), 2, i + 1)
+                                for i in range(RECENT_NEGATIVE_BURST + 1)] + [
+                                    ('positive', 5, 0), ('archive', 1, 20)]:
+            db.add(Review(id=rid, wb_review_id=rid, product_id='p',
+                marketplace='wb', rating=rating, text='Review', status='manual_review',
+                created_at=(current - timedelta(days=age)).isoformat()))
+            db.flush()
+            db.add(Draft(id=rid, review_id=rid, text='Reply', original='Reply',
+                quality={'passed': False, 'text_issues': ['Needs repair']}))
+        enqueue(db, store)
+        db.commit()
+    inspect = AsyncMock(return_value={'status': 'attention'})
+    monkeypatch.setattr('app.review_library_audit.inspect_review', inspect)
+    for i in range(RECENT_NEGATIVE_BURST):
+        with Session() as db:
+            assert candidate(db, db.get(Job, jid), time.time()) == 'negative-' + str(i)
+        asyncio.run(run_step(jid))
+    with Session() as db:
+        job = db.get(Job, jid)
+        assert job.result['recent_negative_streak'] == RECENT_NEGATIVE_BURST
+        assert candidate(db, job, time.time()) == 'positive'
+    asyncio.run(run_step(jid))
+    with Session() as db:
+        job = db.get(Job, jid)
+        assert job.result['recent_negative_streak'] == 0
+        assert candidate(db, job, time.time()) == 'negative-' + str(RECENT_NEGATIVE_BURST)
