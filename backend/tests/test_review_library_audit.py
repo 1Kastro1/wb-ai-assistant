@@ -142,6 +142,130 @@ def test_minion_corrects_rejected_repair_with_same_independent_checks(monkeypatc
         assert (draft.text, draft.revision) == (corrected, 8)
 
 
+
+@pytest.mark.parametrize('variant', ['original', 'replacement', 'corrected'])
+def test_minion_retries_only_independent_check_after_outage(monkeypatch, variant):
+    from app.review_library_audit import inspect_review
+    from app.review_minions import enqueue
+    from app.db import Publication
+    from app.rule_execution import clear_verdicts
+
+    jid, rid = 'review_minion:wb', 'r-wb'
+    original = 'Добрый день! Спасибо за отзыв.'
+    prepared = 'Добрый день! Благодарим за подробный отзыв.'
+    corrected = 'Добрый день! Спасибо, что поделились опытом.'
+    primary = {'passed': True, 'checked': True, 'issues': [], 'semantic_groups': 5,
+               'verified_groups': 5}
+    quality = {'passed': True, 'owner_rules': primary,
+               'automatic_repair': {'contextual_generation': True}}
+    unavailable = {'status': 'unavailable', 'failure_code': 'timeout'}
+    rejected = {'status': 'attention', 'issues': ['Уточнить содержание ответа']}
+    clear = {'status': 'clear', 'issues': []}
+    with Session() as db:
+        seed(db)
+        review = db.get(Review, rid)
+        review.rating, review.text, review.status = 2, 'Не подошло', 'manual_review'
+        draft = db.get(Draft, 'd-wb')
+        draft.edits, draft.original = [], original
+        draft.quality = {'passed': False, 'owner_rules': {'status': 'pending', 'checked': False}}
+        if variant != 'original':
+            draft.quality = {'passed': False, 'owner_rules': {'technical_error': True}}
+        enqueue(db, db.get(StoreProfile, 'wb'))
+        set_setting(db, 'automation_schedule', {'enabled': True, 'drafts_enabled': True,
+                                               'autonomous_reviews': True})
+        db.commit()
+    monkeypatch.setattr('app.services.assess_reply', lambda *_: {'passed': True, 'issues': [], 'score': 96})
+    monkeypatch.setattr('app.owner_reply_policy.local_issues', lambda *_: [])
+    monkeypatch.setattr('app.learned_reply_templates.load_template', lambda *_, **__: None)
+    verify = AsyncMock(return_value=(original, primary))
+    monkeypatch.setattr('app.owner_reply_policy.enforce_owner_rules', verify)
+    repairs = [(prepared, quality), (corrected, quality)] if variant == 'corrected' else [(prepared, quality)]
+    repair = AsyncMock(side_effect=repairs)
+    monkeypatch.setattr('app.auto_review_repair.repair', repair)
+    certify = AsyncMock(side_effect=[rejected, unavailable, clear] if variant == 'corrected'
+                        else [unavailable, clear])
+    monkeypatch.setattr('app.review_autonomy.certify', certify)
+    target = {'original': original, 'replacement': prepared, 'corrected': corrected}[variant]
+    result = asyncio.run(inspect_review(jid, rid, Session, live_minion=True))
+    assert result['status'] == 'retry' and result['failure_code'] == 'supervisor_unavailable'
+    with Session() as db:
+        draft = db.get(Draft, 'd-wb')
+        row = db.get(ReviewLibraryAuditRow, (jid, rid))
+        assert (draft.text, draft.revision, draft.quality_passed) == (original, 7, False)
+        assert not draft.quality.get('delivery_evidence_key')
+        assert db.get(Review, rid).status == 'manual_review'
+        assert db.scalar(select(func.count()).select_from(Publication)) == 0
+        assert db.scalar(select(func.count()).select_from(VerifiedReplyText)) == 0
+        assert row.status == 'retry'
+        assert row.verification_progress['_minion_pending_supervisor']['text'] == target
+        assert row.verification_progress['_minion_pending_supervisor']['proof'] == primary
+    # New session and empty process-local cache: only the supervisor may run.
+    clear_verdicts()
+    verify.reset_mock()
+    repair.reset_mock()
+    verify.side_effect = AssertionError('Completed primary verification must not run again')
+    repair.side_effect = AssertionError('Completed replacement must not be generated again')
+    result = asyncio.run(inspect_review(jid, rid, Session, live_minion=True))
+    assert result['status'] == 'verified'
+    verify.assert_not_awaited()
+    repair.assert_not_awaited()
+    assert certify.await_args.args[4] == target
+    with Session() as db:
+        draft = db.get(Draft, 'd-wb')
+        row = db.get(ReviewLibraryAuditRow, (jid, rid))
+        assert draft.text == target and draft.quality_passed is True
+        assert draft.revision == (7 if variant == 'original' else 8)
+        assert row.status == 'ready_to_deliver'
+        assert '_minion_pending_supervisor' not in row.verification_progress
+        assert draft.quality['independent_review']['status'] == 'clear'
+
+
+@pytest.mark.parametrize('change', ['revision', 'review', 'product', 'model'])
+def test_minion_discards_supervisor_checkpoint_when_inputs_change(monkeypatch, change):
+    from app.review_library_audit import inspect_review
+    from app.review_minions import enqueue
+    from app import model_router
+
+    jid, rid = 'review_minion:wb', 'r-wb'
+    original = 'Добрый день! Спасибо за отзыв.'
+    proof = {'passed': True, 'checked': True, 'issues': []}
+    with Session() as db:
+        seed(db)
+        review = db.get(Review, rid)
+        review.rating, review.text, review.status = 2, 'Не подошло', 'manual_review'
+        draft = db.get(Draft, 'd-wb')
+        draft.edits, draft.original = [], original
+        draft.quality = {'passed': False, 'owner_rules': {'status': 'pending', 'checked': False}}
+        enqueue(db, db.get(StoreProfile, 'wb'))
+        set_setting(db, 'automation_schedule', {'enabled': True, 'drafts_enabled': True,
+                                               'autonomous_reviews': True})
+        db.commit()
+    monkeypatch.setattr('app.services.assess_reply', lambda *_: {'passed': True, 'issues': [], 'score': 96})
+    monkeypatch.setattr('app.owner_reply_policy.local_issues', lambda *_: [])
+    monkeypatch.setattr('app.learned_reply_templates.load_template', lambda *_, **__: None)
+    verify = AsyncMock(return_value=(original, proof))
+    monkeypatch.setattr('app.owner_reply_policy.enforce_owner_rules', verify)
+    certify = AsyncMock(return_value={'status': 'unavailable', 'failure_code': 'timeout'})
+    monkeypatch.setattr('app.review_autonomy.certify', certify)
+    assert asyncio.run(inspect_review(jid, rid, Session, live_minion=True))['failure_code'] == 'supervisor_unavailable'
+    with Session() as db:
+        if change == 'revision':
+            db.get(Draft, 'd-wb').revision += 1
+        elif change == 'review':
+            db.get(Review, rid).text = 'Новые сведения от покупателя'
+        elif change == 'product':
+            db.get(Product, 'p-wb').name = 'Другой товар'
+        db.commit()
+    if change == 'model':
+        monkeypatch.setattr(model_router, 'MODEL', 'different-primary:3b')
+    verify.reset_mock()
+    assert asyncio.run(inspect_review(jid, rid, Session, live_minion=True))['failure_code'] == 'supervisor_unavailable'
+    verify.assert_awaited_once()
+    with Session() as db:
+        assert db.get(Draft, 'd-wb').quality_passed is False
+        assert db.get(ReviewLibraryAuditRow, (jid, rid)).status == 'retry'
+
+
 def test_bounded_slices_rotate_markets_and_resume_saved_positions(monkeypatch):
     monkeypatch.setattr('app.owner_reply_policy.enforce_owner_rules',good)
     with Session() as db:seed(db);jid=start(db).id;db.commit()

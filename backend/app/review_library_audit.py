@@ -23,6 +23,22 @@ def publication_protected(db,review):
         Publication.status.in_(states)).limit(1)))
 
 
+def completed_rule_proof(proof):
+    return bool(isinstance(proof, dict) and proof.get('checked') is True
+                and proof.get('passed') is True and not proof.get('technical_error')
+                and not proof.get('continuation') and not proof.get('issues')
+                and not proof.get('violations'))
+
+
+def supervisor_candidate_key(text, review, product, rules, facts):
+    # Bind the saved primary verdict to the current exact context and the
+    # primary verifier's model profile, not just the visible reply text.
+    from .rule_execution import verification_key
+    from .model_router import ModelRouter
+    return verification_key(text, review, product, rules, facts,
+                            model_profile=ModelRouter().choose('OWNER_RULES'))
+
+
 def start(db):
     """Called with the queue consumer stopped. Caller commits activation."""
     from .automation_schedule import normalize_schedule
@@ -163,7 +179,32 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
             direct_repair = (live_minion and can_repair and saved_proof.get('technical_error')
                 and not (saved_proof.get('group_progress') or {}).get('completed'))
             pending_repair = None
-            if can_repair and not cached:
+            progress = (audit_previous.verification_progress or {}) if audit_previous else {}
+            supervisor_resume = progress.get('_minion_pending_supervisor') if autonomous and not templates_only else None
+            # This checkpoint is not delivery evidence. Reuse it only for the
+            # exact original draft and exact approved primary candidate.
+            resumed_supervisor = False
+            if (isinstance(supervisor_resume, dict) and draft
+                    and progress.get('_minion_revision') == draft.revision
+                    and supervisor_resume.get('draft_id') == draft.id
+                    and supervisor_resume.get('original_key') == key):
+                saved_text = supervisor_resume.get('text')
+                saved_verdict = supervisor_resume.get('proof')
+                repair_meta = supervisor_resume.get('automatic_repair')
+                if (isinstance(saved_text, str) and saved_text.strip()
+                        and completed_rule_proof(saved_verdict)
+                        and ((repair_meta is None and saved_text == answer)
+                             or (isinstance(repair_meta, dict) and can_repair))
+                        and supervisor_resume.get('candidate_key') == supervisor_candidate_key(
+                            saved_text, review, product, rules, facts)
+                        and assess(saved_text).get('passed') is True
+                        and not local_issues(saved_text, rules, review)):
+                    checked, verdict = saved_text, saved_verdict
+                    if repair_meta is not None:
+                        replacement = (saved_text, {**attach_rule_quality(assess(saved_text), saved_verdict),
+                            'automatic_repair': repair_meta})
+                    resumed_supervisor = True
+            if can_repair and not cached and not resumed_supervisor:
                 matched=load_template(db,review,product,rules,facts,assess)
                 if matched:
                     learned=matched
@@ -172,7 +213,9 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
                             'automatic_repair':{'version':'verified-template-reuse-1','case':'matched_template'}})
             if templates_only and not learned:return {'status':'unmatched'}
             template_reused=bool(learned) and not cached
-            if learned:checked,verdict=learned
+            if resumed_supervisor:
+                template_reused = bool(supervisor_resume.get('template_reused'))
+            elif learned:checked,verdict=learned
             elif resume or direct_repair:checked,verdict=answer,{'checked':True,'passed':False,'issues':defects}
             elif defects:
                 # A known local failure is sufficient to reject a saved reply.
@@ -242,9 +285,8 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
             if live_minion and active(db, review.marketplace) and not pending_repair:
                 candidate = replacement[0] if replacement else checked
                 candidate_proof = replacement[1]['owner_rules'] if replacement else verdict
-                if (candidate == answer or replacement) and assess(candidate).get('passed') is True and (
-                        candidate_proof.get('checked') is True and candidate_proof.get('passed') is True
-                        and not candidate_proof.get('technical_error') and not candidate_proof.get('issues')):
+                if ((candidate == answer or replacement) and assess(candidate).get('passed') is True
+                        and completed_rule_proof(candidate_proof)):
                     previous = (draft.quality or {}).get('independent_review') if draft else None
                     independent = await certify(review, product, rules, facts, candidate, previous)
                     if independent and independent.get('status') == 'attention' and can_repair:
@@ -255,19 +297,18 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
                         if repaired:
                             value, repaired_quality = repaired
                             proof = repaired_quality.get('owner_rules') or {}
-                            if (repaired_quality.get('passed') is True and proof.get('checked') is True
-                                    and proof.get('passed') is True and not proof.get('issues')):
+                            if (repaired_quality.get('passed') is True and completed_rule_proof(proof)
+                                    and assess(value).get('passed') is True):
+                                # Keep the exact corrected candidate even when
+                                # its independent check times out. It is not
+                                # committed to the draft until certification.
+                                replacement = (value, repaired_quality)
+                                checked, verdict = value, proof
+                                template_reused = False
                                 independent = await certify(review, product, rules, facts, value)
-                                if independent is None or independent.get('status') == 'clear':
-                                    replacement = (value, repaired_quality)
-                                    checked, verdict = value, proof
-                                    template_reused = False
                             elif technical_check(repaired_quality):
                                 pending_repair = {'text': value, 'proof': proof, 'original_key': key,
                                     'generated': repaired_quality['automatic_repair']['contextual_generation'], 'corrected': True}
-                    if independent and independent.get('status') == 'unavailable' and not pending_repair:
-                        return {'status':'retry', 'failure_code':'supervisor_unavailable',
-                                'issues':['Независимая модель временно недоступна; отправка отложена.']}
                     if independent and independent.get('status') == 'attention' and not pending_repair:
                         independent_issues = independent.get('issues') or ['Независимая проверка отклонила ответ']
                         # Keep original text and no approval for the rejected replacement.
@@ -288,6 +329,34 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
                 return {'status':'retry','issues':['Контекст изменился во время проверки']}
             if live_minion and (published(review) or review.manual or review.safety_critical or review.risk != 'NORMAL'):
                 return {'status': 'attention', 'issues': ['Случай требует личной проверки']}
+            if independent and independent.get('status') == 'unavailable' and not pending_repair:
+                # The primary check succeeded. Retain its exact proof only
+                # after the ordinary locked revision/context checks above.
+                # Never change draft text, quality, library or send state.
+                candidate = replacement[0] if replacement else checked
+                candidate_proof = replacement[1]['owner_rules'] if replacement else verdict
+                message = 'Независимая модель временно недоступна; отправка отложена.'
+                if ((candidate == current_answer or replacement) and completed_rule_proof(candidate_proof)
+                        and (not replacement or not manually_edited(draft))):
+                    row = db.get(ReviewLibraryAuditRow, (job_id, rid))
+                    if row is None:
+                        row = ReviewLibraryAuditRow(job_id=job_id, review_id=rid)
+                        db.add(row)
+                    row.status = 'retry'
+                    row.input_key = key
+                    row.template_id = ''
+                    row.issues = [message]
+                    row.updated_at = now()
+                    row.verification_progress = {'_minion_revision': draft.revision,
+                        '_minion_pending_supervisor': {
+                            'draft_id': draft.id, 'original_key': key, 'text': candidate,
+                            'candidate_key': supervisor_candidate_key(candidate, review, product, fresh_rules, fresh_facts),
+                            'proof': candidate_proof,
+                            'automatic_repair': replacement[1]['automatic_repair'] if replacement else None,
+                            'template_reused': template_reused}}
+                    db.commit()
+                return {'status':'retry', 'failure_code':'supervisor_unavailable',
+                        'input_key':key, 'issues':[message]}
             if pending_repair:
                 row = db.get(ReviewLibraryAuditRow, (job_id, rid))
                 if row is None:
