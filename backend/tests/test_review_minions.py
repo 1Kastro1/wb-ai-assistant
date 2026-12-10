@@ -267,7 +267,8 @@ def test_minion_content_findings_use_existing_case_learning(monkeypatch, learnin
 
 @pytest.mark.parametrize('provider', ['wb', 'ozon', 'yandex'])
 @pytest.mark.parametrize('status', ['manual_review', 'draft_ready'])
-def test_autonomy_recovers_pending_nontechnical_negative_without_approving_it(provider, status):
+@pytest.mark.parametrize('rating', [1, 2, 3, 4, 5])
+def test_autonomy_recovers_pending_nontechnical_text_without_approving_it(provider, status, rating):
     from app.scheduled_publication import candidate_query
 
     with Session() as db:
@@ -279,7 +280,7 @@ def test_autonomy_recovers_pending_nontechnical_negative_without_approving_it(pr
                                        ('answered', True, False),
                                        ('reserved', False, True)]:
             db.add(Review(id=rid, wb_review_id=rid, product_id='p',
-                marketplace=provider, rating=2, text='Not as expected',
+                marketplace=provider, rating=rating, text='Detailed feedback',
                 status=status, is_answered=answered))
             db.flush()
             db.add(Draft(id=rid, review_id=rid, text='Thank you for your feedback.',
@@ -288,6 +289,14 @@ def test_autonomy_recovers_pending_nontechnical_negative_without_approving_it(pr
             if reserved:
                 db.add(Publication(id='reservation', review_id=rid,
                     action_id='existing', status='uncertain'))
+        # A nontechnical pending rating-only positive is not a textual
+        # review; do not broaden the existing blank-review lane.
+        db.add(Review(id='blank-positive', wb_review_id='blank-positive', product_id='p',
+            marketplace=provider, rating=5, text='   ', status=status))
+        db.flush()
+        db.add(Draft(id='blank-positive', review_id='blank-positive', text='Thank you.',
+            original='Thank you.', quality={'passed': False, 'owner_rules': {
+                'status': 'pending', 'checked': False}}))
         enqueue(db, store)
         schedule = {'enabled': True, 'drafts_enabled': True, 'publication_low_ratings': True,
                     'publication_all_low_ratings': True}
@@ -338,7 +347,8 @@ def test_autonomous_recent_negative_burst_leaves_turn_for_other_work(monkeypatch
                 created_at=(current - timedelta(days=age)).isoformat()))
             db.flush()
             db.add(Draft(id=rid, review_id=rid, text='Reply', original='Reply',
-                quality={'passed': False, 'text_issues': ['Needs repair']}))
+                quality={'passed': False, 'owner_rules': {'status': 'pending', 'checked': False}}
+                if rid == 'positive' else {'passed': False, 'text_issues': ['Needs repair']}))
         enqueue(db, store)
         db.commit()
     inspect = AsyncMock(return_value={'status': 'attention'})
