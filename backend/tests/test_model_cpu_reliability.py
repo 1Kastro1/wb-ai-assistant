@@ -64,3 +64,80 @@ def test_archive_keeps_direct_checks_imports_and_sends_dispatchable():
                 assert job.id==expected
             job.status='completed';db.commit()
         assert next_job(db) is None
+
+
+@pytest.mark.parametrize('mode,predict', [('economy', 256), ('normal', 768), ('quality', 1536)])
+def test_primary_generation_shares_the_rule_verifier_runner(monkeypatch, mode, predict):
+    from app.integrations import OllamaProvider, guard
+    from app import model_router
+    from app.db import set_setting
+
+    monkeypatch.setattr(model_router, 'MODEL', 'qwen2.5:3b')
+    monkeypatch.setattr(model_router, 'SUPERVISOR_MODEL', 'qwen3:1.7b')
+    with Session() as db:
+        set_setting(db, 'performance_mode', mode)
+        db.commit()
+    call = AsyncMock(return_value={'message': {'content': '{}'}})
+    monkeypatch.setattr(guard, 'request', call)
+    provider = OllamaProvider()
+    messages = [{'role': 'user', 'content': 'Полный текст отзыва и подтверждённые сведения.'}]
+    for task in ('STANDARD', 'FAST', 'OWNER_RULES', 'REPLY_SUPERVISOR'):
+        asyncio.run(provider.chat(messages, task=task))
+    bodies = [item.kwargs['body'] for item in call.await_args_list]
+    assert [body['model'] for body in bodies] == ['qwen2.5:3b']*3 + ['qwen3:1.7b']
+    assert [body['options']['num_ctx'] for body in bodies] == [16384, 16384, 16384, 8192]
+    assert [body['options']['num_predict'] for body in bodies] == [predict, 256, 512, 256]
+    assert all(body['messages'][0]['content'] == messages[0]['content'] + '\\n/no_think'
+               for body in bodies)
+    assert messages == [{'role': 'user', 'content': 'Полный текст отзыва и подтверждённые сведения.'}]
+
+
+def test_model_request_timings_are_numeric_and_never_log_customer_data(monkeypatch, caplog):
+    import logging
+    from app.integrations import OllamaProvider, guard
+
+    secret = 'private customer message and credential'
+    call = AsyncMock(return_value={
+        'message': {'content': secret},
+        'load_duration': 7_250_000_000, 'prompt_eval_count': 2605,
+        'prompt_eval_duration': 209_000_000_000,
+        'eval_count': 125, 'eval_duration': 40_000_000_000,
+        'total_duration': 256_250_000_000, 'done_reason': 'stop'})
+    monkeypatch.setattr(guard, 'request', call)
+    with caplog.at_level(logging.INFO, logger='app.model_request_metrics'):
+        result = asyncio.run(OllamaProvider().chat(
+            [{'role': 'user', 'content': secret}], task='OWNER_RULES'))
+    assert result == secret
+    assert 'phase=owner_rules outcome=response context=16384' in caplog.text
+    assert 'http_timeout_s=120' in caplog.text
+    assert 'load_s=7.25 prompt_tokens=2605 prompt_s=209.0' in caplog.text
+    assert 'output_tokens=125 output_s=40.0 total_s=256.25 done_reason=stop' in caplog.text
+    assert secret not in caplog.text
+
+
+@pytest.mark.parametrize('failure,outcome', [
+    (TimeoutError, 'timeout'), (ValueError, 'request_error'),
+    (asyncio.CancelledError, 'cancelled')])
+def test_model_request_failures_are_logged_without_swallowing_them(monkeypatch, caplog, failure, outcome):
+    from app.integrations import OllamaProvider, guard
+
+    secret = 'private exception and prompt'
+    call = AsyncMock(side_effect=failure(secret))
+    monkeypatch.setattr(guard, 'request', call)
+    with pytest.raises(failure):
+        asyncio.run(OllamaProvider().chat([{'role': 'user', 'content': secret}],
+                                          task='OWNER_RULES'))
+    assert 'phase=owner_rules outcome=' + outcome in caplog.text
+    assert 'load_s=- prompt_tokens=- prompt_s=-' in caplog.text
+    assert secret not in caplog.text
+    assert call.await_count == 1
+
+
+def test_invalid_or_missing_ollama_timing_fields_do_not_leak_or_break_metrics(caplog):
+    from app.model_request_metrics import log_request
+    secret = 'private value'
+    log_request('OWNER_RULES', 16384, 45, 240, 'response', {
+        'load_duration': secret, 'eval_count': True, 'prompt_eval_count': -1,
+        'prompt_eval_duration': 2**64, 'done_reason': secret})
+    assert 'load_s=- prompt_tokens=- prompt_s=- output_tokens=- output_s=- total_s=- done_reason=-' in caplog.text
+    assert secret not in caplog.text
