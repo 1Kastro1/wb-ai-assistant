@@ -42,7 +42,7 @@ async def repair(review, product, rules, facts, assess, *, local_only=False, gen
         # already fails local content checks. Generate one contextual repair,
         # then run the ordinary independent rule/fact verification below.
         from .integrations import ollama
-        from .model_context import draft_messages
+        from .model_context import draft_messages, compact_review_candidate
         from .rule_execution import select_rules
         from .owner_reply_policy import context_constraints
         from .reply_policy import generation_policy
@@ -60,6 +60,10 @@ async def repair(review, product, rules, facts, assess, *, local_only=False, gen
         # actual request and its outer cancellation using the same estimate.
         from httpx import TimeoutException
         seconds = repair_generation_seconds(messages, generation_seconds) if generation_seconds else None
+        if generation_seconds:
+            # Keep the existing allowance, but spend it on a focused candidate.
+            # The frozen candidate is verified with every original rule below.
+            messages = compact_review_candidate(messages)
         options = {'timeout_seconds': seconds} if seconds else {}
         budget = GenerationBudget(seconds) if seconds else GenerationBudget()
         try:
