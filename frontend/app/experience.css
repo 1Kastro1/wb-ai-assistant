@@ -1,0 +1,436 @@
+/* Workspace redesign. Scoped to the live shell; legacy component states and
+   controls are retained. The final layer owns layout, tokens and micro-motion. */
+:root {
+  --exp-bg:#f3f5fa;
+  --exp-surface:#fff;
+  --exp-text:#252b43;
+  --exp-muted:#5e6a80;
+  --exp-border:#dfe4ee;
+  --exp-purple:#7049c6;
+  --exp-purple-soft:#f0ebfb;
+  --exp-green:#22785d;
+  --exp-amber:#936321;
+  --exp-radius:17px;
+  --exp-gap:16px;
+  --exp-shadow:0 2px 6px #252b4305,0 12px 34px -24px #29234630;
+  --exp-ease:cubic-bezier(.2,.7,.25,1);
+}
+.shell.experience-shell {
+  --sidebar-width:248px;
+  --line:var(--exp-border);
+  --border:var(--exp-border);
+  --ink:var(--exp-text);
+  --muted:var(--exp-muted);
+  --secondary:var(--exp-muted);
+  --purple:var(--exp-purple);
+  --accent:var(--exp-purple);
+  color:var(--exp-text);
+  display:grid;
+  grid-template-columns:var(--sidebar-width) minmax(0,1fr);
+  align-items:start;
+  min-height:100dvh;
+  background:var(--exp-bg);
+}
+.shell.experience-shell:has(>.sidebar.is-collapsed) {--sidebar-width:76px}
+.experience-shell .workspace-atmosphere {background:#f3f5fa}
+.experience-shell .ambient {opacity:.55}
+.experience-shell .ambient-grid {opacity:.2}
+.shell.experience-shell>.main,
+.shell.experience-shell:has(>.sidebar.is-collapsed)>.main {
+  width:100%;min-width:0;margin:0;
+}
+.shell.experience-shell>.main>.body {
+  width:100%;max-width:1600px;min-width:0;
+  padding:clamp(18px,2.1vw,30px) clamp(16px,2.4vw,36px) 48px;
+  container:workspace-content / inline-size;
+}
+.experience-shell .body>section,.experience-shell .body>div {min-width:0;max-width:100%}
+
+/* Sidebar and toolbar are separate, bounded layout regions. */
+.shell.experience-shell>.sidebar,.shell.experience-shell>.sidebar.is-collapsed {
+  position:sticky;inset:auto;top:0;width:100%;height:100dvh;min-height:0;
+  overflow:auto;overscroll-behavior:contain;
+  padding:18px 13px 15px;align-items:stretch;
+  background:linear-gradient(155deg,#211f36,#2b2644 67%,#30284b);
+  border:0;border-right:1px solid #39324f;
+  box-shadow:inset -1px 0 #ffffff08;
+  scrollbar-width:thin;
+}
+.shell.experience-shell>.sidebar.is-collapsed {padding:16px 8px;align-items:center}
+.experience-shell .sidebar .sidebar-brand-row {margin:0 0 18px;align-items:center;min-width:0}
+.experience-shell .sidebar .brand {min-width:0;gap:9px}
+.experience-shell .sidebar .brand-mark {width:38px;height:38px;flex:none}
+.experience-shell .sidebar.is-collapsed .brand-mark {width:32px;height:32px}
+.experience-shell .sidebar .brand b {font-size:13px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+.experience-shell .sidebar .sidebar-toggle {min-height:34px;min-width:34px;border-radius:9px}
+.experience-shell .sidebar .profile-menu {margin:0 0 10px}
+.experience-shell .sidebar .profile-menu summary {min-width:0}
+.experience-shell .sidebar .profile-menu .sidebar-copy {flex:1;min-width:0;overflow-wrap:anywhere}
+.experience-shell .sidebar .nav-label {margin:15px 6px 6px;padding:0;font-size:10px;color:#b9b2ce;line-height:1.5;letter-spacing:1.2px}
+.experience-shell .sidebar .market-switcher {display:grid;gap:5px;margin:0 0 4px;min-width:0}
+.shell.experience-shell .sidebar .market-switcher button {min-width:0;width:100%;min-height:58px;margin:0;padding:9px;gap:9px;border-radius:11px}
+.experience-shell .sidebar .market-copy {flex:1;min-width:0}
+.experience-shell .sidebar .market-copy b,.experience-shell .sidebar .market-copy small {overflow-wrap:anywhere;white-space:normal;line-height:1.4}
+.experience-shell .sidebar .market-copy b {font-size:13px}
+.experience-shell .sidebar .market-symbol {flex:none}
+.experience-shell .sidebar .market-connection {flex:none}
+.shell.experience-shell .sidebar .market-switcher button.active {border-color:#bca2ef70;background:#ffffff0d;box-shadow:inset 3px 0 #bba2ef}
+.experience-shell .sidebar nav {display:flex;flex-direction:column;min-width:0;gap:3px;flex:none}
+.shell.experience-shell .sidebar nav button {
+  min-height:41px;width:100%;min-width:0;gap:10px;padding:9px 10px;
+  margin:0;border-radius:9px;box-shadow:none;
+  transition:background-color .18s,color .18s,box-shadow .18s;
+}
+.shell.experience-shell .sidebar nav button:hover {transform:none;background:#ffffff0d}
+.shell.experience-shell .sidebar nav button.active {background:#7854ca;color:#fff;box-shadow:inset 0 1px #ffffff18,0 4px 14px #18122635}
+.experience-shell .sidebar nav button .nav-copy {min-width:0;flex:1;font-size:13px;overflow-wrap:anywhere;line-height:1.45}
+.experience-shell .sidebar nav button .nav-icon {flex:none}
+.experience-shell .sidebar nav button em {flex:none;min-width:20px;text-align:center}
+.shell.experience-shell .sidebar.is-collapsed nav button {justify-content:center;padding:10px 6px}
+.shell.experience-shell .sidebar.is-collapsed .market-switcher button {justify-content:center;padding:8px 4px}
+.experience-shell .sidebar .sidebar-bottom {flex:none;margin-top:auto;padding:16px 4px 0}
+.shell.experience-shell>.main>header.experience-topbar {
+  position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;
+  grid-template-areas:"crumb account" "status status";align-items:center;
+  gap:10px 16px;width:100%;height:auto;min-height:0;
+  padding:14px clamp(16px,2.4vw,36px);background:#fff;border:0;border-bottom:1px solid var(--exp-border);
+  box-shadow:0 4px 16px #232b4304;backdrop-filter:none;
+}
+.shell.experience-shell .experience-topbar>.workspace-breadcrumb {grid-area:crumb;min-width:0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.experience-topbar .workspace-breadcrumb>.muted {font-size:12px;color:var(--exp-muted)}
+.experience-topbar .workspace-breadcrumb b {font-size:15px;line-height:1.5;overflow-wrap:anywhere}
+.shell.experience-shell .experience-topbar>.header-status {
+  grid-area:status;display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;
+  gap:7px;min-width:0;width:100%;margin:0;
+}
+.shell.experience-shell .experience-topbar>.header-account {grid-area:account;display:flex;justify-content:flex-end;align-items:center;gap:7px;min-width:0;max-width:100%;padding:0;margin:0;border:0}
+.shell.experience-shell .experience-topbar .header-status>button,.shell.experience-shell .experience-topbar .header-account>button {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:0;max-width:100%;
+  min-height:36px;padding:7px 11px;border-radius:9px;font-size:12px;line-height:1.4;white-space:normal;
+}
+.shell.experience-shell .experience-topbar .header-status>.pill:not(.green) {display:inline-flex;white-space:normal;min-height:30px}
+.experience-topbar .notification-button svg,.experience-motion-toggle svg {width:17px;height:17px;flex:none}
+.experience-topbar .experience-motion-toggle {color:#6243a3;background:#f8f5fe;border-color:#e6dff3}
+.experience-topbar .experience-motion-toggle[aria-pressed=false] {color:#667084;background:#f5f6f9;border-color:var(--exp-border)}
+
+/* Unified page hierarchy, controls and cards. Keep grids intrinsic-safe. */
+.shell.experience-shell .body h1 {font-size:clamp(25px,2.3vw,34px);line-height:1.2;font-weight:730;letter-spacing:-.04em;margin:0 0 7px;text-wrap:pretty;color:var(--exp-text)}
+.shell.experience-shell .body h2 {font-size:clamp(19px,1.8vw,25px);line-height:1.35;font-weight:680;letter-spacing:-.025em}
+.shell.experience-shell .body h3 {line-height:1.4;text-wrap:pretty;overflow-wrap:anywhere}
+.experience-shell .body .eyebrow {color:#7757ae;font-size:10px;letter-spacing:1.5px;margin:0 0 8px}
+.experience-shell .body .muted {color:var(--exp-muted);line-height:1.6}
+.shell.experience-shell .body .section-title {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 18px;
+  margin:0 0 18px;min-width:0;
+}
+.experience-shell .section-title>div:first-child {flex:1 1 240px;min-width:0}
+.experience-shell .section-title>div:first-child>p {margin:6px 0 0;max-width:780px}
+.experience-shell .section-title>.button-row {flex:0 1 auto}
+.shell.experience-shell .body .card,.shell.experience-shell .body .metric {
+  border-radius:var(--exp-radius);border-color:var(--exp-border);background:var(--exp-surface);box-shadow:var(--exp-shadow);
+  min-width:0;max-width:100%;
+}
+.shell.experience-shell .body .card .card {box-shadow:none;background:#fafbfe}
+.experience-shell .card-heading {min-width:0;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.experience-shell .card-heading>div {min-width:0}
+.experience-shell .card p,.experience-shell .card li,.experience-shell .card dd,
+.experience-shell .card blockquote,.experience-shell .message-content,.experience-shell .review-meta,
+.experience-shell .activity-content,.experience-shell .rule-short,.experience-shell .library-answer {overflow-wrap:anywhere}
+.experience-shell .card h3 {margin-top:0}
+.experience-shell .button-row,.experience-shell .toolbar {min-width:0;max-width:100%;flex-wrap:wrap}
+.experience-shell .button-row>button,.experience-shell .toolbar>button,
+.experience-shell .body button {max-width:100%;overflow-wrap:anywhere}
+.experience-shell .body button:not(:disabled):hover,.experience-shell .body button:not(:disabled):active,
+.experience-shell .experience-topbar button:not(:disabled):hover,.experience-shell .experience-topbar button:not(:disabled):active {transform:none}
+.shell.experience-shell button {transition:background-color .18s,border-color .18s,color .18s,box-shadow .18s,opacity .18s}
+.shell.experience-shell button.primary {background:#7049c6;border-color:#7049c6;color:#fff;box-shadow:0 4px 12px #7049c620}
+.shell.experience-shell button.primary:hover:not(:disabled) {background:#603bb5;border-color:#603bb5;transform:none}
+.shell.experience-shell input:not([type=checkbox]):not([type=radio]),.shell.experience-shell select,.shell.experience-shell textarea {min-width:0;max-width:100%;border-radius:10px;border-color:#dbe0ea}
+.shell.experience-shell input:focus,.shell.experience-shell textarea:focus,.shell.experience-shell select:focus {border-color:#946ddd;box-shadow:0 0 0 3px #946ddd20}
+.experience-shell .body .toolbar:not(.review-search-toolbar) {padding:10px;background:#fff;border:1px solid var(--exp-border);border-radius:13px;gap:9px}
+.experience-shell .toolbar>input {min-width:0;flex:1 1 210px}
+.experience-shell .toolbar>select {min-width:0;max-width:100%;flex:0 1 190px}
+.experience-shell .toolbar>button {flex:none}
+.experience-shell .body .segmented {display:flex;flex-wrap:wrap;gap:5px;max-width:100%;background:#eef0f6;border:1px solid var(--exp-border);border-radius:11px}
+.experience-shell .body .segmented button {flex:0 1 auto;min-width:0;max-width:100%;white-space:normal;font-size:13px}
+.experience-shell .body .segmented button[aria-pressed=true],.experience-shell .body .segmented button[aria-selected=true] {background:#fff;color:#5d35ae;border-color:#e1d7f4;box-shadow:0 2px 8px #2c224411}
+.experience-shell .body .metrics {grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px}
+.experience-shell .body .metric {min-height:100px;padding:16px 18px;display:flex;justify-content:center;gap:5px}
+.experience-shell .body .metric:before {background:#a78bdc;top:17%;bottom:17%}
+.experience-shell .body .metric strong {font-size:clamp(24px,2.5vw,32px);line-height:1.15;letter-spacing:-.035em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.experience-shell .body .metric span,.experience-shell .body .metric small {line-height:1.5}
+.experience-shell .body .library-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+.experience-shell .body .library-metrics>.card {margin:0}
+/* Establish a containing block for visually hidden headers and other
+   positioned table descendants: they must not extend the document width. */
+.experience-shell .table-wrap,.experience-shell .product-table {position:relative;display:block;width:100%;min-width:0;max-width:100%;overflow:auto;overscroll-behavior-x:contain}
+.experience-shell .product-library {width:100%;min-width:0;max-width:100%}
+.experience-shell .product-table:focus-visible {outline:2px solid #7955cc;outline-offset:2px}
+.experience-shell .table-wrap table {min-width:100%}
+.experience-shell .table-wrap th,.experience-shell .table-wrap td {overflow-wrap:anywhere}
+.experience-shell .product-table table {min-width:590px}
+.experience-shell .product-table th {background:#f5f6fa;color:#505a71}
+.experience-shell .product-table th:nth-child(2),.experience-shell .product-table td:nth-child(2) {display:table-cell}
+.experience-shell .product-table td:last-child,.experience-shell .product-table th:last-child {width:100px}
+.experience-shell .product-table td:last-child button {white-space:nowrap}
+.experience-shell .product-table td {border-color:#edf0f5}
+.experience-shell .product-table tr:hover td {background:#faf9fd}
+.experience-shell .product-table-title {min-width:0;max-width:100%;text-align:left}
+.experience-shell .product-table-title>span {min-width:0}
+.experience-shell .product-table-title b {overflow-wrap:anywhere}
+.experience-shell .body .empty {background:#fafbfe;border:1px dashed #dce1ec;border-radius:14px}
+
+/* Home: a compact dark feature surface with an animated decorative orbit,
+   readable data panels and contained chart controls. */
+.shell.experience-shell .home-dashboard .experience-hero {
+  position:relative;isolation:isolate;overflow:hidden;
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(160px,250px);
+  align-items:center;gap:20px;padding:clamp(20px,3vw,34px);margin:0 0 18px;
+  min-height:0;border:1px solid #544675;border-radius:21px;
+  background:radial-gradient(ellipse at 93% 20%,#7458bd70,transparent 58%),linear-gradient(125deg,#2c2549 4%,#463266 65%,#3c4362);
+  box-shadow:0 15px 36px -24px #2d244f80;
+}
+.experience-shell .experience-hero .home-welcome-copy {min-width:0;position:relative;z-index:1}
+.experience-kicker {display:flex;align-items:center;gap:8px;color:#ded3f4;font-size:10px;font-weight:650;letter-spacing:1.5px}
+.experience-status-dot {width:8px;height:8px;background:#b9ead7;border-radius:50%;box-shadow:0 0 0 4px #b9ead715;flex:none}
+.shell.experience-shell .home-dashboard .experience-hero h1 {font-size:clamp(26px,3vw,40px);line-height:1.15;color:white;margin:13px 0 9px;letter-spacing:-.04em}
+.shell.experience-shell .home-dashboard .experience-hero p {color:#e1d9ee;font-size:14px;line-height:1.6;max-width:520px;margin:0}
+.experience-market-tags {display:flex;flex-wrap:wrap;gap:7px;margin:18px 0 0}
+.experience-market-tags>span {display:inline-flex;align-items:center;gap:6px;padding:6px 9px;background:#ffffff0d;border:1px solid #ffffff25;border-radius:9px;font-size:11px;color:#f5f0ff;white-space:nowrap}
+.experience-market-mark {display:grid;place-items:center;min-width:22px;height:22px;border-radius:6px;font-style:normal;font-size:11px;font-weight:750;color:#fff}
+.experience-market-mark.wb {background:#a543be}
+.experience-market-mark.ozon {background:#3979e7}
+.experience-market-mark.yandex {background:#ce4c5c}
+.shell.experience-shell .home-dashboard .experience-hero .home-welcome-actions {position:relative;display:flex;flex-direction:column;align-items:center;gap:9px;min-width:0;margin:0;z-index:1}
+.experience-hero-orbit {position:relative;display:grid;place-items:center;width:108px;height:108px;margin:0 0 3px;isolation:isolate}
+.experience-hero-orbit i {position:absolute;inset:2px;border:1px solid #d6c6ff55;border-radius:50%;pointer-events:none}
+.experience-hero-orbit i:nth-child(2) {inset:12px;border-style:dashed;animation:experience-orbit 36s linear infinite}
+.experience-hero-orbit i:nth-child(3) {inset:23px;background:#bea6fa15}
+.experience-hero-orbit>span {display:grid;place-items:center;width:48px;height:48px;border:1px solid #ffffff60;border-radius:14px;background:#a485e94a;color:#fff}
+.experience-hero-orbit svg {width:25px;height:25px}
+.shell.experience-shell .home-dashboard .experience-hero .home-welcome-actions .action-button {min-width:0;width:min(100%,200px);min-height:43px;padding:9px 12px;background:#fff;color:#57359b;border:1px solid #e4d9fa;border-radius:10px;box-shadow:none}
+.shell.experience-shell .home-dashboard .experience-hero .home-welcome-actions .action-button[data-state=success] {background:#ecf9f1;color:#216b4c}
+.shell.experience-shell .home-dashboard .experience-hero .home-welcome-actions .action-button[data-state=error] {background:#fff1f0;color:#9e3947}
+.experience-hero .home-welcome-actions>small {color:#ded5ee;font-size:11px;text-align:center}
+.shell.experience-shell .home-incoming,.shell.experience-shell .server-work {border-color:var(--exp-border);border-radius:var(--exp-radius);box-shadow:var(--exp-shadow);margin:0 0 18px}
+.experience-shell .incoming-header {flex-wrap:wrap;min-width:0;gap:12px}
+.experience-shell .incoming-heading-copy {flex:1 1 200px;min-width:0}
+.experience-shell .incoming-controls {max-width:100%;min-width:0}
+.experience-shell .incoming-modes,.experience-shell .incoming-periods {max-width:100%;min-width:0}
+.experience-shell .incoming-modes button,.experience-shell .incoming-periods button {white-space:normal;min-width:0}
+.experience-shell .incoming-counts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:440px;gap:10px;margin:18px 0 12px}
+.experience-shell .incoming-count {background:#f8f7fd;border:1px solid #e9e5f3;border-radius:11px;padding:12px 15px;min-width:0}
+.experience-shell .incoming-count:nth-child(2) {background:#f3faf7;border-color:#dfede6}
+.experience-shell .incoming-count>span {line-height:1.4;font-size:12px}
+.experience-shell .incoming-count strong {font-size:31px;overflow-wrap:anywhere}
+.experience-shell .incoming-plot {min-height:208px}
+.experience-shell .incoming-plot .incoming-area,.experience-shell .incoming-series {animation:experience-data-in .3s ease-out both}
+.experience-shell .incoming-market-grid,.experience-shell .market-processes {gap:12px;align-items:stretch}
+.experience-shell .incoming-market {background:#faf9fd;border:1px solid #e7e4f0;border-radius:13px;padding:14px}
+.experience-shell .incoming-market-title {align-items:center}
+.experience-shell .incoming-market-title>div {min-width:0}
+.experience-shell .incoming-market-values button {min-height:36px}
+.experience-shell .incoming-footer {flex-wrap:wrap}
+.experience-shell .incoming-sync {min-width:0;max-width:100%;overflow-wrap:anywhere}
+.experience-shell .server-work .market-process {border-radius:13px;min-width:0}
+.experience-shell .server-work .market-process-title>div {min-width:0}
+.experience-shell .server-work .process-primary-stat {background:#f5f2fb}
+.experience-shell .server-work .process-current i {animation:experience-status-pulse 2s ease-in-out infinite}
+.experience-shell .work-overview-totals strong {overflow-wrap:anywhere}
+
+/* Reviews, questions and other work lists. Information stays readable even
+   with long product names, long feedback and large counts. */
+.experience-shell .reviews-heading,.experience-shell .reviews-filter-bar {min-width:0}
+.experience-shell .reviews-title-row,.experience-shell .reviews-heading-footer {flex-wrap:wrap;gap:10px}
+.experience-shell .reviews-title {min-width:0;flex-wrap:wrap}
+.experience-shell .reviews-heading-actions {max-width:100%;min-width:0;justify-content:flex-start}
+.shell.experience-shell .reviews-filter-bar {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px;border:1px solid var(--exp-border);border-radius:14px;background:#fff}
+.experience-shell .review-answer-tabs {display:flex;flex-wrap:wrap;max-width:100%;min-width:0;width:fit-content}
+.experience-shell .review-answer-tabs button {white-space:normal;min-width:0}
+.experience-shell .reviews-filter-bar .review-search-toolbar {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
+.experience-shell .review-search-toolbar>input {min-width:0;width:100%}
+.experience-shell .review-search-toolbar>.review-filters>.filter-tags {grid-column:1 / 3;max-width:100%;min-width:0}
+.experience-shell .review-search-toolbar>.review-filters>.link {white-space:normal}
+.experience-shell .selection-toolbar {min-width:0;flex-wrap:wrap;align-items:center;gap:10px}
+.experience-shell .selection-toolbar>.button-row {max-width:100%}
+.experience-shell .review-list {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.shell.experience-shell .body .compact-review.card {margin:0;padding:18px;border-left:3px solid #9aabc9;box-shadow:0 2px 8px #232b4307;transition:border-color .18s,box-shadow .18s}
+.shell.experience-shell .body .compact-review.negative {border-left-color:#d5a25d}
+.shell.experience-shell .body .compact-review.positive {border-left-color:#70a99a}
+.shell.experience-shell .body .compact-review.question-card {border-left-color:#a68ad7}
+.shell.experience-shell .body .compact-review:has(.review-head input:checked) {border-color:#bba2ed;border-left-color:#8256d1;box-shadow:0 0 0 2px #8256d115}
+.experience-shell .compact-review .review-head {display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.experience-shell .compact-review .review-head>.check {flex:1 1 260px;min-width:0;max-width:100%}
+.experience-shell .review-product,.experience-shell .review-product-copy {min-width:0;max-width:100%}
+.experience-shell .review-product-copy b {overflow-wrap:anywhere}
+.experience-shell .review-head-state {flex:0 1 auto;max-width:100%;min-width:0;flex-wrap:wrap;padding:0}
+.experience-shell .review-head .pill {white-space:normal;max-width:100%;overflow-wrap:anywhere}
+.experience-shell .review-expand>summary {min-width:0;gap:10px;align-items:center}
+.experience-shell .review-preview {min-width:0;overflow-wrap:anywhere}
+.experience-shell .review-open-label {flex:none;white-space:normal;text-align:right}
+.experience-shell .review-content.has-text {grid-template-columns:minmax(0,.85fr) minmax(0,1.25fr);gap:14px}
+.experience-shell .review-content>*,.experience-shell .draft {min-width:0;max-width:100%}
+.experience-shell .review-text,.experience-shell .published-reply {white-space:pre-wrap;overflow-wrap:anywhere}
+.experience-shell .draft-actions {flex-wrap:wrap;min-width:0;max-width:100%}
+.experience-shell .draft-actions button {max-width:100%;white-space:normal}
+.experience-shell .body .activity-feed {border-radius:14px;border-color:var(--exp-border);background:#fff}
+.experience-shell .activity-entry {min-width:0;align-items:flex-start}
+.experience-shell .activity-content {flex:1;min-width:0}
+.experience-shell .activity-entry-head {flex-wrap:wrap;gap:4px 10px}
+.experience-shell .body .notification-card {border-left-width:3px}
+.experience-shell .body .notification-card.has-unread {border-left-color:#9670d7;background:#fdfbff}
+.experience-shell .body .notification-card.has-unread.is-error {border-left-color:#d4a15b}
+.experience-shell .notification-card .card-heading h3 {min-width:0;overflow-wrap:anywhere}
+.experience-shell .body .rules-layout {grid-template-columns:minmax(0,1.4fr) minmax(280px,1fr);gap:16px}
+.experience-shell .rules-layout>* {min-width:0;max-width:100%}
+.experience-shell .rules-layout .rule-preview {top:18px;border-top:3px solid #b39add}
+.experience-shell .body .library-case blockquote {margin:12px 0;padding:12px 14px;background:#f7f8fb;border-radius:10px;border-left:3px solid #d6dceb}
+
+/* Chat, details and modal dialogs retain their own scrolling regions. */
+.shell.experience-shell .body .assistant-layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,285px);height:auto;min-height:0;gap:16px;align-items:start}
+.shell.experience-shell .assistant-layout .chat {height:clamp(480px,calc(100dvh - 195px),860px);min-width:0;min-height:0;padding:18px;border:1px solid var(--exp-border);border-radius:17px;background:#fff;box-shadow:var(--exp-shadow)}
+.shell.experience-shell .assistant-layout .context-panel {display:block;min-width:0;max-width:100%;max-height:clamp(480px,calc(100dvh - 195px),860px);overflow:auto;background:#fff;border-color:var(--exp-border);border-radius:17px}
+.experience-shell .chat .section-title {margin:0 0 12px}
+.experience-shell .chat-scroll,.experience-shell .composer,.experience-shell .message-content {min-width:0;max-width:100%}
+.experience-shell .composer .button-row {flex-wrap:wrap}
+.experience-shell .chat .welcome .suggestions {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.experience-shell .chat .suggestions button {min-width:0;max-width:100%;overflow-wrap:anywhere}
+.experience-shell .chat .welcome .spark {background:#eee8fb;color:#7955c3;border-radius:14px;box-shadow:none}
+.experience-shell .message-content p {white-space:pre-wrap;overflow-wrap:anywhere}
+.experience-shell .modal-card,.experience-shell .approval-dialog,.experience-shell .review-filter-dialog,.experience-shell .access-editor {max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto}
+.experience-shell .filter-dialog-body {min-width:0}
+.experience-shell .filter-dialog-body>section {min-width:0}
+.experience-shell .workspace-toast {max-width:min(420px,calc(100vw - 24px));right:12px;bottom:12px;overflow-wrap:anywhere}
+.experience-shell .workspace-toast button {flex:none}
+.experience-shell .settings-workspace .settings-overview {margin-bottom:20px}
+.experience-shell .settings-workspace .automation-hero-grid {gap:14px;align-items:stretch}
+.experience-shell .settings-workspace .automation-hero,.experience-shell .settings-workspace .automation-rules {box-shadow:var(--exp-shadow)}
+.experience-shell .settings-workspace .settings-system-stack {gap:14px}
+.experience-shell .settings-workspace .settings-editor {min-width:0}
+.experience-shell .settings-workspace .settings-editor-footer {flex-wrap:wrap}
+.experience-shell .settings-workspace .settings-editor-footer button {max-width:100%}
+.experience-shell .settings-workspace .team-access .access-row {flex-wrap:wrap}
+.experience-shell .settings-workspace .team-access .access-person {min-width:0;overflow-wrap:anywhere}
+.experience-shell .settings-workspace .team-access .access-row>.button-row {max-width:100%;min-width:0}
+
+/* Login and startup match the workspace without requiring an active session. */
+.login,.startup-screen {background:radial-gradient(ellipse at 20% 5%,#e6ddfa,transparent 50%),radial-gradient(ellipse at 90% 100%,#e0efe9,transparent 48%),#f4f6fb;padding:20px;min-height:100dvh}
+.login .login-card,.startup-screen .startup-card {max-width:100%;border:1px solid #e1e3ee;border-radius:23px;box-shadow:0 22px 65px -36px #43346065}
+.login .login-card {width:min(440px,calc(100vw - 40px));padding:clamp(22px,4vw,38px)}
+.login-card .mark {background:#7049c6;box-shadow:0 7px 20px #7049c629}
+.login-card h1 {line-height:1.25;letter-spacing:-.03em}
+.login-card input {min-height:44px}
+.login-card .primary {background:#7049c6;border-color:#7049c6}
+.login-card .access-switch {flex-wrap:wrap;gap:8px}
+
+/* Content-width breakpoints work with either sidebar state. All scrollbars
+   belong to the relevant table, list or dialog; do not mask page overflow. */
+@container workspace-content (max-width:1100px) {
+  .shell.experience-shell .body .assistant-layout {grid-template-columns:minmax(0,1fr)}
+  .shell.experience-shell .assistant-layout .context-panel {max-height:480px}
+}
+@container workspace-content (max-width:840px) {
+  .experience-shell .body .rules-layout,.experience-shell .review-content.has-text {grid-template-columns:minmax(0,1fr)}
+  .experience-shell .rules-layout .rule-preview {position:static;max-height:none}
+  .experience-shell .incoming-controls {justify-content:flex-start}
+  .experience-shell .incoming-heading-copy {flex-basis:100%}
+  .experience-shell .incoming-sync {margin-left:0;text-align:left}
+  .experience-shell .body .question-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container workspace-content (max-width:620px) {
+  .shell.experience-shell .home-dashboard .experience-hero {grid-template-columns:minmax(0,1fr);gap:16px;padding:20px}
+  .experience-shell .experience-hero .home-welcome-actions {align-items:flex-start}
+  .experience-shell .experience-hero-orbit {display:none}
+  .experience-shell .experience-hero .home-welcome-actions>small {text-align:left}
+  .experience-shell .incoming-count {padding:10px 12px}
+  .experience-shell .incoming-count strong {font-size:26px}
+  .experience-shell .incoming-controls {width:100%}
+  .experience-shell .incoming-modes,.experience-shell .incoming-periods {width:100%;justify-content:space-between}
+  .experience-shell .incoming-modes button,.experience-shell .incoming-periods button {flex:1 1 0;min-width:0;padding:8px 5px}
+  .experience-shell .incoming-market-grid,.experience-shell .server-work .market-processes {grid-template-columns:minmax(0,1fr)}
+  .experience-shell .server-work .work-overview-totals {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .experience-shell .server-work .work-overview-totals>div:nth-child(3) {border-left:0}
+  .experience-shell .server-work .work-overview-totals>div:nth-child(n+3) {border-top:1px solid #e8e5f1}
+  .experience-shell .body .toolbar:not(.review-search-toolbar)>input,.experience-shell .body .toolbar:not(.review-search-toolbar)>select {flex:1 1 100%;width:100%;max-width:100%}
+  .experience-shell .body .toolbar:not(.review-search-toolbar)>button {flex:1 1 auto}
+  .experience-shell .reviews-filter-bar .review-search-toolbar {grid-template-columns:minmax(0,1fr) auto}
+  .experience-shell .reviews-filter-bar .review-search-toolbar>input {grid-column:1 / -1;grid-row:1}
+  .experience-shell .reviews-filter-bar .review-search-toolbar>.review-filters>.filter-trigger {grid-column:1;grid-row:2;justify-self:start}
+  .experience-shell .reviews-filter-bar .review-search-toolbar>.action-button {grid-column:2;grid-row:2}
+  .experience-shell .reviews-filter-bar .review-search-toolbar>.review-filters>.filter-tags {grid-column:1 / -1;grid-row:3}
+  .experience-shell .reviews-filter-bar .review-search-toolbar>.review-filters>.link {grid-column:1 / -1;grid-row:4;justify-self:start}
+  .experience-shell .review-answer-tabs {width:100%}
+  .experience-shell .review-answer-tabs button {flex:1 1 90px}
+  .experience-shell .compact-review .review-head>.check {flex-basis:100%}
+  .experience-shell .compact-review .review-head-state {padding-left:0;justify-content:flex-start}
+  .experience-shell .review-expand>summary {flex-wrap:wrap}
+  .experience-shell .review-open-label {text-align:left}
+  .experience-shell .body .metric {padding:13px;min-height:84px}
+  .experience-shell .body .metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .shell.experience-shell .assistant-layout .chat {padding:12px;height:clamp(410px,70dvh,670px)}
+  .experience-shell .chat .welcome .suggestions {grid-template-columns:minmax(0,1fr)}
+}
+@container workspace-content (max-width:300px) {
+  .experience-shell .incoming-counts,.experience-shell .body .metrics,.experience-shell .body .question-metrics {grid-template-columns:minmax(0,1fr)}
+  .experience-shell .incoming-modes,.experience-shell .incoming-periods {flex-wrap:wrap}
+}
+@media(min-width:1500px) {
+  .shell.experience-shell>.main>header.experience-topbar {grid-template-columns:minmax(140px,1fr) minmax(0,2.6fr) auto;grid-template-areas:"crumb status account"}
+  .shell.experience-shell .experience-topbar>.header-status {justify-content:flex-end}
+}
+@media(max-width:900px) {
+  .shell.experience-shell,.shell.experience-shell:has(>.sidebar.is-collapsed) {display:block}
+  .shell.experience-shell>.sidebar,.shell.experience-shell>.sidebar.is-collapsed {
+    position:relative;top:auto;width:100%;height:auto;min-height:0;align-items:stretch;overflow:visible;
+    padding:13px 14px 10px;border-right:0;border-bottom:1px solid #ffffff14;
+  }
+  .experience-shell .sidebar .sidebar-brand-row,.experience-shell .sidebar.is-collapsed .sidebar-brand-row {flex-direction:row;margin:0 0 10px;justify-content:space-between}
+  .experience-shell .sidebar .brand .sidebar-copy,.experience-shell .sidebar.is-collapsed .brand .sidebar-copy {display:block}
+  .experience-shell .sidebar .sidebar-toggle,.experience-shell .sidebar .profile-menu,.experience-shell .sidebar .nav-label,.experience-shell .sidebar .sidebar-bottom {display:none}
+  .shell.experience-shell .sidebar .market-switcher,.shell.experience-shell .sidebar.is-collapsed .market-switcher {display:flex;width:100%;min-width:0;gap:6px;margin:0 0 7px;padding:2px 0;overflow-x:auto;overscroll-behavior-x:contain}
+  .shell.experience-shell .sidebar .market-switcher button,.shell.experience-shell .sidebar.is-collapsed .market-switcher button {flex:1 0 110px;width:auto;min-width:0;min-height:45px;padding:6px;gap:6px;justify-content:flex-start}
+  .shell.experience-shell .sidebar .market-copy,.shell.experience-shell .sidebar.is-collapsed .market-copy {display:block;min-width:0}
+  .shell.experience-shell .sidebar .market-copy b {font-size:11px}
+  .shell.experience-shell .sidebar .market-copy small,.shell.experience-shell .sidebar .market-connection {display:none}
+  .shell.experience-shell .sidebar .market-symbol {width:26px;height:26px;border-radius:7px;font-size:11px}
+  .shell.experience-shell .sidebar nav,.shell.experience-shell .sidebar.is-collapsed nav {
+    display:flex;flex-direction:row;flex-wrap:nowrap;gap:5px;width:100%;min-width:0;overflow-x:auto;padding:3px 0 5px;overscroll-behavior-x:contain;
+  }
+  .shell.experience-shell .sidebar nav button,.shell.experience-shell .sidebar.is-collapsed nav button {flex:0 0 auto;width:auto;min-height:38px;gap:6px;padding:7px 10px;white-space:nowrap}
+  .shell.experience-shell .sidebar nav button .nav-copy {display:inline;white-space:nowrap;font-size:12px}
+  .shell.experience-shell .sidebar nav button .nav-icon {width:16px}
+  .shell.experience-shell .sidebar nav button.active:before {display:none}
+  .shell.experience-shell .sidebar.is-collapsed nav button em {position:static;font-size:10px}
+  .shell.experience-shell>.main>.body {padding:18px 14px 36px}
+}
+@media(max-width:520px) {
+  .shell.experience-shell>.main>header.experience-topbar {padding:12px 14px;gap:9px 10px}
+  .experience-topbar .workspace-breadcrumb>.muted,.experience-topbar .workspace-breadcrumb>.crumb {display:none}
+  .experience-topbar .header-account .motion-label {display:none}
+  .shell.experience-shell .experience-topbar .header-account .experience-motion-toggle {padding:7px;min-width:34px}
+  .shell.experience-shell .experience-topbar .header-account .account-logout {padding:7px 9px;font-size:11px;gap:5px}
+  .shell.experience-shell .experience-topbar .header-status>button {font-size:11px;padding:6px 9px;min-height:34px}
+  .shell.experience-shell>.main>.body {padding:16px 11px 32px}
+  .shell.experience-shell .body .compact-review.card {padding:13px}
+  .experience-shell .filter-dialog-body {grid-template-columns:minmax(90px,112px) minmax(0,1fr);height:360px;max-height:48dvh}
+  .experience-shell .filter-dialog-body nav button {font-size:11px;white-space:normal}
+}
+@keyframes experience-orbit {to{transform:rotate(360deg)}}
+@keyframes experience-data-in {from{opacity:.35}to{opacity:1}}
+@keyframes experience-status-pulse {0%,100%{box-shadow:0 0 0 0 #8059c928}50%{box-shadow:0 0 0 5px #8059c900}}
+html[data-motion=off] .experience-shell *,
+html[data-motion=off] .experience-shell *::before,
+html[data-motion=off] .experience-shell *::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+@media(prefers-reduced-motion:reduce) {
+  .experience-shell *,.experience-shell *::before,.experience-shell *::after,.login *,.startup-screen * {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+/* Action labels reserve all states on one grid cell. No neighboring control shifts. */
+.experience-shell .action-label-reserve {display:grid;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.experience-shell .action-label-reserve>span {grid-area:1/1;min-width:0}
+.experience-shell .action-content {min-width:0;max-width:100%}
+.experience-shell .action-content>span:last-child {min-width:0;overflow-wrap:anywhere}
+.experience-shell .action-symbol {flex:none}
+.experience-shell .incoming-tooltip {width:min(170px,100%);min-width:0;z-index:2;overflow-wrap:anywhere}
+@container workspace-content (max-width:620px) {
+ .shell.experience-shell .home-dashboard .experience-hero .home-welcome-actions {align-items:flex-start}
+}

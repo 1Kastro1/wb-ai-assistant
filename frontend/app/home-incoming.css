@@ -82,7 +82,7 @@
   margin: 20px 0 12px;
 }
 
-.incoming-count span {
+.incoming-count > span {
   display: flex;
   align-items: center;
   gap: 7px;
