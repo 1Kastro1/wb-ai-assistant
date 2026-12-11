@@ -5,7 +5,7 @@ import {topicLabels} from './operations.mjs';
 import ProblemProducts from './ProblemProducts';
 import './product-feedback.css';
 
-type Product={id:string;name:string;brand?:string;negative:number;average:number};
+type Product={id:string;name:string;brand?:string;negative:number;average:number;total?:number;overall_average?:number};
 type Stats={product_id:string;period_days:number;total:number;unanswered:number;negative:number;average:number;rating_distribution:Record<string,number>;negative_topics:Record<string,number>};
 type Row=Record<string,any>;
 const number=(value:number)=>value.toLocaleString('ru-RU');
@@ -48,6 +48,20 @@ export default function ProductFeedbackInsights({stats,storeId,onAttention,onRev
   }
   return()=>{active=false};
  },[product?.id,days,storeId,retry]);
- function select(value:Product){setProduct(value);setRetry(current=>current+1);panel.current?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});panel.current?.querySelector('h3')?.focus({preventScroll:true})}
- return <div className="product-feedback-insights"><div className="two-columns feedback-overview"><section className="card feedback-store-topics"><div className="product-feedback-heading"><div><span className="feedback-eyebrow">ВЫБРАННЫЙ МАГАЗИН</span><h3>Темы обратной связи</h3></div></div><p className="muted">Все товары магазина · {period(days).toLowerCase()}</p>{Object.entries(stats.topics||{}).length?Object.entries(stats.topics).sort((a,b)=>Number(b[1])-Number(a[1])).map(([key,count])=><div className="topic" key={key}><span>{(topicLabels as Record<string,string>)[key]||key}</span><div><i style={{width:Math.max(2,Number(count)/Math.max(1,stats.total)*100)+'%'}}/></div><b>{number(Number(count))}</b></div>):<p className="muted">{stats.total===undefined?'Темы появятся после загрузки сводки.':'Темы отзывов пока не определены.'}</p>}</section><div ref={panel} className="feedback-panel-anchor"><ProductFeedbackCard product={product} data={data} days={days} loading={loading} error={error} onRetry={()=>setRetry(value=>value+1)} onClear={()=>setProduct(null)} onReviews={negative=>{if(product)onReviews(product,negative)}}/></div></div><ProblemProducts products={stats.problem_products||[]} loading={stats.total===undefined} selectedId={product?.id} onSelect={select} onAttention={onAttention}/></div>;
+ function focusPanel(){panel.current?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});panel.current?.querySelector('h3')?.focus({preventScroll:true})}
+ useEffect(()=>{if(product)focusPanel()},[product?.id]);
+ function select(value:Product){if(product?.id===value.id)focusPanel();setProduct(value);setRetry(current=>current+1)}
+ const topics=Object.entries(stats.negative_topics||{}).sort((a,b)=>Number(b[1])-Number(a[1])).slice(0,6);
+ const loadingStore=typeof stats.total!=='number';
+ const peak=Math.max(1,...topics.map(([,value])=>Number(value)));
+ return <div className="product-feedback-insights analytics-feedback">
+  <div className="analytics-feedback-grid">
+   <ProblemProducts products={stats.problem_products||[]} loading={loadingStore} selectedId={product?.id} onSelect={select} onAttention={onAttention}/>
+   <section className="analytics-panel analytics-topics"><div className="analytics-panel-heading"><div><h3>Основные причины негатива</h3><p>Темы отзывов 1–3★ · {period(days).toLowerCase()}</p></div></div>
+    {topics.length?<div className="analytics-topic-list">{topics.map(([key,count])=><div key={key} className="analytics-topic"><div><span>{(topicLabels as Record<string,string>)[key]||key}</span><b>{number(Number(count))}</b></div><div className="analytics-rate-track"><i style={{width:Number(count)/peak*100+'%'}}/></div></div>)}</div>:<p className="analytics-empty" role="status">{loadingStore?'Загружаем темы…':stats.negative===0?'Негативных отзывов за период нет.':'Темы негативных отзывов пока не определены.'}</p>}
+    {topics.length>0&&<p className="analytics-footnote">Один отзыв может относиться к нескольким темам.</p>}
+   </section>
+  </div>
+  <div ref={panel} className="feedback-panel-anchor" hidden={!product}>{product&&<ProductFeedbackCard product={product} data={data} days={days} loading={loading} error={error} onRetry={()=>setRetry(value=>value+1)} onClear={()=>setProduct(null)} onReviews={negative=>onReviews(product,negative)}/>}</div>
+ </div>;
 }

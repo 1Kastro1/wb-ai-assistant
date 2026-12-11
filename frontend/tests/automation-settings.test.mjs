@@ -53,6 +53,17 @@ function component(file){
  const localRequire=name=>name.endsWith('.css')?{}:!name.startsWith('.')?require(name):component([name,name+'.tsx',name+'.ts'].map(value=>path.resolve(path.dirname(file),value)).find(value=>fs.existsSync(value)));
  new Function('require','module','exports',compiled)(localRequire,module,module.exports);return module.exports;
 }
+test('workspace header omits animation control and preserves account actions',()=>{
+ const Topbar=component(path.resolve('app/WorkspaceTopbar.tsx')).default;
+ const noop=()=>{};
+ for(const owner of [true,false]){
+  const markup=renderToStaticMarkup(React.createElement(Topbar,{page:'Главная',approver:owner,requestCount:0,registrationError:'',pending:0,assistantEnabled:true,owner,busy:false,unread:1,testMode:false,safeMode:false,loggingOut:false,onTeam:noop,onApproval:noop,onAssistant:noop,onNotifications:noop,onLogout:noop}));
+  assert.doesNotMatch(markup,/experience-motion-toggle|motion-label|Анимации интерфейса|Анимации вкл\.|Анимации выкл\./);
+  assert.match(markup,/class="account-logout"/);
+  assert.match(markup,/Ассистент включён/);
+  assert.match(markup,/Непрочитанные уведомления: 1/);
+ }
+});
 test('legacy schedules preserve both groups and payload contains no hidden service settings',()=>{
  const values=scheduleValues({enabled:true,reviews_hours:4,questions_hours:8,drafts_hours:12,drafts_enabled:true});
  assert.deepEqual(schedulePayload(values),{reviews_hours:4,questions_hours:8,drafts_hours:12,question_drafts_hours:12,reviews_sync_enabled:true,questions_sync_enabled:true,drafts_enabled:true,question_drafts_enabled:false,drafts_all_history:false,autonomous_reviews:false,publication_enabled:false,publication_hours:1,publication_reviews:true,publication_questions:true,publication_low_ratings:false,publication_all_low_ratings:false,publication_markets:{wb:true,ozon:true,yandex:true}});
@@ -276,6 +287,7 @@ test('redesigned workspace stays inside the viewport with real controls and long
  const e=React.createElement,noop=()=>{},asyncNoop=async()=>{},load=name=>component(path.resolve('app/'+name+'.tsx')).default;
  const Sidebar=load('AppSidebar'),Topbar=load('WorkspaceTopbar'),Welcome=load('HomeWelcome'),Incoming=component(path.resolve('app/HomeIncoming.tsx')).IncomingActivityView,Server=load('OperationsCenter');
  const ReviewHeader=load('ReviewHeader'),Review=load('ReviewCard'),Question=load('QuestionCard'),ProductLibrary=load('ProductLibrary'),Overview=load('MarketplaceOverview');
+ const AnalyticsSummary=load('AnalyticsStoreSummary'),Feedback=load('ProductFeedbackInsights');
  const Header=load('SettingsHeader'),Automation=load('AutomationSettings'),Connection=load('MarketplaceConnection'),AddStore=load('AddStorePanel');
  const Notifications=load('NotificationInbox'),Rules=load('MemoryRules'),History=load('ActivityHistory'),Library=load('ReplyLibraryStatus'),Team=load('TeamAccess'),Skills=load('AiSkills');
  const render=(C,props={})=>renderToStaticMarkup(e(C,props));
@@ -308,8 +320,10 @@ test('redesigned workspace stays inside the viewport with real controls and long
  const homeLoading='<section class="home-dashboard">'+loadingActivity+'</section>';
  const homeError='<section class="home-dashboard">'+failedActivity+'</section>';
  const reviewPage='<section class="reviews-workspace">'+render(ReviewHeader,{automation:{enabled:true},count:2,total:78472,publicationState:'enabled'})+'<div class="review-list">'+render(Review,{...controls,review})+render(Review,{...controls,review:{...review,id:'r2',rating:5},generating:true})+'</div></section>';
+ const analyticsStats={period_days:30,total:78472,unanswered:1234,negative:901,published:77238,average:4.89,rating_distribution:{1:321,2:280,3:300,4:4571,5:73000},negative_topics:{'запах':200,'упаков':157,'совместим':97},problem_products:[{id:product.id,name:long+' '+long,brand:long,negative:1234,average:2,total:74839}]};
+ const analytics='<section class="home-analytics analytics-workspace">'+render(Overview,{overview:{days:30,totals:counts,stores:stores.map(store=>({...store,name:store.name+' '+long,...counts}))},activeId:'wb',days:30,busy:false,onPeriod:noop,onSelect:noop})+render(AnalyticsSummary,{name:long,stats:analyticsStats,quality:{period_days:30,store_id:'wb',scored:12345,passed:12000,average_score:97.8},days:30,storeId:'wb'})+render(Feedback,{stats:analyticsStats,storeId:'wb',onAttention:noop,onReviews:noop})+'</section>';
  const pages=[
-  ['Главная',home],['Главная',homeLoading],['Главная',homeError],['Аналитика',render(Overview,{overview:{days:30,totals:counts,stores:stores.map(store=>({...store,...counts}))},busy:false,onPeriod:noop,onSelect:noop})],
+  ['Главная',home],['Главная',homeLoading],['Главная',homeError],['Аналитика',analytics],
   ['Отзывы',reviewPage],['Вопросы','<section class="questions-workspace"><h1>Вопросы</h1><div class="review-list">'+render(Question,{...controls,question:{...review,id:'q',marketplace:'ozon_question',question_type:'Совместимость'},generating:true})+'</div></section>'],
   ['Товары','<section class="products-workspace"><h1>Товары</h1>'+render(ProductLibrary,{products:[product],renderCard:()=>null,onFilter:noop})+'</section>'],
   ['История действий',render(History,{owner:true})],['Уведомления',render(Notifications,{data:{unread:1,items:[{id:'n',store_id:'wb',title:'Ошибка синхронизации',message:long+' '+long,kind:'job_failed',severity:'error',created_at:stamp,read:false}]},stores,busy:false,onRead:noop,onConnections:noop})],
@@ -368,11 +382,23 @@ test('redesigned workspace stays inside the viewport with real controls and long
       }
      }
      check(top.scrollWidth<=top.clientWidth+2,label+' toolbar horizontal overflow');
+     check(top.querySelector('.header-account')?.children.length===1&&Boolean(top.querySelector('.header-account>.account-logout')),label+' header account contains logout only');
+     check(!top.querySelector('.experience-motion-toggle'),label+' animation control absent');
      for(const item of top.children)check(inside(rect(item),rect(top)),label+' toolbar item contained: '+item.className);
      const settings=body.querySelector('.settings-overview');
      if(settings){
       const intro=rect(settings.querySelector('.settings-intro')),tabs=rect(settings.querySelector('.settings-navigation')),context=rect(settings.querySelector('.settings-context'));
       check(tabs.top>=intro.bottom+8&&context.top>=tabs.bottom+8,label+' settings rows do not overlap');
+     }
+     const analytics=body.querySelector('.analytics-workspace');
+     if(analytics){
+      for(const item of analytics.querySelectorAll('.analytics-kpi,.analytics-panel,.analytics-market-row,.problem-product')){
+       check(inside(rect(item),rect(analytics)),label+' analytics item contained '+item.className);
+       check(item.scrollWidth<=item.clientWidth+2,label+' analytics item overflow '+item.className);
+      }
+      check(analytics.querySelectorAll('.analytics-kpi').length===4,label+' four overview metrics');
+      check(analytics.querySelectorAll('.analytics-market-row').length===3,label+' all marketplace rows');
+      check(analytics.querySelector('.feedback-panel-anchor')?.hidden,label+' no empty product panel');
      }
      const activity=body.querySelector('.home-incoming');
      if(activity){
