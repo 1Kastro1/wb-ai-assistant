@@ -32,7 +32,14 @@ test('home loads the combined server overview instead of selected-store analytic
  const member=workspaceResources({page:'Главная',owner:false}).map(([,path])=>path);
  assert(owner.includes('/system/status?scope=all'));
  assert(member.includes('/system/status'));
- assert(!owner.includes('/analytics'));
- assert(!member.includes('/analytics'));
- assert(workspaceResources({page:'Аналитика',owner:true}).some(([,path])=>path==='/analytics'));
+ // Home must not issue analytics queries, regardless of period.
+ const isAnalytics=path=>['/analytics','/analytics/marketplaces','/quality-report'].includes(path.split('?')[0]);
+ assert(!owner.some(isAnalytics));
+ assert(!member.some(isAnalytics));
+ for(const days of [0,7,30,90]){
+  const analytics=Object.fromEntries(workspaceResources({page:'Аналитика',owner:true,days}));
+  assert.equal(analytics.stats,'/analytics?days='+days);
+  assert.equal(analytics.overview,'/analytics/marketplaces?days='+days);
+  assert.equal(analytics.quality,'/quality-report?days='+days);
+ }
 });
