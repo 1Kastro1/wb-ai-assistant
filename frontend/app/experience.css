@@ -417,3 +417,9 @@ html[data-motion=off] .experience-shell *::after {animation:none!important;trans
 @media(prefers-reduced-motion:reduce) {
   .experience-shell *,.experience-shell *::before,.experience-shell *::after,.login *,.startup-screen * {animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+/* Action labels reserve all states on one grid cell. No neighboring control shifts. */
+.experience-shell .action-label-reserve {display:grid;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.experience-shell .action-label-reserve>span {grid-area:1/1;min-width:0}
+.experience-shell .action-content {min-width:0;max-width:100%}
+.experience-shell .action-content>span:last-child {min-width:0;overflow-wrap:anywhere}
+.experience-shell .action-symbol {flex:none}
