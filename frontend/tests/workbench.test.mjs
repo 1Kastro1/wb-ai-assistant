@@ -25,3 +25,14 @@ test('ambiguous batch submission recovers the exact completed job without anothe
 test('saved running batch resumes through GET before a new POST',async()=>{const storage={getItem:()=>JSON.stringify({ids:['r'],operationKey:'key',jobId:'job'}),setItem(){}};const calls=[];const result=await startSelectedDrafts({api:async(path,method)=>{calls.push([path,method]);return {id:'job',status:'running'}},reviewIds:['r'],userId:'user',storeId:'store',storage});assert.equal(result.id,'job');assert.deepEqual(calls,[['/jobs/job','GET']])});
 
 test('text review filter survives reopening a store',()=>{const saved=readViewPreferences({getItem:()=>JSON.stringify({filter:'with_text',page:'Отзывы'})},'view');assert.equal(saved.filter,'with_text')});
+
+
+test('home loads the combined server overview instead of selected-store analytics',()=>{
+ const owner=workspaceResources({page:'Главная',owner:true}).map(([,path])=>path);
+ const member=workspaceResources({page:'Главная',owner:false}).map(([,path])=>path);
+ assert(owner.includes('/system/status?scope=all'));
+ assert(member.includes('/system/status'));
+ assert(!owner.includes('/analytics'));
+ assert(!member.includes('/analytics'));
+ assert(workspaceResources({page:'Аналитика',owner:true}).some(([,path])=>path==='/analytics'));
+});
