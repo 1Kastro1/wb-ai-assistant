@@ -663,10 +663,11 @@ def security(auth: OWNER, db: DB):
 
 
 @app.get('/system/status')
-def system_status(auth: AUTH, db: DB):
+def system_status(auth: AUTH, db: DB, scope: Literal['selected', 'all'] = 'selected'):
+    all_stores = scope == 'all' and auth['role'] == 'owner'
     schedule = setting(db, 'automation_schedule', {})
     latest = {}
-    for kind in ('reviews', 'questions', 'products', 'drafts'):
+    for kind in (() if all_stores else ('reviews', 'questions', 'products', 'drafts')):
         job = db.scalar(select(Job).where(Job.kind == kind, Job.status == 'completed', Job.result['account_id'].as_string() == active_store(db, auth)).order_by(Job.created_at.desc()))
         latest[kind] = public(job) if job else None
     backups = sorted((DATA / 'backups').glob('*.db' if DATABASE_URL.startswith('sqlite:') else '*.dump'), key=lambda path: path.stat().st_mtime, reverse=True)[:10]
@@ -674,7 +675,8 @@ def system_status(auth: AUTH, db: DB):
     except Exception as error: health = {'status':'failed','detail':type(error).__name__}
     database_bytes = (db.scalar(select(func.pg_database_size(func.current_database()))) or 0) if DATABASE_URL.startswith('postgresql') else (DATABASE.stat().st_size if DATABASE.exists() else 0)
     return {
-        **queue_overview(db, auth, active_store(db, auth)),
+        **({'scope': 'all'} if all_stores else {}),
+        **queue_overview(db, auth, active_store(db, auth), all_stores=all_stores),
         'database_mb': round(database_bytes / 1024 / 1024, 1),
         'automation_enabled': bool(schedule.get('enabled')),
         'auto_replies_enabled': bool(schedule.get('enabled') and schedule.get('drafts_enabled')),
@@ -2156,6 +2158,16 @@ def dashboard_incoming(auth: AUTH, db: DB, store_id: str, period: Literal['today
     if not db.get(StoreProfile, store_id):
         raise HTTPException(404, 'Магазин не найден')
     return incoming_volume(db, store_id, period, mode=mode)
+
+
+@app.get('/dashboard/activity')
+def dashboard_activity(auth: AUTH, db: DB, period: Literal['today', 'week', 'month'] = 'today',
+                       mode: Literal['incoming', 'answered'] = 'incoming'):
+    # The existing marketplace overview permits authenticated read-only access
+    # to every store. No credentials, review bodies or operations are exposed.
+    from .incoming_volume import incoming_volume
+
+    return incoming_volume(db, None, period, mode=mode)
 
 
 @app.get('/analytics/marketplaces')

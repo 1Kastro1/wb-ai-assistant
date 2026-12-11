@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from .db import Publication, Review
+from .db import Publication, Review, StoreProfile
 
 
 MOSCOW = timezone(timedelta(hours=3), 'Europe/Moscow')
@@ -20,6 +20,14 @@ def incoming_volume(db, store_id, period, *, current=None, mode='incoming'):
         step = timedelta(days=1)
         start = midnight - (bucket_count - 1) * step
 
+    # Read the same store profiles that the existing marketplace overview exposes.
+    # Never include orphan reviews or assume every provider has only one store.
+    all_stores = store_id is None
+    stores = {store.id: {'id': store.id, 'name': store.name, 'provider': store.provider,
+                         'reviews': 0, 'questions': 0}
+              for store in db.scalars(select(StoreProfile).where(
+                  StoreProfile.provider.in_(('wb', 'ozon', 'yandex'))).order_by(StoreProfile.provider, StoreProfile.id))} if all_stores else {}
+    scope = Review.wb_account_id.in_(tuple(stores)) if all_stores else Review.wb_account_id == store_id
     totals = {'reviews': 0, 'questions': 0}
     buckets = [{'start': (start + index * step).isoformat(), **totals} for index in range(bucket_count)]
 
@@ -32,21 +40,21 @@ def incoming_volume(db, store_id, period, *, current=None, mode='incoming'):
         # delivery. A generated draft, simulated send, pending or uncertain
         # publication is not an answered event. Imported answers without a
         # known confirmation date remain in the answered lists, not this chart.
-        query = select(Publication.confirmed_at, Review.marketplace).join(
+        query = select(Publication.confirmed_at, Review.marketplace, Review.wb_account_id).join(
             Review, Review.id == Publication.review_id
         ).where(
-            Review.wb_account_id == store_id,
+            scope,
             Publication.status == 'published',
             Publication.confirmed_at >= lower_date,
             Publication.confirmed_at < upper_date,
         )
     else:
-        query = select(Review.created_at, Review.marketplace).where(
-            Review.wb_account_id == store_id,
+        query = select(Review.created_at, Review.marketplace, Review.wb_account_id).where(
+            scope,
             Review.created_at >= lower_date,
             Review.created_at < upper_date,
         )
-    for event_at, marketplace in db.execute(query.execution_options(yield_per=1000)):
+    for event_at, marketplace, account_id in db.execute(query.execution_options(yield_per=1000)):
         try:
             timestamp = datetime.fromisoformat(event_at)
         except ValueError:
@@ -57,6 +65,9 @@ def incoming_volume(db, store_id, period, *, current=None, mode='incoming'):
             key = 'questions' if marketplace.endswith('_question') else 'reviews'
             buckets[(timestamp - start) // step][key] += 1
             totals[key] += 1
+            if all_stores:
+                stores[account_id][key] += 1
 
     return {'period': period, 'buckets': buckets, 'totals': totals,
-            'updated_at': current.isoformat(), 'timezone': MOSCOW.tzname(None)}
+            'updated_at': current.isoformat(), 'timezone': MOSCOW.tzname(None),
+            **({'stores': list(stores.values())} if all_stores else {})}

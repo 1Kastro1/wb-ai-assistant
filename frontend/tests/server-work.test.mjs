@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {serverWorkGroups,workStages,stageStatus,marketWorkStatus,minionStatus,lastMovement,relativeTime} from '../app/server-work.mjs';
+import {serverWorkGroups,workStages,stageStatus,marketWorkStatus,minionStatus,lastMovement,relativeTime,marketReviewTotals} from '../app/server-work.mjs';
 
 test('market summary and minion labels distinguish idle, stopped and active work',()=>{
  assert.equal(marketWorkStatus({stages:{}}).label,'Новых задач нет');
@@ -58,4 +58,17 @@ test('ages queued work per stage from its own last turn', () => {
  ],now);
  assert.equal(stageStatus(group,'publication',now).label,'В очереди 18 мин.');
  assert.equal(stageStatus(group,'verification',now).label,'Ожидает очереди');
+});
+
+
+test('combined review counters include every store and never convert missing counts to zero',()=>{
+ const rows=[
+  {id:'wb',counts:{unanswered:20,ready:5,published_today:3,personal:2}},
+  {id:'ozon',counts:{unanswered:14,ready:4,published_today:8,personal:1}},
+  {id:'yandex',counts:{unanswered:8,ready:0,published_today:1,personal:3}},
+ ];
+ assert.deepEqual(marketReviewTotals(rows),{unanswered:42,ready:9,published_today:12,personal:6});
+ assert.deepEqual(marketReviewTotals([]),{unanswered:0,ready:0,published_today:0,personal:0});
+ assert.equal(marketReviewTotals(undefined),null);
+ assert.equal(marketReviewTotals([...rows,{id:'partial',counts:{ready:0}}]),null);
 });

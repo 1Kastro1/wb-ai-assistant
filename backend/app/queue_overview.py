@@ -30,7 +30,8 @@ def retry_pending(state, timestamp):
         'idle', 'disabled', 'cadence', 'moderation')
 
 
-def queue_overview(db, auth, store_id):
+def queue_overview(db, auth, store_id, *, all_stores=False):
+    all_stores = all_stores and auth['role'] == 'owner'
     timestamp = time.time()
     query = select(Job).where(Job.status.in_(('queued', 'running')), Job.cancel_requested == False)
     if auth['role'] != 'owner':
@@ -71,15 +72,19 @@ def queue_overview(db, auth, store_id):
                       'blocking_job': blocker.id if waiting and blocker else None})
     # Only a latest failed import is an unresolved sync incident. Old failures
     # remain in history after a later successful attempt.
-    latest = {}
-    for job in db.scalars(select(Job).where(Job.kind.in_(('products', 'reviews', 'questions')),
-                         Job.status != 'cancelled',
-                         Job.result['account_id'].as_string() == store_id).order_by(Job.created_at.desc())):
-        latest.setdefault(job.kind, job)
-        if len(latest) == 3:
-            break
-    incidents = [{'kind': kind, 'message': (job.result or {}).get('message', 'Сбой синхронизации'), 'job_id': job.id}
-                 for kind, job in latest.items() if job.status in ('failed', 'interrupted')]
+    incidents = []
+    for sid in (stores if all_stores else [store_id]):
+        latest = {}
+        for job in db.scalars(select(Job).where(Job.kind.in_(('products', 'reviews', 'questions')),
+                             Job.status != 'cancelled',
+                             Job.result['account_id'].as_string() == sid).order_by(Job.created_at.desc())):
+            latest.setdefault(job.kind, job)
+            if len(latest) == 3:
+                break
+        for kind, job in latest.items():
+            if job.status in ('failed', 'interrupted'):
+                incidents.append({'kind': kind, 'message': (job.result or {}).get('message', 'Сбой синхронизации'),
+                                  'job_id': job.id, **({'store_id': sid, 'store_name': stores[sid].name} if all_stores else {})})
     scheduler = setting(db, 'scheduler_status', {})
     try:
         backup = json.loads((DATA / 'backups/server-status.json').read_text(encoding='utf-8'))
@@ -98,7 +103,7 @@ def queue_overview(db, auth, store_id):
     visible_stores=stores if auth['role']=='owner' else {k:v for k,v in stores.items() if k==store_id}
     return {'observed_at': datetime.now(timezone.utc).isoformat(), 'tasks': tasks, 'server_backup': backup,
             'restore_check': restore,
-            'generation_window': recent_generation(db, store_id), 'market_processes':overview(db,visible_stores),
+            'generation_window': None if all_stores else recent_generation(db, store_id), 'market_processes':overview(db,visible_stores),
             'running_jobs': len(running), 'queued_jobs': sum(j.status == 'queued' for j in rows),
             'retry_jobs': sum(retry_pending(j.result or {}, timestamp) for j in rows),
             'sync_incidents': incidents,

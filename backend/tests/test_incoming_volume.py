@@ -127,3 +127,87 @@ def test_answered_route_validates_mode_and_retains_authentication(client, answer
     result = client.get('/dashboard/incoming', params=params)
     assert result.status_code == 200
     assert len(result.json()['buckets']) == 30
+
+
+def test_all_market_activity_sums_stores_in_both_modes_and_excludes_orphans(answered_rows):
+    from app.db import set_setting
+
+    current = datetime.fromisoformat('2026-12-02T03:30:00+03:00')
+    with Session() as db:
+        db.get(StoreProfile, 'different-store').provider = 'ozon'
+        for sid, provider in [('yandex-chart', 'yandex'), ('wb-second', 'wb'), ('empty-ozon', 'ozon')]:
+            db.add(StoreProfile(id=sid, provider=provider, name=sid))
+        db.flush()
+        for sid, provider in [('yandex-chart', 'yandex'), ('wb-second', 'wb'), ('orphan', 'wb')]:
+            rid = 'extra-'+sid
+            db.add(Review(id=rid, wb_review_id=rid, product_id='chart-product', wb_account_id=sid,
+                          marketplace=provider, text='Текст', rating=2, is_answered=True,
+                          created_at='2026-12-02T01:10:00+03:00'))
+            db.flush()
+            db.add(Publication(id='pub-'+rid, review_id=rid, action_id='action-'+rid,
+                               status='published', confirmed_at='2026-12-02T02:10:00+03:00'))
+        set_setting(db, 'active_store', 'chart')
+        db.commit()
+
+        for period in ('today', 'week', 'month'):
+            for mode in ('incoming', 'answered'):
+                result = incoming_volume(db, None, period, current=current, mode=mode)
+                stores = {store['id']: store for store in result['stores']}
+                assert 'orphan' not in stores
+                assert stores['empty-ozon']['reviews'] == stores['empty-ozon']['questions'] == 0
+                assert stores['yandex-chart']['reviews'] == stores['wb-second']['reviews'] == 1
+                assert stores['different-store']['questions'] == 1
+                for key in ('reviews', 'questions'):
+                    assert result['totals'][key] == sum(s[key] for s in result['stores'])
+                    assert result['totals'][key] == sum(b[key] for b in result['buckets'])
+                set_setting(db, 'active_store', 'different-store')
+                db.commit()
+                assert incoming_volume(db, None, period, current=current, mode=mode) == result
+        today = incoming_volume(db, None, 'today', current=current, mode='answered')
+        assert today['totals'] == {'reviews': 3, 'questions': 2}
+
+
+def test_global_activity_route_does_not_depend_on_active_store(client, answered_rows):
+    assert TestClient(app).get('/dashboard/activity').status_code == 401
+    assert client.get('/dashboard/activity', params={'mode': 'drafts'}).status_code == 422
+    for mode in ('incoming', 'answered'):
+        assert client.post('/stores/chart/activate').status_code == 200
+        first = client.get('/dashboard/activity', params={'mode': mode, 'period': 'month'})
+        assert first.status_code == 200
+        assert client.post('/stores/different-store/activate').status_code == 200
+        second = client.get('/dashboard/activity', params={'mode': mode, 'period': 'month'})
+        assert second.status_code == 200
+        for key in ('totals', 'buckets', 'stores'):
+            assert first.json()[key] == second.json()[key]
+
+
+def test_global_server_incidents_are_store_independent_for_owner_but_not_member(monkeypatch, incoming_rows):
+    from app.db import Job
+    from app.queue_overview import queue_overview
+
+    monkeypatch.setattr('app.pipeline_overview.overview', lambda db, stores: [{'id': sid} for sid in stores])
+    monkeypatch.setattr('app.generation_monitor.recent_generation', lambda db, sid: {'store': sid})
+    monkeypatch.setattr('app.background_health.background_health', lambda db: {'status': 'ok'})
+
+    with Session() as db:
+        db.add_all([
+            Job(id='chart-failure', kind='reviews', status='failed', created_at='2026-12-01T10:00:00Z',
+                result={'account_id': 'chart', 'message': 'Не удалось получить отзывы'}),
+            Job(id='other-failure', kind='questions', status='failed', created_at='2026-12-01T10:00:00Z',
+                result={'account_id': 'different-store', 'message': 'Не удалось получить вопросы'}),
+            Job(id='old-product-failure', kind='products', status='failed', created_at='2026-12-01T10:00:00Z',
+                result={'account_id': 'chart'}),
+            Job(id='products-recovered', kind='products', status='completed', created_at='2026-12-01T11:00:00Z',
+                result={'account_id': 'chart'}),
+        ])
+        db.commit()
+        first = queue_overview(db, {'role': 'owner'}, 'chart', all_stores=True)
+        second = queue_overview(db, {'role': 'owner'}, 'different-store', all_stores=True)
+        assert first['sync_incidents'] == second['sync_incidents']
+        assert {item['job_id'] for item in first['sync_incidents']} == {'chart-failure', 'other-failure'}
+        assert first['generation_window'] is None
+        assert first['needs_attention']
+        member = queue_overview(db, {'role': 'member'}, 'chart', all_stores=True)
+        assert {item['job_id'] for item in member['sync_incidents']} == {'chart-failure'}
+        assert member['generation_window'] == {'store': 'chart'}
+        assert member['market_processes'] == [{'id': 'chart'}]
