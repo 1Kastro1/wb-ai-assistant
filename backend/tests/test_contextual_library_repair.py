@@ -111,3 +111,46 @@ def test_live_repair_focuses_candidate_but_keeps_full_verification_and_original_
     checker.assert_awaited_once()
     assert not quality['passed']
     assert quality['owner_rules']['continuation']
+
+
+def test_defective_live_repair_does_not_spend_model_time_verifying_it(monkeypatch):
+    from app.rule_retry import technical_check
+    review, product = sample()
+    review.rating = 1
+    monkeypatch.setattr('app.rule_execution.positive_template', lambda *a, **k: None)
+    monkeypatch.setattr('app.rule_execution.untried_template', lambda *a, **k: None)
+    monkeypatch.setattr('app.review_cases.specific_review_case', lambda *a, **k: None)
+    monkeypatch.setattr('app.safety.safe_fallback_reply', lambda *a, **k: 'Общий ответ')
+    generator = AsyncMock(return_value=['Спасибо за отзыв.'])
+    monkeypatch.setattr('app.integrations.ollama.reply_variants', generator)
+    checker = AsyncMock(side_effect=AssertionError('Rejected content must not consume semantic groups'))
+    monkeypatch.setattr('app.owner_reply_policy.enforce_owner_rules', checker)
+    issues = ['ответить именно на содержание отзыва', 'признать проблему и проявить эмпатию']
+    answer, quality = asyncio.run(repair(review, product, [], [],
+        lambda _: {'passed': False, 'issues': issues}, generation_seconds=150,
+        rejected={'text': 'Общий ответ', 'issues': issues}))
+    assert answer == 'Спасибо за отзыв.'
+    assert not quality['passed']
+    assert all(issue in quality['issues'] for issue in issues)
+    assert quality['owner_rules']['checked'] is False
+    assert quality['owner_rules']['passed'] is False
+    assert quality['owner_rules']['verification_method'] == 'local_rejection'
+    assert not technical_check(quality)
+    assert '120–450' in generator.await_args.args[0][0]['content']
+    checker.assert_not_awaited()
+
+
+def test_locally_acceptable_live_repair_still_requires_full_verification(monkeypatch):
+    review, product = sample()
+    generator = AsyncMock(return_value=['Спасибо за отзыв.'])
+    monkeypatch.setattr('app.integrations.ollama.reply_variants', generator)
+    checker = AsyncMock(return_value=('Спасибо за отзыв.', {
+        'checked': False, 'passed': False, 'technical_error': True, 'issues': ['Проверка недоступна']}))
+    monkeypatch.setattr('app.owner_reply_policy.enforce_owner_rules', checker)
+    _, quality = asyncio.run(repair(review, product, [], [],
+        lambda _: {'passed': True, 'issues': []}, generation_seconds=150,
+        rejected={'text': 'Общий ответ', 'issues': ['Нужен ответ по существу']}))
+    checker.assert_awaited_once()
+    assert checker.await_args.kwargs['check_only'] is True
+    assert checker.await_args.kwargs['group_limit'] == 1
+    assert not quality['passed']
