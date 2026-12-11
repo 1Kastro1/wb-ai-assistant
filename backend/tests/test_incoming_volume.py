@@ -3,7 +3,7 @@ from datetime import datetime
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db import Product, Review, Session, StoreProfile
+from app.db import Product, Publication, Review, Session, StoreProfile
 from app.incoming_volume import incoming_volume
 from app.main import app
 
@@ -66,3 +66,64 @@ def test_incoming_volume_route_requires_login_and_valid_store_and_period(client,
     response = client.get('/dashboard/incoming', params={'store_id': 'chart', 'period': 'week'})
     assert response.status_code == 200
     assert len(response.json()['buckets']) == 7
+
+
+@pytest.fixture
+def answered_rows(incoming_rows):
+    events = [
+        # A reply to an old review belongs to the day of its publication.
+        ('old-review', 'wb', 'chart', '2026-10-10T00:00:00+03:00', 'published', '2026-12-01T22:15:00Z'),
+        ('question', 'wb_question', 'chart', '2026-11-20T00:00:00+03:00', 'published', '2026-12-02T00:15:00'),
+        ('older-question', 'wb_question', 'chart', '2026-11-01T00:00:00+03:00', 'published', '2026-11-26T14:00:00-07:00'),
+        ('month-review', 'wb', 'chart', '2026-10-01T00:00:00+03:00', 'published', '2026-11-03T00:00:00+03:00'),
+        ('before-month', 'wb', 'chart', '2026-10-01T00:00:00+03:00', 'published', '2026-11-02T23:59:59+03:00'),
+        ('different-shop', 'wb_question', 'different-store', '2026-11-01T00:00:00+03:00', 'published', '2026-12-01T22:15:00Z'),
+        ('pending', 'wb', 'chart', '2026-11-01T00:00:00+03:00', 'answer_pending', '2026-12-01T22:15:00Z'),
+        ('uncertain', 'wb', 'chart', '2026-11-01T00:00:00+03:00', 'uncertain', '2026-12-01T22:15:00Z'),
+        ('simulated', 'wb_question', 'chart', '2026-11-01T00:00:00+03:00', 'SIMULATED', '2026-12-01T22:15:00Z'),
+        ('unknown-date', 'wb', 'chart', '2026-11-01T00:00:00+03:00', 'published', ''),
+        ('bad-date', 'wb', 'chart', '2026-11-01T00:00:00+03:00', 'published', '2026-12-02-invalid'),
+        ('future', 'wb_question', 'chart', '2026-11-01T00:00:00+03:00', 'published', '2026-12-02T03:45:00+03:00'),
+        ('imported-answer', 'wb', 'chart', '2026-11-01T00:00:00+03:00', None, ''),
+    ]
+    with Session() as db:
+        for rid, marketplace, store, created_at, status, confirmed_at in events:
+            db.add(Review(id=rid, wb_review_id=rid, text='Отзыв или вопрос', rating=5,
+                          product_id='chart-product', wb_account_id=store, marketplace=marketplace,
+                          created_at=created_at, is_answered=status in ('published', None),
+                          existing_answer='Ответ' if status in ('published', None) else ''))
+            db.flush()
+            if status is not None:
+                db.add(Publication(id='publication-'+rid, review_id=rid, action_id='action-'+rid,
+                                   status=status, confirmed_at=confirmed_at))
+        db.commit()
+
+
+def test_answered_volume_counts_only_confirmed_publications_by_confirmation_date(answered_rows):
+    current = datetime.fromisoformat('2026-12-02T03:30:00+03:00')
+    with Session() as db:
+        today = incoming_volume(db, 'chart', 'today', current=current, mode='answered')
+        week = incoming_volume(db, 'chart', 'week', current=current, mode='answered')
+        month = incoming_volume(db, 'chart', 'month', current=current, mode='answered')
+        incoming = incoming_volume(db, 'chart', 'today', current=current)
+
+    assert today['totals'] == {'reviews': 1, 'questions': 1}
+    assert [bucket['reviews'] for bucket in today['buckets']] == [0, 1, 0, 0]
+    assert [bucket['questions'] for bucket in today['buckets']] == [0, 0, 0, 1]
+    assert week['totals'] == {'reviews': 1, 'questions': 2}
+    assert len(week['buckets']) == 7
+    assert week['buckets'][1]['questions'] == 1
+    assert month['totals'] == {'reviews': 2, 'questions': 2}
+    assert len(month['buckets']) == 30
+    assert month['buckets'][0]['reviews'] == 1
+    assert incoming['totals'] == {'reviews': 1, 'questions': 1}
+
+
+def test_answered_route_validates_mode_and_retains_authentication(client, answered_rows):
+    params = {'store_id': 'chart', 'period': 'month', 'mode': 'answered'}
+    assert TestClient(app).get('/dashboard/incoming', params=params).status_code == 401
+    assert client.get('/dashboard/incoming', params={**params, 'store_id': 'missing'}).status_code == 404
+    assert client.get('/dashboard/incoming', params={**params, 'mode': 'drafts'}).status_code == 422
+    result = client.get('/dashboard/incoming', params=params)
+    assert result.status_code == 200
+    assert len(result.json()['buckets']) == 30
