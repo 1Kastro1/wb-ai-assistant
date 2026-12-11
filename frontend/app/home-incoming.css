@@ -261,3 +261,35 @@
 @media(prefers-reduced-motion: reduce) {
   .shell .incoming-modes button { transition: none; }
 }
+
+
+/* Compact breakdown: the chart is always the combined total. The store
+   links lead to the full corresponding list, not the selected time slice. */
+.incoming-market-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr));
+  gap: 10px;
+  margin: 8px 0 16px;
+}
+.incoming-market {
+  min-width: 0;
+  padding: 11px 13px;
+  background: #f9f8fc;
+  border: 1px solid #e8e5f1;
+  border-radius: 12px;
+}
+.incoming-market-title {display:flex;align-items:center;gap:9px;min-width:0;margin-bottom:8px}
+.incoming-market-title b,.incoming-market-title small {display:block;overflow-wrap:anywhere}
+.incoming-market-title b {font-size:.83rem;color:#242844}
+.incoming-market-title small {font-size:.73rem;color:#657187;margin-top:2px}
+.incoming-market-mark {display:grid;place-items:center;width:30px;height:30px;border-radius:9px;flex:none;font-weight:700;font-size:.8rem;background:#ede8fa;color:#6743b7}
+.incoming-market-mark.wb {background:#f3e5ff;color:#9831bd}
+.incoming-market-mark.ozon {background:#e6efff;color:#2869da}
+.incoming-market-mark.yandex {background:#ffebee;color:#c83c50}
+.incoming-market-values {display:grid;gap:3px}
+.shell .incoming-market-values button {display:grid;grid-template-columns:8px minmax(0,1fr) auto auto;gap:8px;align-items:center;width:100%;padding:5px 3px;min-height:32px;border:0;background:transparent;box-shadow:none;text-align:left;color:#536078;border-radius:6px;font-size:.79rem}
+.shell .incoming-market-values button:hover:not(:disabled) {background:#f0ebfb;color:#52369b}
+.shell .incoming-market-values button:focus-visible {outline:2px solid #7955cc;outline-offset:2px}
+.incoming-market-values strong {font-variant-numeric:tabular-nums;color:#242844}
+.incoming-market-values button>span:last-child {color:#7955cc}
+@media(max-width:620px){.incoming-market-grid{gap:8px}.incoming-market{padding:10px 12px}}
