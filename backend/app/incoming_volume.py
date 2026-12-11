@@ -27,7 +27,7 @@ def incoming_volume(db, store_id, period, *, current=None, mode='incoming'):
                          'reviews': 0, 'questions': 0}
               for store in db.scalars(select(StoreProfile).where(
                   StoreProfile.provider.in_(('wb', 'ozon', 'yandex'))).order_by(StoreProfile.provider, StoreProfile.id))} if all_stores else {}
-    scope = Review.wb_account_id.in_(stores) if all_stores else Review.wb_account_id == store_id
+    scope = Review.wb_account_id.in_(tuple(stores)) if all_stores else Review.wb_account_id == store_id
     totals = {'reviews': 0, 'questions': 0}
     buckets = [{'start': (start + index * step).isoformat(), **totals} for index in range(bucket_count)]
 
