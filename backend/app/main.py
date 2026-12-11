@@ -2158,6 +2158,16 @@ def dashboard_incoming(auth: AUTH, db: DB, store_id: str, period: Literal['today
     return incoming_volume(db, store_id, period, mode=mode)
 
 
+@app.get('/dashboard/activity')
+def dashboard_activity(auth: AUTH, db: DB, period: Literal['today', 'week', 'month'] = 'today',
+                       mode: Literal['incoming', 'answered'] = 'incoming'):
+    # The existing marketplace overview permits authenticated read-only access
+    # to every store. No credentials, review bodies or operations are exposed.
+    from .incoming_volume import incoming_volume
+
+    return incoming_volume(db, None, period, mode=mode)
+
+
 @app.get('/analytics/marketplaces')
 def marketplace_stats(auth: AUTH, db: DB, days: int = 0):
     key = ('marketplaces', max(0, min(days, 365)), auth['role'],
