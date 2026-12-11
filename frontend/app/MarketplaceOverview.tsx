@@ -1,37 +1,49 @@
 'use client';
 import {AnimatedNumber} from './WorkspaceMotion';
+import AppIcon from './AppIcon';
+import './analytics-workspace.css';
 
-type Counts = {reviews:number;reviews_unanswered:number;reviews_negative:number;reviews_answered:number;reviews_drafts:number;questions:number;questions_unanswered:number;questions_answered:number;questions_drafts:number};
-type SyncState = {status:string;started_at:string;progress:number;processed?:number;message?:string}|null;
-type Store = Counts & {id:string;name:string;provider:string;connected:boolean;can_operate?:boolean;sync?:Record<string,SyncState>};
-type TrendDay = {date:string;reviews:number;questions:number;negative:number};
-type Overview = {days:number;totals:Counts;stores:Store[];trend?:TrendDay[]};
-
-const number=(value:number)=>Number(value||0).toLocaleString('ru-RU');
-const names:Record<string,string> = {wb:'Wildberries',ozon:'Ozon',yandex:'Яндекс Маркет'};
-const empty:Counts = {reviews:0,reviews_unanswered:0,reviews_negative:0,reviews_answered:0,reviews_drafts:0,questions:0,questions_unanswered:0,questions_answered:0,questions_drafts:0};
-
-export default function MarketplaceOverview({overview,busy,onPeriod,onSelect}:{overview:Overview|null;busy:boolean;onPeriod:(days:number)=>void;onSelect:(id:string)=>void}) {
-  const totals = overview?.totals||empty;
-  const stores=overview?.stores||[];
-  const loaded=Array.isArray(overview?.stores);
-  const pending = totals.reviews_unanswered + totals.questions_unanswered;
-  const trend=overview?.trend||[];
-  const peak=Math.max(1,...trend.map(day=>day.reviews+day.questions));
-  return <section className="market-overview">
-    <div className="section-title"><div><p className="eyebrow">ВСЕ МАРКЕТПЛЕЙСЫ</p><h2>Все магазины — один обзор</h2><p className="muted">Данные, полученные при синхронизации магазинов. Отключённые магазины сохраняют свою историю.</p></div><div className="button-row"><button className={overview?.days===0?'active':''} disabled={busy} onClick={()=>onPeriod(0)}>За всё время</button><button className={overview?.days===30?'active':''} disabled={busy} onClick={()=>onPeriod(30)}>30 дней</button></div></div>
-    <div className="metrics market-totals"><div className="metric"><span>Отзывы</span><strong><AnimatedNumber value={loaded?totals.reviews:undefined}/></strong><small>{loaded?totals.reviews_unanswered:'—'} без ответа</small></div><div className="metric"><span>Вопросы</span><strong><AnimatedNumber value={loaded?totals.questions:undefined}/></strong><small>{loaded?totals.questions_unanswered:'—'} без ответа</small></div><div className="metric"><span>Требуют ответа</span><strong><AnimatedNumber value={loaded?pending:undefined}/></strong><small>Отзывы и вопросы</small></div><div className="metric"><span>Черновики</span><strong><AnimatedNumber value={loaded?totals.reviews_drafts+totals.questions_drafts:undefined}/></strong><small>Для проверки командой</small></div></div>
-    {!!trend.length&&<div className="card marketplace-trend"><h3>Обращения покупателей за 14 дней</h3><p className="muted">Отзывы — фиолетовые, вопросы — голубые. Негативных отзывов за период: {trend.reduce((sum,day)=>sum+day.negative,0)}.</p><div className="marketplace-trend-bars">{trend.map(day=><div key={day.date} title={`${day.date}: ${day.reviews} отзывов, ${day.questions} вопросов, ${day.negative} негативных`}><div className="marketplace-trend-stack" style={{height:`${Math.max(4,(day.reviews+day.questions)/peak*100)}%`}}><i style={{flex:day.reviews||0,background:'#7457de'}}/><i style={{flex:day.questions||0,background:'#79b7e8'}}/></div><small>{day.date.slice(8)}</small></div>)}</div></div>}
-    <div className="market-overview-grid">{stores.map(store=>{
-      const responseRate=store.reviews?Math.round(store.reviews_answered/store.reviews*100):0;
-      return <article className={'card market-overview-card '+store.provider} key={store.id}>
-        <div className="card-heading"><div><span className="market-provider">{names[store.provider]||store.provider}</span><h3>{store.name}</h3></div><span className={'pill '+(store.connected?'green':'amber')}>{store.connected?'API подключён':'Нет API-ключа'}</span></div>
-        <div className="market-overview-numbers"><div><strong><AnimatedNumber value={store.reviews}/></strong><small>отзывов</small></div><div><strong><AnimatedNumber value={store.questions}/></strong><small>вопросов</small></div></div>
-        <div className="market-progress"><span>Ответы на отзывы</span><b>{responseRate}%</b><div><i style={{width:responseRate+'%'}}/></div></div>
-        <p className="muted">Без ответа: {store.reviews_unanswered} отзывов и {store.questions_unanswered} вопросов · негативных отзывов: {store.reviews_negative} · черновиков: {store.reviews_drafts+store.questions_drafts}</p>
-        <div className="market-sync"><b>Последняя синхронизация</b>{(['reviews','questions','products'] as const).map(kind=>{const job=store.sync?.[kind];return <small key={kind}>{kind==='reviews'?'Отзывы':kind==='questions'?'Вопросы':'Товары'}: {!store.connected?'API не подключён':!job?'ещё не запускалась':`${job.status==='completed'?'успешно':job.status==='failed'?'ошибка':job.status==='running'?'выполняется':job.status==='queued'?'ожидает':'остановлена'} · ${new Date(job.started_at).toLocaleString('ru')}${job.status==='completed'&&job.processed!==undefined?` · получено ${job.processed}`:''}${job.status==='running'?(kind==='products'?` · обработано ${number(job.processed||0)}`:` · ${job.progress}%`):''}`} {job?.status==='failed'&&job.message&&<span title={job.message}>ⓘ Причина</span>}</small>})}</div>
-        <button className="full" disabled={busy} onClick={()=>onSelect(store.id)}>{store.can_operate===false?'Открыть для просмотра →':'Открыть магазин →'}</button>
-      </article>
-    })}</div>
-  </section>;
+type Counts={reviews:number;reviews_unanswered:number;reviews_negative:number;reviews_answered:number;reviews_drafts:number;questions:number;questions_unanswered:number;questions_answered:number;questions_drafts:number};
+type Store=Counts&{id:string;name:string;provider:string;connected:boolean;can_operate?:boolean};
+type Overview={days:number;totals:Counts;stores:Store[]};
+const names:Record<string,string>={wb:'Wildberries',ozon:'Ozon',yandex:'Яндекс Маркет'};
+const marks:Record<string,string>={wb:'W',ozon:'O',yandex:'Я'};
+const number=(n:number|undefined)=>typeof n==='number'&&Number.isFinite(n)?n.toLocaleString('ru-RU'):'—';
+const periods=[[7,'7 дней'],[30,'30 дней'],[90,'90 дней'],[0,'Всё время']] as const;
+export function analyticsRate(count:number|undefined,total:number|undefined){
+ return typeof count==='number'&&typeof total==='number'&&Number.isFinite(count)&&Number.isFinite(total)&&total>0?Math.round(Math.max(0,Math.min(1,count/total))*1000)/10:null;
+}
+export function RateBar({label,count,total,tone='positive'}:{label:string;count:number|undefined;total:number|undefined;tone?:'positive'|'negative'}){
+ const rate=analyticsRate(count,total);
+ return <div className={'analytics-rate '+tone}><div><span>{label}</span><b>{rate===null?'—':number(rate)+'%'}</b></div><div className="analytics-rate-track" role="img" aria-label={label+': '+(rate===null?'нет данных':number(rate)+'%')}><i style={{width:(rate??0)+'%'}}/></div></div>;
+}
+export default function MarketplaceOverview({overview,busy,onPeriod,onSelect,activeId='',days}:{overview:Overview|null;busy:boolean;onPeriod:(days:number)=>void;onSelect:(id:string)=>void;activeId?:string;days?:number}){
+ const selectedDays=days??overview?.days??30;
+ const loaded=Array.isArray(overview?.stores)&&overview?.days===selectedDays&&Boolean(overview?.totals);
+ const totals=loaded?overview!.totals:null,stores=loaded?overview!.stores:[];
+ const negativeRate=analyticsRate(totals?.reviews_negative,totals?.reviews);
+ const answered=totals&&typeof totals.reviews_answered==='number'&&typeof totals.questions_answered==='number'?totals.reviews_answered+totals.questions_answered:undefined;
+ const volume=totals?totals.reviews+totals.questions:undefined;
+ const answerRate=analyticsRate(answered,volume);
+ return <section className="market-overview analytics-overview" aria-busy={!loaded}>
+  <header className="analytics-heading"><div><p className="eyebrow">ОБРАТНАЯ СВЯЗЬ ПОКУПАТЕЛЕЙ</p><h1>Аналитика</h1><p className="muted">Все магазины · сравнение маркетплейсов</p></div><div className="analytics-period" role="group" aria-label="Период аналитики">{periods.map(([value,label])=><button type="button" key={value} aria-pressed={selectedDays===value} disabled={busy} onClick={()=>onPeriod(value)}>{label}</button>)}</div></header>
+  <div className="analytics-kpis">
+   <article className="analytics-kpi"><div className="analytics-kpi-top"><span>Отзывы</span><i className="analytics-kpi-icon"><AppIcon name="Отзывы"/></i></div><strong><AnimatedNumber value={totals?.reviews}/></strong><small>{totals?number(totals.reviews_unanswered)+' без ответа':'Загружаем данные'}</small></article>
+   <article className="analytics-kpi"><div className="analytics-kpi-top"><span>Вопросы</span><i className="analytics-kpi-icon blue"><AppIcon name="Вопросы"/></i></div><strong><AnimatedNumber value={totals?.questions}/></strong><small>{totals?number(totals.questions_unanswered)+' без ответа':'Загружаем данные'}</small></article>
+   <article className="analytics-kpi"><div className="analytics-kpi-top"><span>Доля ответов</span><i className="analytics-kpi-icon green"><AppIcon name="check"/></i></div><strong><AnimatedNumber value={answerRate} digits={1}/>{answerRate!==null&&<em>%</em>}</strong><small>{answered===undefined?'Отзывы и вопросы':number(answered)+' с ответом'}</small></article>
+   <article className="analytics-kpi"><div className="analytics-kpi-top"><span>Негативные отзывы</span><i className="analytics-kpi-icon amber"><AppIcon name="Отзывы"/></i></div><strong><AnimatedNumber value={totals?.reviews_negative}/></strong><small>{negativeRate===null?'Оценки 1–3★':number(negativeRate)+'% всех отзывов · 1–3★'}</small></article>
+  </div>
+  <section className="analytics-panel">
+   <div className="analytics-panel-heading"><div><h2>Сравнение магазинов</h2><p>Выберите магазин для подробного анализа ниже.</p></div><span className="analytics-meta">{loaded?stores.length+' магаз.':'Загрузка…'}</span></div>
+   {stores.length?<div className="analytics-market-list">{stores.map(store=><article key={store.id} className={'analytics-market-row'+(store.id===activeId?' is-selected':'')}>
+    <div className="analytics-market-identity"><span className={'analytics-market-mark '+store.provider} aria-hidden="true">{marks[store.provider]||'М'}</span><div><small>{names[store.provider]||store.provider}</small><strong>{store.name}</strong>{!store.connected&&<span className="analytics-disconnected">API не подключён</span>}</div></div>
+    <div className="analytics-market-count"><b>{number(store.reviews)}</b><small>отзывов</small><span>{number(store.reviews_unanswered)} без ответа</span></div>
+    <div className="analytics-market-count"><b>{number(store.questions)}</b><small>вопросов</small><span>{number(store.questions_unanswered)} без ответа</span></div>
+    <div className="analytics-market-rates"><RateBar label="Ответы на отзывы" count={store.reviews_answered} total={store.reviews}/><RateBar label="Ответы на вопросы" count={store.questions_answered} total={store.questions}/></div>
+    <div className="analytics-market-negative"><RateBar label="Негатив · 1–3★" count={store.reviews_negative} total={store.reviews} tone="negative"/><small>{number(store.reviews_negative)} отзывов</small></div>
+    <button type="button" className="analytics-market-select" aria-pressed={store.id===activeId} disabled={busy||store.id===activeId} onClick={()=>onSelect(store.id)}>{store.id===activeId?'Выбран':store.can_operate===false?'Просмотр':'Подробнее'}{store.id!==activeId&&<span aria-hidden="true"> →</span>}</button>
+   </article>)}</div>:<p className="analytics-empty" role="status">{loaded?'Магазинов для сравнения пока нет.':'Загружаем сравнение магазинов…'}</p>}
+   <p className="analytics-footnote">Доля ответов рассчитана по синхронизированным обращениям с ответом, независимо от способа публикации. Период — дата создания обращения.</p>
+  </section>
+ </section>;
 }
