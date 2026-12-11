@@ -5,7 +5,7 @@ export function workspaceResources({page='shell',settingsTab='connections',owner
  const sections={
   'Ассистент':[['conversations','/conversations'],['voice','/voice/status'],['ai','/ollama'],['stats','/analytics'],['questionStats','/questions/stats']],
   'Главная':[['system',owner?'/system/status?scope=all':'/system/status']],
-  'Аналитика':[['stats','/analytics'],['quality','/quality-report'],['overview','/analytics/marketplaces?days='+days],...(owner?[['metrics','/generation/metrics'],['teamDashboard','/team/dashboard']]:[])],
+  'Аналитика':[['stats','/analytics?days='+days],['quality','/quality-report?days='+days],['overview','/analytics/marketplaces?days='+days],...(owner?[['metrics','/generation/metrics']]:[])],
   'Отзывы':[['jobs','/jobs'],['auto','/auto-replies/status']],
   'Вопросы':[['jobs','/jobs'],['questionStats','/questions/stats']],
   'Товары':[['products','/products/page?limit=60&knowledge='+encodeURIComponent(productKnowledge)+'&q='+encodeURIComponent(productQuery)]],
