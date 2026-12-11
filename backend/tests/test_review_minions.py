@@ -436,3 +436,63 @@ def test_generation_contention_does_not_exhaust_verification_attempts(monkeypatc
         row = db.get(ReviewLibraryAuditRow, (jid, 'r'))
         assert row.status == 'technical_attention' and row.attempts == 5
         assert db.get(Draft, 'r').quality['owner_rules']['failure_code'] == 'retry_exhausted'
+
+
+@pytest.mark.parametrize('provider', ['wb', 'ozon', 'yandex'])
+def test_improved_live_repair_recovers_old_attention_only_once(monkeypatch, provider):
+    from app.auto_review_repair import LIVE_REPAIR_VERSION
+    from app.scheduled_publication import candidate_query
+
+    jid = 'review_minion:owner'
+    schedule = {'enabled': True, 'drafts_enabled': True, 'autonomous_reviews': True,
+                'publication_low_ratings': True, 'publication_all_low_ratings': True}
+    with Session() as db:
+        store = StoreProfile(id='owner', provider=provider, name='Shop')
+        db.add_all([store, Account(id='owner', encrypted_token='unused'),
+                    Product(id='p', name='Product')])
+        set_setting(db, 'automation_schedule', {**schedule, 'autonomous_reviews': False})
+        db.flush()
+        enqueue(db, store)
+        for rid, review_changes, draft_changes, marker in [
+            ('old-content', {}, {}, {}),
+            ('current-content', {}, {}, {'_live_repair_version': LIVE_REPAIR_VERSION}),
+            ('protected', {'safety_critical': True}, {}, {}),
+            ('manual-review', {'manual': True}, {}, {}),
+            ('high-risk', {'risk': 'HIGH'}, {}, {}),
+            ('answered', {'is_answered': True}, {}, {}),
+            ('reserved', {}, {}, {}),
+            ('blank', {'text': ''}, {}, {}),
+            ('edited', {}, {'edits': [{'by': 'owner', 'old': 'Old', 'new': 'Reply'}]}, {}),
+            ('edited-by', {}, {'updated_by': 'owner', 'original': 'Old'}, {}),
+            ('no-defect', {}, {'quality': {'passed': False, 'owner_rules': {
+                'status': 'pending', 'checked': False}}}, {}),
+        ]:
+            db.add(Review(**{'id': rid, 'wb_review_id': rid, 'product_id': 'p',
+                'marketplace': provider, 'rating': 2, 'text': 'Не подошло',
+                'status': 'manual_review', **review_changes}))
+            db.flush()
+            db.add(Draft(**{'id': rid, 'review_id': rid, 'text': 'Reply', 'original': 'Reply',
+                'quality': {'passed': False, 'text_issues': ['Нет ответа по существу']}, **draft_changes}))
+            db.add(ReviewLibraryAuditRow(job_id=jid, review_id=rid, status='attention', attempts=4,
+                verification_progress={'_minion_revision': 1, **marker}))
+        db.add(Publication(id='reservation', review_id='reserved', action_id='existing', status='uncertain'))
+        db.commit()
+        job = db.get(Job, jid)
+        assert candidate(db, job, time.time()) is None
+        set_setting(db, 'automation_schedule', schedule)
+        db.commit()
+        assert candidate(db, job, time.time()) == 'old-content'
+        assert list(db.scalars(candidate_query('owner', schedule))) == []
+
+    inspect = AsyncMock(return_value={'status': 'attention', 'issues': ['Содержание не подтверждено']})
+    monkeypatch.setattr('app.review_library_audit.inspect_review', inspect)
+    asyncio.run(run_step(jid))
+    inspect.assert_awaited_once_with(jid, 'old-content', Session, live_minion=True)
+    with Session() as db:
+        row = db.get(ReviewLibraryAuditRow, (jid, 'old-content'))
+        assert row.status == 'attention' and row.attempts == 1
+        assert row.verification_progress['_live_repair_version'] == LIVE_REPAIR_VERSION
+        assert db.get(Draft, 'old-content').quality_passed is False
+        assert db.get(Draft, 'old-content').text == 'Reply'
+        assert candidate(db, db.get(Job, jid), time.time()) is None
+        assert list(db.scalars(candidate_query('owner', schedule))) == []

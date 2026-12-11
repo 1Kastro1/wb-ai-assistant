@@ -158,6 +158,19 @@ def candidate(db, job, current):
     deferred = and_(audit.status == 'technical_attention', audit.retry_at <= current,
         or_(Draft.quality['owner_rules']['failure_code'].as_string() == 'retry_exhausted',
             audit.verification_progress['_autonomy_deferred'].as_boolean() == True)) if autonomous else False
+    from .auto_review_repair import LIVE_REPAIR_VERSION
+    # Revisit old content failures once when the live repair algorithm has
+    # materially improved. This is not a permanent hot retry loop. Restrict
+    # the recovery lane to ordinary, untouched textual drafts; protected
+    # reviews, reservations and manual edits retain their existing handling.
+    improved_repair = and_(
+        audit.status == 'attention',
+        func.coalesce(audit.verification_progress['_live_repair_version'].as_string(), '') != LIVE_REPAIR_VERSION,
+        Review.manual == False, Review.safety_critical == False, Review.risk == 'NORMAL',
+        func.trim(Review.text) != '', Draft.quality_attention == True, Draft.quality_technical == False,
+        Draft.quality_passed == False, Draft.updated_by == '', Draft.text == Draft.original,
+        func.json_array_length(Draft.edits) == 0,
+    ) if autonomous else False
     prefer_fresh = job.result.get('last_lane') == 'retry'
     progress = audit.verification_progress
     repaired = progress['_minion_pending_repair']['proof']
@@ -192,7 +205,7 @@ def candidate(db, job, current):
                      Draft.quality_technical == False) if autonomous else False,
                 and_(or_(Review.manual == True, Review.safety_critical == True, Review.risk != 'NORMAL'),
                      func.coalesce(Draft.quality['protected_delivery']['passed'].as_boolean(),False)==False) if autonomous else False),
-            or_(fresh, retry, deferred),
+            or_(fresh, retry, deferred, improved_repair),
         ).order_by(*order).limit(1))
 
 
@@ -229,6 +242,10 @@ async def run_step(job_id, session_factory=Session):
         same_revision = bool(prior and (prior.verification_progress or {}).get('_minion_revision') == revision)
         previous_attempts = prior.attempts if same_revision else 0
         prior_meta = dict(prior.verification_progress or {}) if prior and same_revision else {}
+        from .auto_review_repair import LIVE_REPAIR_VERSION
+        if (autonomous and same_revision and prior.status == 'attention'
+                and prior_meta.get('_live_repair_version') != LIVE_REPAIR_VERSION):
+            previous_attempts = 0  # One new repair cycle, not old exhausted counters.
         if (autonomous and same_revision and prior.status == 'technical_attention'
                 and prior.retry_at <= time.time()):
             # Exhaustion of a temporary service error is not a permanent manual task.
@@ -318,6 +335,8 @@ async def run_step(job_id, session_factory=Session):
         row.issues = outcome.get('issues', [])
         row.updated_at = now()
         row.verification_progress = {**(row.verification_progress or {}), '_minion_revision': checked_revision}
+        if row.status == 'attention':
+            row.verification_progress = {**row.verification_progress, '_live_repair_version': LIVE_REPAIR_VERSION}
         if prior_meta.get('_context_handoff'):
             row.verification_progress = {**row.verification_progress, '_context_handoff': prior_meta['_context_handoff']}
         if deferred_retry:
