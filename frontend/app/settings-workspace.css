@@ -112,3 +112,77 @@
  .settings-workspace .settings-editor .card-heading .settings-scope {margin-left:0}
  .settings-workspace .team-access .access-row {align-items:flex-start}
 }
+
+
+/* Settings is a separate surface, not the global workspace toolbar.
+   Size against the actual content column, including a collapsed sidebar. */
+.shell .settings-workspace[data-section] {
+  width:100%;
+  container:settings-content / inline-size;
+}
+.shell .settings-workspace>.settings-overview {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:14px;
+  width:100%;height:auto;min-height:0;
+  padding:0;margin:0 0 20px;
+  background:transparent;border:0;box-shadow:none;
+}
+.shell .settings-workspace .settings-intro {
+  display:flex;flex-direction:row;align-items:center;justify-content:space-between;
+  flex-wrap:wrap;gap:12px 20px;margin:0;min-width:0;
+}
+.settings-workspace .settings-title-group>div {min-width:0}
+.settings-workspace .settings-title-group h1 {font-size:clamp(25px,2.4vw,34px);line-height:1.15}
+.settings-workspace .settings-header-meta {margin-left:auto}
+.shell .settings-workspace .settings-navigation {
+  grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:1fr;align-items:stretch;
+  width:100%;max-width:none;min-width:0;gap:6px;padding:6px;margin:0;
+  border-radius:14px;background:#fff;
+}
+.shell .settings-workspace .settings-navigation button {
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  width:100%;height:100%;min-height:48px;
+  padding:10px 8px;line-height:1.35;
+}
+.shell .settings-workspace .settings-navigation button b {font-size:13px;font-weight:600;white-space:normal;overflow-wrap:normal}
+.shell .settings-workspace .settings-navigation:not(:has(button:nth-child(3))) {
+  grid-template-columns:repeat(2,minmax(0,1fr));max-width:100%;
+}
+.settings-workspace .settings-context {
+  display:flex;justify-content:space-between;align-items:center;gap:8px 14px;
+  padding:0 2px;margin:0;min-width:0;font-size:12px;
+}
+.settings-workspace .settings-context>span {min-width:0;overflow-wrap:anywhere}
+.settings-workspace .settings-context>span:last-child {color:#625779}
+.shell .settings-workspace[data-section="answers"]>.two-columns,
+.shell .settings-workspace[data-section="notifications"]>.two-columns {align-items:stretch}
+.settings-workspace .settings-editor {display:flex;flex-direction:column}
+.settings-workspace .settings-editor fieldset {flex:1 1 auto}
+.settings-workspace .settings-editor .card-heading {min-height:52px}
+.settings-workspace .settings-editor .settings-editor-footer {flex:none}
+.settings-workspace .settings-card-title>div {min-width:0}
+@container settings-content (max-width:1030px) {
+  .shell .settings-workspace .settings-navigation {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .shell .settings-workspace .automation-hero-grid {grid-template-columns:minmax(0,1fr)}
+}
+@container settings-content (max-width:760px) {
+  .shell .settings-workspace[data-section="answers"]>.two-columns,
+  .shell .settings-workspace[data-section="notifications"]>.two-columns,
+  .settings-workspace .settings-advanced .two-columns,
+  .settings-workspace .settings-backup-options .portable-columns {grid-template-columns:minmax(0,1fr)}
+}
+@container settings-content (max-width:580px) {
+  .shell .settings-workspace .settings-navigation {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .shell .settings-workspace .settings-navigation button {justify-content:flex-start;text-align:left;padding:10px}
+  .shell .settings-workspace .settings-navigation button b {font-size:12px}
+  .settings-workspace .settings-header-meta {margin-left:0;justify-content:flex-start}
+  .settings-workspace .automation-summary-row {grid-template-columns:minmax(0,1fr)}
+  .settings-workspace .automation-summary-row>small {grid-column:1}
+  .settings-workspace .automation-rules ul {grid-template-columns:minmax(0,1fr)}
+  .settings-workspace .automation-cards,.settings-workspace .publication-controls {grid-template-columns:minmax(0,1fr)}
+}
+@container settings-content (max-width:285px) {
+  .shell .settings-workspace .settings-navigation,
+  .shell .settings-workspace .settings-navigation:not(:has(button:nth-child(3))) {grid-template-columns:minmax(0,1fr)}
+}

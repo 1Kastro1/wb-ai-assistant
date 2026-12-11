@@ -1,5 +1,6 @@
 import {ReactNode} from 'react';
 const paths:Record<string,ReactNode>={
+ plus:<><circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/></>,
  team:<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.9M16 3.2a4 4 0 0 1 0 7.6"/><circle cx="9" cy="7" r="4"/></>,
  shield:<><path d="M12 22S3 18 3 10V5l9-3 9 3v5c0 8-9 12-9 12Z"/><path d="m8 12 3 3 5-6"/></>,
  send:<><path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/></>,
