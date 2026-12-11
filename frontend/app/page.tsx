@@ -496,11 +496,11 @@ export default function App() {
 
 
       {page === 'Отзывы' && <section className="reviews-workspace">
-        {activeStore.provider==='wb'&&canManageStore&&<div className="button-row" role="group" aria-label="Раздел отзывов">
+        {activeStore.provider==='wb'&&canManageStore&&<div className="complaint-section-tabs" role="group" aria-label="Раздел отзывов">
           <button type="button" aria-pressed={!showReviewComplaints} onClick={()=>setShowReviewComplaints(false)}>Отзывы</button>
           <button type="button" aria-pressed={showReviewComplaints} onClick={()=>setShowReviewComplaints(true)}>Мои жалобы</button>
         </div>}
-        {activeStore.provider==='wb'&&canManageStore&&showReviewComplaints?<ReviewComplaintsList key={stores.active}/>:<>
+        {activeStore.provider==='wb'&&canManageStore&&showReviewComplaints?<ReviewComplaintsList key={stores.active} assistantEnabled={assistantEnabled}/>:<>
         <ReviewHeader publicationState={activeStore.publication_state} automation={autoReplies} count={reviews.length} total={reviewPage.total||0} actions={['wb','ozon','yandex'].includes(activeStore.provider)&&<BulkWbPublish key={stores.active} storeId={stores.active} provider={activeStore.provider} canManage={Boolean(canManageStore)} busy={busy} onChange={refresh}/>}/>
         <p className="review-policy-note">{canManageStore?'Опасные ситуации и ответы, которые не прошли проверку, требуют внимания.':'Ваша должность разрешает просмотр. Операции выполняют владелец и назначенный менеджер.'}</p>
         {filter==='context'&&<p className="muted">Показаны отзывы из чата. <button className="link" onClick={()=>{setFilter('all');void run(()=>findReviews(0,false,'all'));}}>Показать все отзывы</button></p>}

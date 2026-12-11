@@ -1,6 +1,6 @@
 from unittest.mock import AsyncMock
 
-from app.db import Review, Session, Setting
+from app.db import Product, Review, Session, Setting
 from app.integrations import ollama
 
 
@@ -74,3 +74,44 @@ def test_delivery_complaint_uses_single_choice_and_quotes_buyer(client, seeded, 
     messages, choices = model.await_args.args
     assert choices == [0, 1]
     assert messages[-1]['content'] == buyer_text
+
+
+def test_complaint_catalog_search_details_and_store_isolation(client, seeded, monkeypatch):
+    external = AsyncMock(side_effect=AssertionError('Reading complaints must not contact WB'))
+    monkeypatch.setattr('app.security.guard.request', external)
+    with Session() as db:
+        db.add(Product(id='131257', name='Лампа H1', image_url='https://example.com/product.jpg'))
+        db.flush()
+        review = db.get(Review, 'r1')
+        review.product_id = '131257'
+        review.existing_answer = 'Ответ продавца'
+        db.add(Review(id='outside', wb_account_id='another-store', wb_review_id='outside', product_id='131257',
+                      rating=2, text='Другой магазин'))
+        for rid, reason, status in [('r1', 'profanity', 'pending'), ('r2', 'other', 'approved'),
+                                    ('outside', 'profanity', 'pending')]:
+            db.add(Setting(key='review-complaint:' + rid, value={
+                'reason': reason, 'text': TEXT, 'revision': 1, 'status': status,
+            }))
+        db.commit()
+
+    endpoint = '/review-complaints'
+    result = client.get(endpoint, params={'article': '131257', 'reason': 'profanity', 'rating': 2,
+                                          'status': 'pending'}).json()
+    assert result['reasons']['profanity'] == 'Нецензурная лексика'
+    assert [row['id'] for row in result['items']] == ['r1']
+    assert result['items'][0]['product_id'] == '131257'
+    assert result['items'][0]['image_url'] == 'https://example.com/product.jpg'
+    assert not result['has_more']
+    assert client.get(endpoint, params={'article': '131257', 'status': 'resolved'}).json()['items'] == []
+    assert client.get(endpoint, params={'article': '%_'}).json()['items'] == []
+    assert client.get(endpoint, params={'rating': 0}).status_code == 422
+    assert client.get(endpoint, params={'limit': 1}).json()['has_more']
+    assert len(client.get(endpoint, params={'limit': 1, 'offset': 1}).json()['items']) == 1
+    details = client.get(PATH).json()
+    assert details['review']['external_id'] == 'r1'
+    assert details['review']['product_id'] == '131257'
+    assert details['review']['text'] == 'Колодки скрипят'
+    assert details['review']['seller_answer'] == 'Ответ продавца'
+    assert details['draft']['status'] == 'pending'
+    assert client.get('/reviews/outside/complaint').status_code == 404
+    external.assert_not_awaited()
