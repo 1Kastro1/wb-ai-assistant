@@ -32,6 +32,7 @@ import './access.css';
 import ReviewHeader from './ReviewHeader';
 import ProductThumbnail from './ProductThumbnail';
 import MarketplaceOverview from './MarketplaceOverview';
+import AnalyticsStoreSummary from './AnalyticsStoreSummary';
 import ReviewCard,{GenerationProgress} from './ReviewCard';
 import ReviewComplaintsList from './ReviewComplaintsList';
 import {waitForDraftJob} from './draft-job.mjs';
@@ -119,7 +120,7 @@ export default function App() {
   if(!workspaceLoader.current)workspaceLoader.current=createWorkspaceLoader(api);
   const [draftingId, setDraftingId] = useState<string | null>(null), [draftErrors, setDraftErrors] = useState<Row>({});
   const [security, setSecurity] = useState<Row>({test_mode:true,token:'CHECKING'}), [system, setSystem] = useState<Row>({latest:{}}), [stats, setStats] = useState<Row>({}), [ai, setAi] = useState<Row>({available:null});
-  const [marketOverview,setMarketOverview]=useState<Row|null>(null),[overviewDays,setOverviewDays]=useState(0);
+  const [marketOverview,setMarketOverview]=useState<Row|null>(null),[overviewDays,setOverviewDays]=useState(30);
   const [reviews, setReviews] = useState<Row[]>([]), [questions, setQuestions] = useState<Row[]>([]), [products, setProducts] = useState<Row[]>([]), [actions, setActions] = useState<Row[]>([]), [memories, setMemories] = useState<Row[]>([]);
   const [messages, setMessages] = useState<Row[]>([]), [conversations, setConversations] = useState<Row[]>([]), [conversation, setConversation] = useState<string | null>(null), [input, setInput] = useState('');
   const [reviewFilters,setReviewFilters]=useState(()=>reviewAnswerFilters(emptyReviewFilters()));
@@ -200,8 +201,15 @@ export default function App() {
     workspaceLoader.current.clear();setResourceTimes({});setStats({});setQuality({});setSystem({});setMarketOverview(null);setQuestionStats({});reviewViews.current.clear();setSelected([]);setReviews([]);setQuestions([]);setProducts([]);await refresh('shell');
   }
   async function setMarketPeriod(days:number) {
-    setMarketOverview(await api('/analytics/marketplaces?days='+days));
-    setOverviewDays(days);
+    const scope=visibleScope.current;
+    const [overview,nextStats,nextQuality]=await Promise.all([
+      api('/analytics/marketplaces?days='+days,'GET',undefined,60000),
+      api('/analytics?days='+days,'GET',undefined,60000),
+      api('/quality-report?days='+days,'GET',undefined,60000)
+    ]);
+    if(scope!==visibleScope.current)return;
+    workspaceLoader.current.clear();
+    setMarketOverview(overview);setStats(nextStats);setQuality(nextQuality);setOverviewDays(days);
   }
   async function refreshAi() {
     try { setAi(await api('/ollama')); }
@@ -435,7 +443,11 @@ export default function App() {
   const productSync=syncSummary('products'),reviewSync=syncSummary('reviews'),questionSync=syncSummary('questions');
   const reviewsStale = !lastReviewsAt || Date.now() - lastReviewsAt.getTime() > 24 * 3600 * 1000;
   const openReviews = () => { const view=context.last_result_ids?.length?'context':filter; if(view==='context')setFilter(view);setPage('Отзывы');void run(()=>findReviews(0,false,view)); };
-  const openAttention = () => { setFilter('negative'); setPage('Отзывы'); void run(()=>findReviews(0,false,'negative')); };
+  const openAttention = () => {
+    viewPreferences.current.scroll={...(viewPreferences.current.scroll||{}),'Отзывы':0};
+    setShowReviewComplaints(false);setQuery('');setFilter('all');
+    setReviewFilters({...emptyReviewFilters(),ratings:['1','2','3']});setSelected([]);setPage('Отзывы');
+  };
   const openHomeList=(id:string,kind:'reviews'|'questions',view:'all'|'answered'|'attention')=>void run(async()=>{
     if(id!==stores.active){
       homeListTarget.current={id,kind,view};
@@ -475,8 +487,12 @@ export default function App() {
         <OperationsCenter key={currentUser.role==='owner'?'all':stores.active} onAttention={busy?undefined:(id)=>openHomeList(id,'reviews','attention')} initial={system} allMarkets={currentUser.role==='owner'} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
       </section>}
 
-      {page === 'Аналитика' && <section className="home-analytics" id="store-analytics">{currentUser.role==='owner'&&<GenerationMetrics key={stores.active||'unassigned'} metrics={generationMetrics}/>}<MarketplaceOverview overview={marketOverview as any} busy={busy} onPeriod={(days)=>run(()=>setMarketPeriod(days))} onSelect={(id)=>run(()=>selectStore(id))}/><div className="section-title"><div><p className="eyebrow">ОБЗОР ЛОКАЛЬНЫХ ДАННЫХ</p><h2>Отзывы магазина {marketName}</h2><p className="muted">{stats.period_days ? `Последние ${stats.period_days} дней` : 'Все синхронизированные отзывы'} · расчёт по базе</p></div><button onClick={() => run(async () => {setStats(await api('/analytics?days=30'));setQuality(await api('/quality-report?days=30'));})}>Последние 30 дней</button></div><div className="metrics">{[['Отзывы', stats.total], ['Без ответа', stats.unanswered], ['Негативные', stats.negative], ['Ручная проверка', stats.manual]].map(([n, v]) => <div className="metric" key={n}><span>{n}</span><strong><AnimatedNumber value={v}/></strong><small>По выбранному периоду</small></div>)}</div><ProductFeedbackInsights key={"feedback:"+stores.active} storeId={stores.active} stats={stats} onAttention={openAttention} onReviews={(product,negative)=>{viewPreferences.current.scroll={...(viewPreferences.current.scroll||{}),'Отзывы':0};const filters=negativeProductFilters(product,stats.period_days||0);if(!negative)filters.ratings=[];setReviewFilters(filters);setFilter('all');setQuery('');setSelected([]);setPage('Отзывы');}}/></section>}
-{page==='Аналитика'&&currentUser.role==='owner'&&<div className="card"><h3>Результаты команды за 30 дней</h3><div className="metrics"><div className="metric"><span>Действия</span><strong><AnimatedNumber value={teamDashboard.totals?.actions||0}/></strong></div><div className="metric"><span>Черновики</span><strong><AnimatedNumber value={teamDashboard.totals?.drafts||0}/></strong></div></div>{teamDashboard.members?.map((item:Row)=><div className="context-stat" key={'stat-'+item.user.id}><span>{item.user.display_name}</span><b>{item.actions} действий · {item.drafts} черновиков</b></div>)}</div>}
+      {page === 'Аналитика' && <section className="home-analytics analytics-workspace" id="store-analytics">
+        <MarketplaceOverview overview={marketOverview as any} days={overviewDays} activeId={stores.active} busy={busy||sectionLoading} onPeriod={(days)=>run(()=>setMarketPeriod(days))} onSelect={(id)=>run(()=>selectStore(id))}/>
+        <AnalyticsStoreSummary name={activeStore.name||marketName} stats={stats} quality={quality} days={overviewDays} storeId={stores.active||''}/>
+        <ProductFeedbackInsights key={"feedback:"+stores.active} storeId={stores.active} stats={stats.period_days===overviewDays?stats:{period_days:overviewDays}} onAttention={openAttention} onReviews={(product,negative)=>{viewPreferences.current.scroll={...(viewPreferences.current.scroll||{}),'Отзывы':0};const filters=negativeProductFilters(product,overviewDays);if(!negative)filters.ratings=[];setShowReviewComplaints(false);setReviewFilters(filters);setFilter('all');setQuery('');setSelected([]);setPage('Отзывы');}}/>
+        {currentUser.role==='owner'&&<details className="analytics-technical"><summary>Технические показатели и диагностика <span aria-hidden="true">⌄</span></summary><GenerationMetrics key={stores.active||'unassigned'} metrics={generationMetrics}/></details>}
+      </section>}
 
 
       {page === 'Отзывы' && <section className="reviews-workspace">
