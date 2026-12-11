@@ -99,3 +99,46 @@ test('autonomous review profile explicitly selects all ratings and retains quest
  assert.equal(payload.reviews_hours,4);
  assert.equal(old.autonomous_reviews,false);
 });
+
+
+test('compact automation keeps every schedule field reachable without saving on render',()=>{
+ const Panel=component(path.resolve('app/AutomationSettings.tsx')).default;
+ const schedule={enabled:true,autonomous_reviews:true,reviews_sync_enabled:true,questions_sync_enabled:false,
+  drafts_enabled:true,question_drafts_enabled:true,drafts_all_history:true,reviews_hours:4,questions_hours:8,
+  drafts_hours:12,question_drafts_hours:2,publication_enabled:true,publication_hours:3,
+  publication_low_ratings:true,publication_all_low_ratings:true,publication_questions:false,
+  publication_markets:{wb:true,ozon:false,yandex:true},
+  publication_runtime:{available:true,stores:[{id:'one',provider:'wb',name:'Первый WB',connected:true},{id:'two',provider:'wb',name:'Второй WB',connected:true},{id:'oz',provider:'ozon',name:'Ozon',connected:true}]}};
+ const original=structuredClone(schedule);
+ const markup=renderToStaticMarkup(React.createElement(Panel,{schedule,onSave:async()=>{throw Error('Must not save on render')}}));
+ assert.deepEqual(schedule,original);
+ assert.match(markup,/aria-pressed="true"[^>]*>Автономно/);
+ assert.match(markup,/Расписание и история/);
+ assert.match(markup,/Параметры отправки/);
+ assert.match(markup,/Состояние магазинов/);
+ assert.doesNotMatch(markup,/<details[^>]*\sopen(?:[\s=>]|$)/);
+ assert.equal((markup.match(/type="number"/g)||[]).length,5);
+ assert.equal((markup.match(/aria-label="Автоматическая выгрузка: Wildberries"/g)||[]).length,1);
+ assert.match(markup,/Подключено: 2 из 2/);
+ assert.match(markup,/Первый WB/);
+ assert.match(markup,/Второй WB/);
+ assert.match(markup,/Отзывы: каждые 4 ч\./);
+ assert.match(markup,/Вопросы: выкл\./);
+ assert.match(markup,/Выключено для маркета/);
+ assert.match(markup,/type="submit" disabled=""[^>]*>Сохранить расписание/);
+ assert.match(markup,/Опасные ситуации остаются для личной проверки/);
+});
+
+test('each settings tab has one active item and member navigation stays restricted',()=>{
+ const Header=component(path.resolve('app/SettingsHeader.tsx')).default;
+ for(const active of ['connections','answers','automation','notifications','team','security']){
+  const markup=renderToStaticMarkup(React.createElement(Header,{active,onChange:()=>{},owner:true,dirty:true,store:'Мой магазин'}));
+  assert.equal((markup.match(/aria-current="page"/g)||[]).length,1);
+  assert.equal((markup.match(/<button /g)||[]).length,6);
+  assert.match(markup,/Есть изменения/);
+ }
+ const markup=renderToStaticMarkup(React.createElement(Header,{active:'connections',onChange:()=>{},owner:false,store:'Мой магазин'}));
+ assert.equal((markup.match(/<button /g)||[]).length,2);
+ assert.match(markup,/Мой магазин/);
+ assert.doesNotMatch(markup,/Автоматизация|Команда и доступ|Система/);
+});
