@@ -56,7 +56,7 @@ export function ReplyLibraryOverview({data,onTab}:{data:Row|null;onTab:(value:Ta
   {data&&(data.safe_mode||data.maintenance)&&<div className="library-feedback warning"><AppIcon name="shield"/><div>{data.safe_mode&&<strong>Отправка ответов заблокирована.</strong>}{data.maintenance&&<p>Идёт проверка библиотеки. Обновление данных и массовая генерация приостановлены.</p>}</div></div>}
  </div>;
 }
-function CaseCard({item,onRule,onOpen}:{item:Row;onRule?:(rule:Row)=>void;onOpen?:(item:Row)=>void}){
+export function CaseCard({item,onRule,onOpen}:{item:Row;onRule?:(rule:Row)=>void;onOpen?:(item:Row)=>void}){
  const tone=['verified','verified_reference'].includes(item.status)?'success':item.status==='retry'?'active':'warning';
  return <article className="card library-case"><header className="library-case-heading"><div><small>{markets[item.marketplace]||item.marketplace} · <span className="library-case-rating">{item.rating} ★</span></small><h3>{item.product}</h3></div><span className={'library-state '+tone}>{statuses[item.status]||item.status}</span></header>
   <blockquote>{item.review_text||'Оценка без текста'}</blockquote>
@@ -80,8 +80,8 @@ export default function ReplyLibraryStatus({onRule,onOpen}:{onRule?:(rule:Row)=>
  useEffect(()=>{if(!isCase)return;let active=true;setLoading(true);
   api('/review-library/cases?view='+tab+'&offset='+offset+'&limit=20','GET',undefined,15000).then(value=>{if(active){if(offset>0&&!value.items.length&&value.total<=offset)setOffset(Math.max(0,Math.floor(Math.max(0,value.total-1)/20)*20));else setResult({key,items:value.items,total:value.total})}}).catch(()=>{if(active)setResult({key,items:[],total:0,error:'Не удалось загрузить список.'})}).finally(()=>{if(active)setLoading(false)});
   return()=>{active=false};
- },[isCase,tab,offset,key,revision,data?.counts?.checked,data?.counts?.retry,data?.counts?.blocked,data?.counts?.technical_stopped]);
- function changeTab(next:Tab){setTab(next);setOffset(0);setRevision(n=>n+1)}
+ },[isCase,tab,offset,key,revision,data?.counts?.checked,data?.counts?.verified,data?.counts?.attention,data?.counts?.retry,data?.counts?.blocked,data?.counts?.technical_stopped]);
+ function changeTab(next:Tab){setTab(next);setOffset(0);setAdvanced(false);setRevision(n=>n+1)}
  const nav=tab==='verified'?[...tabs,['verified','Подтверждённые'] as const]:tabs;
  return <section className="reply-library" aria-label="Библиотека ответов">
   <header className="library-heading"><div><p className="eyebrow">ПРОВЕРЕННЫЕ ОТВЕТЫ</p><h1>Библиотека ответов</h1></div><span className={'library-state '+(data?status(data.job).tone:'neutral')}>{data?status(data.job).label:'Загрузка…'}</span></header>
