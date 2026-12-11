@@ -672,18 +672,27 @@ def analytics(db, days=0, product_id='', account_id=''):
         topic_sql += ' WHERE ' + ' AND '.join(topic_where)
     topic_group = ' GROUP BY j.value ORDER BY j.value'
     topics = dict(db.execute(sql_text(topic_sql + topic_group), topic_params).all())
-    negative_topics = {}
-    if product_id:
-        negative_sql = topic_sql + ' AND r.rating <= 3' + topic_group
-        negative_topics = dict(db.execute(sql_text(negative_sql), topic_params).all())
+    negative_sql = topic_sql + ' AND r.rating <= 3' + topic_group
+    negative_topics = dict(db.execute(sql_text(negative_sql), topic_params).all())
     problem_rows = db.execute(
         select(Product.id, Product.name, Product.brand, func.count(Review.id), func.avg(Review.rating))
         .join(Review, Review.product_id == Product.id)
         .where(*filters, Review.rating <= 3)
         .group_by(Product.id, Product.name, Product.brand)
-        .order_by(func.count(Review.id).desc(), func.avg(Review.rating).asc())
+        .order_by(func.count(Review.id).desc(), func.avg(Review.rating).asc(), Product.id)
         .limit(10)
     ).all()
+    # Use the actual denominator from the same store and period.
+    product_totals = {}
+    if problem_rows:
+        product_totals = {
+            pid: (int(count), round(float(avg), 2))
+            for pid, count, avg in db.execute(
+                select(Review.product_id, func.count(), func.avg(Review.rating))
+                .where(*filters, Review.product_id.in_([row[0] for row in problem_rows]))
+                .group_by(Review.product_id)
+            ).all()
+        }
     return {
         'total': total or 0,
         'unanswered': unanswered or 0,
@@ -700,7 +709,12 @@ def analytics(db, days=0, product_id='', account_id=''):
         'negative_topics': negative_topics,
         'rating_distribution': {str(rating): int(count or 0) for rating, count in enumerate(rating_counts, 1)},
         'product_id': product_id,
-        'problem_products': [{'id': row[0], 'name': row[1], 'brand': row[2], 'negative': row[3], 'average': round(float(row[4]), 1)} for row in problem_rows],
+        'problem_products': [
+            {'id': row[0], 'name': row[1], 'brand': row[2], 'negative': row[3],
+             'average': round(float(row[4]), 1), 'total': product_totals[row[0]][0],
+             'overall_average': product_totals[row[0]][1]}
+            for row in problem_rows
+        ],
         'period_days': days,
     }
 

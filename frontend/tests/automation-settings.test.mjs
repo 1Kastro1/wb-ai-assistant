@@ -287,6 +287,7 @@ test('redesigned workspace stays inside the viewport with real controls and long
  const e=React.createElement,noop=()=>{},asyncNoop=async()=>{},load=name=>component(path.resolve('app/'+name+'.tsx')).default;
  const Sidebar=load('AppSidebar'),Topbar=load('WorkspaceTopbar'),Welcome=load('HomeWelcome'),Incoming=component(path.resolve('app/HomeIncoming.tsx')).IncomingActivityView,Server=load('OperationsCenter');
  const ReviewHeader=load('ReviewHeader'),Review=load('ReviewCard'),Question=load('QuestionCard'),ProductLibrary=load('ProductLibrary'),Overview=load('MarketplaceOverview');
+ const AnalyticsSummary=load('AnalyticsStoreSummary'),Feedback=load('ProductFeedbackInsights');
  const Header=load('SettingsHeader'),Automation=load('AutomationSettings'),Connection=load('MarketplaceConnection'),AddStore=load('AddStorePanel');
  const Notifications=load('NotificationInbox'),Rules=load('MemoryRules'),History=load('ActivityHistory'),Library=load('ReplyLibraryStatus'),Team=load('TeamAccess'),Skills=load('AiSkills');
  const render=(C,props={})=>renderToStaticMarkup(e(C,props));
@@ -319,8 +320,10 @@ test('redesigned workspace stays inside the viewport with real controls and long
  const homeLoading='<section class="home-dashboard">'+loadingActivity+'</section>';
  const homeError='<section class="home-dashboard">'+failedActivity+'</section>';
  const reviewPage='<section class="reviews-workspace">'+render(ReviewHeader,{automation:{enabled:true},count:2,total:78472,publicationState:'enabled'})+'<div class="review-list">'+render(Review,{...controls,review})+render(Review,{...controls,review:{...review,id:'r2',rating:5},generating:true})+'</div></section>';
+ const analyticsStats={period_days:30,total:78472,unanswered:1234,negative:901,published:77238,average:4.89,rating_distribution:{1:321,2:280,3:300,4:4571,5:73000},negative_topics:{'запах':200,'упаков':157,'совместим':97},problem_products:[{id:product.id,name:long+' '+long,brand:long,negative:1234,average:2,total:74839}]};
+ const analytics='<section class="home-analytics analytics-workspace">'+render(Overview,{overview:{days:30,totals:counts,stores:stores.map(store=>({...store,name:store.name+' '+long,...counts}))},activeId:'wb',days:30,busy:false,onPeriod:noop,onSelect:noop})+render(AnalyticsSummary,{name:long,stats:analyticsStats,quality:{period_days:30,store_id:'wb',scored:12345,passed:12000,average_score:97.8},days:30,storeId:'wb'})+render(Feedback,{stats:analyticsStats,storeId:'wb',onAttention:noop,onReviews:noop})+'</section>';
  const pages=[
-  ['Главная',home],['Главная',homeLoading],['Главная',homeError],['Аналитика',render(Overview,{overview:{days:30,totals:counts,stores:stores.map(store=>({...store,...counts}))},busy:false,onPeriod:noop,onSelect:noop})],
+  ['Главная',home],['Главная',homeLoading],['Главная',homeError],['Аналитика',analytics],
   ['Отзывы',reviewPage],['Вопросы','<section class="questions-workspace"><h1>Вопросы</h1><div class="review-list">'+render(Question,{...controls,question:{...review,id:'q',marketplace:'ozon_question',question_type:'Совместимость'},generating:true})+'</div></section>'],
   ['Товары','<section class="products-workspace"><h1>Товары</h1>'+render(ProductLibrary,{products:[product],renderCard:()=>null,onFilter:noop})+'</section>'],
   ['История действий',render(History,{owner:true})],['Уведомления',render(Notifications,{data:{unread:1,items:[{id:'n',store_id:'wb',title:'Ошибка синхронизации',message:long+' '+long,kind:'job_failed',severity:'error',created_at:stamp,read:false}]},stores,busy:false,onRead:noop,onConnections:noop})],
@@ -386,6 +389,16 @@ test('redesigned workspace stays inside the viewport with real controls and long
      if(settings){
       const intro=rect(settings.querySelector('.settings-intro')),tabs=rect(settings.querySelector('.settings-navigation')),context=rect(settings.querySelector('.settings-context'));
       check(tabs.top>=intro.bottom+8&&context.top>=tabs.bottom+8,label+' settings rows do not overlap');
+     }
+     const analytics=body.querySelector('.analytics-workspace');
+     if(analytics){
+      for(const item of analytics.querySelectorAll('.analytics-kpi,.analytics-panel,.analytics-market-row,.problem-product')){
+       check(inside(rect(item),rect(analytics)),label+' analytics item contained '+item.className);
+       check(item.scrollWidth<=item.clientWidth+2,label+' analytics item overflow '+item.className);
+      }
+      check(analytics.querySelectorAll('.analytics-kpi').length===4,label+' four overview metrics');
+      check(analytics.querySelectorAll('.analytics-market-row').length===3,label+' all marketplace rows');
+      check(analytics.querySelector('.feedback-panel-anchor')?.hidden,label+' no empty product panel');
      }
      const activity=body.querySelector('.home-incoming');
      if(activity){
