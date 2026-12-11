@@ -84,7 +84,10 @@
 .complaint-list-note {display:flex;align-items:flex-start;gap:8px;color:#70788b;font-size:12px;line-height:1.55;margin:0}
 .complaint-list-note .app-icon {flex:none;width:16px;height:16px;color:#8263bb}
 
-/* Native modal: focus is trapped, Escape closes, underlying list keeps its scroll. */
+/* Native modal: focus is trapped and Escape closes. A stable root scrollbar
+   gutter otherwise leaves a 15px strip between the drawer and viewport edge.
+   Scope the override to the open complaint so other pages retain their gutter. */
+html:has(.shell dialog.complaint-drawer[open]) {overflow:hidden;scrollbar-gutter:auto}
 .shell dialog.complaint-drawer {position:fixed;inset:0 0 0 auto;margin:0;box-sizing:border-box;width:min(560px,100%);height:100dvh;max-height:100dvh;max-width:100%;padding:0;border:0;border-left:1px solid #e7e4f0;border-radius:18px 0 0 18px;background:#f7f7fb;color:#292c42;box-shadow:-14px 0 55px #1f173a29;overflow:hidden}
 .shell dialog.complaint-drawer[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;animation:complaint-drawer-in .2s ease-out}
 .complaint-drawer::backdrop {background:#20193355}

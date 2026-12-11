@@ -67,10 +67,12 @@ export function ComplaintTable({items,onOpen}:{items:Complaint[];onOpen:(item:Co
 export function ComplaintDrawerFrame({onClose,children}:{onClose:()=>void;children:ReactNode}){
   const ref=useRef<HTMLDialogElement>(null),title=useId();
   useEffect(()=>{
-    const dialog=ref.current,trigger=document.activeElement as HTMLElement|null,overflow=document.body.style.overflow;
+    const dialog=ref.current,trigger=document.activeElement as HTMLElement|null;
     if(!dialog)return;
-    dialog.showModal();document.body.style.overflow='hidden';
-    return()=>{dialog.close();document.body.style.overflow=overflow;if(trigger?.isConnected)trigger.focus({preventScroll:true})};
+    // The :has([open]) rule locks the root scroll and releases the reserved
+    // scrollbar gutter only for this modal. Closing restores both automatically.
+    dialog.showModal();
+    return()=>{dialog.close();if(trigger?.isConnected)trigger.focus({preventScroll:true})};
   },[]);
   return <dialog ref={ref} className="complaint-drawer" aria-labelledby={title}
     onCancel={e=>{e.preventDefault();onClose()}}

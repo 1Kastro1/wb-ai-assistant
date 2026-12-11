@@ -74,11 +74,17 @@ test('complaints table and right drawer fit desktop and mobile screens in Chromi
    if(!list||!table||!drawer){errors.push('Fixture missing');continue}
    check(table.scrollWidth<=table.clientWidth+2,'table has no horizontal overflow');
    check(doc.documentElement.scrollWidth<=width+2,'document has no horizontal overflow');
-   // Mirror ComplaintDrawerFrame's scroll lock before measuring the modal:
-   // scrollbar removal can change document.clientWidth.
-   const previousOverflow=doc.body.style.overflow;
-   drawer.showModal();doc.body.style.overflow='hidden';
-   const modalWidth=doc.documentElement.clientWidth;
+   // Exercise actual root scrollbar behavior instead of manually simulating it.
+   const root=doc.documentElement,win=doc.defaultView;
+   const beforeGutter=win.getComputedStyle(root).scrollbarGutter;
+   const beforeOverflow=win.getComputedStyle(root).overflowY;
+   const background=doc.createElement('div');background.style.height='1200px';list.append(background);
+   check(root.scrollHeight>root.clientHeight,'background has real vertical scrolling');
+   drawer.showModal();
+   const modalWidth=root.clientWidth;
+   check(win.getComputedStyle(root).scrollbarGutter==='auto','reserved root gutter released while open');
+   check(win.getComputedStyle(root).overflowY==='hidden','background scroll locked while open');
+   check(modalWidth===win.innerWidth,'full viewport available to drawer');
    const r=rect(drawer),content=drawer.querySelector('.complaint-drawer-body');
    check(doc.defaultView.getComputedStyle(drawer).position==='fixed','drawer uses fixed viewport positioning');
    check(doc.defaultView.getComputedStyle(drawer).animationName==='none','reduced motion is respected');
@@ -92,7 +98,10 @@ test('complaints table and right drawer fit desktop and mobile screens in Chromi
    check(Boolean(editor),'complaint editor remains available');
    if(editor){editor.open=true;check(editor.scrollWidth<=editor.clientWidth+2,'opened editor fits drawer');check(content.scrollWidth<=content.clientWidth+2,'editing does not cause horizontal overflow')}
    check(drawer.querySelectorAll('a[href="https://seller.wildberries.ru/"]').length===1,'one cabinet action in drawer');
-   drawer.close();doc.body.style.overflow=previousOverflow;
+   drawer.close();
+   check(win.getComputedStyle(root).scrollbarGutter===beforeGutter,'root gutter restored on close');
+   check(win.getComputedStyle(root).overflowY===beforeOverflow,'root overflow restored on close');
+   background.remove();
   }
   document.body.dataset.result=btoa(unescape(encodeURIComponent(JSON.stringify(errors))));document.body.replaceChildren();
  };
