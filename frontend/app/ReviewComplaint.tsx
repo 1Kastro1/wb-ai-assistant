@@ -11,7 +11,7 @@ export type ComplaintStatus = keyof typeof complaintStatuses;
 type Draft = {reason:string; evidence:string; text:string; revision:number; status:ComplaintStatus};
 const emptyDraft:Draft = {reason:'',evidence:'',text:'',revision:0,status:'draft'};
 
-export default function ReviewComplaint({reviewId, assistantEnabled}:{reviewId:string; assistantEnabled:boolean}) {
+export default function ReviewComplaint({reviewId, assistantEnabled, onSaved}:{reviewId:string; assistantEnabled:boolean; onSaved?:()=>void}) {
   const [reasons,setReasons]=useState<Record<string,string>|null>(null);
   const [draft,setDraft]=useState<Draft>(emptyDraft);
   const [busy,setBusy]=useState('');
@@ -86,6 +86,7 @@ export default function ReviewComplaint({reviewId, assistantEnabled}:{reviewId:s
             const {reason,evidence,text,revision,status}=draft;
             setDraft(await api(path,'PUT',{reason,evidence,text,revision,status}));
             setNotice(status==='draft'?'Черновик сохранён.':'Статус жалобы сохранён.');
+            onSaved?.();
           })}>{draft.status==='draft'?'Сохранить черновик':'Сохранить жалобу'}</button>
         <button type="button" disabled={!valid||Boolean(busy)} onClick={()=>void run('Копируем…',async()=>{
           await navigator.clipboard.writeText(draft.text.trim());

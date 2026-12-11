@@ -2421,23 +2421,38 @@ def complaint_review(db, auth, review_id, *, lock=False):
 @app.get('/reviews/{review_id}/complaint')
 def get_review_complaint(review_id: str, auth: MARKET_OPERATOR, db: DB):
     from .review_complaints import REASONS, draft_key
+    from .review_context import buyer_message
     review = complaint_review(db, auth, review_id)
-    return {'reasons': REASONS, 'draft': setting(db, draft_key(review), None)}
+    product = db.get(Product, review.product_id)
+    return {
+        'reasons': REASONS, 'draft': setting(db, draft_key(review), None),
+        'review': {
+            'id': review.id, 'external_id': review.wb_review_id,
+            'product_id': review.product_id, 'product': product.name if product else '',
+            'image_url': product.image_url if product else '',
+            'rating': review.rating, 'date': review.created_at,
+            'text': mask_vin(buyer_message(review)),
+            'seller_answer': mask_vin(review.existing_answer or ''),
+        },
+    }
 
 
 @app.get('/review-complaints')
 def list_review_complaints(auth: MARKET_OPERATOR, db: DB,
                            status: Literal['all', 'draft', 'pending', 'resolved', 'approved', 'rejected'] = 'all',
                            offset: Annotated[int, Query(ge=0)] = 0,
-                           limit: Annotated[int, Query(ge=1, le=50)] = 20):
+                           limit: Annotated[int, Query(ge=1, le=50)] = 20,
+                           article: Annotated[str, Query(max_length=80)] = '',
+                           reason: Literal['competitor', 'unrelated', 'spam', 'profanity', 'political', 'abuse', 'other'] | None = None,
+                           rating: Annotated[int | None, Query(ge=1, le=5)] = None):
     from .review_complaints import REASONS, complaint_status
     store = db.get(StoreProfile, active_store(db, auth))
     can_operate_store(auth, store)
     if store.provider != 'wb':
-        return {'items': [], 'has_more': False}
+        return {'items': [], 'has_more': False, 'reasons': REASONS}
     complaint_state = func.coalesce(Setting.value['status'].as_string(), case(
         (Setting.value['submitted'].as_boolean().is_(True), 'pending'), else_='draft'))
-    query = select(Setting.value, Product.name, Review).select_from(Setting).join(
+    query = select(Setting.value, Product.name, Product.image_url, Review).select_from(Setting).join(
         Review, Setting.key == ('review-complaint:' + Review.id)
     ).join(Product, Product.id == Review.product_id).where(
         Setting.key.startswith('review-complaint:'), Review.wb_account_id == store.id, Review.marketplace == 'wb')
@@ -2445,13 +2460,20 @@ def list_review_complaints(auth: MARKET_OPERATOR, db: DB,
         query = query.where(complaint_state.in_(('approved', 'rejected')))
     elif status != 'all':
         query = query.where(complaint_state == status)
+    if article.strip():
+        query = query.where(Review.product_id.contains(article.strip(), autoescape=True))
+    if reason is not None:
+        query = query.where(Setting.value['reason'].as_string() == reason)
+    if rating is not None:
+        query = query.where(Review.rating == rating)
     rows = db.execute(query.order_by(Setting.value['updated_at'].as_string().desc().nulls_last(), Review.id)
                       .offset(offset).limit(limit + 1)).all()
-    return {'has_more': len(rows) > limit, 'items': [
-        {'id': review.id, 'product': name, 'rating': review.rating, 'date': review.created_at,
-         'reason': REASONS.get(value.get('reason'), 'Другое'), 'text': value['text'],
+    return {'has_more': len(rows) > limit, 'reasons': REASONS, 'items': [
+        {'id': review.id, 'product_id': review.product_id, 'product': name,
+         'image_url': image_url, 'rating': review.rating, 'date': review.created_at,
+         'reason': REASONS.get(value.get('reason'), 'Другое'), 'text': value.get('text') or '',
          'status': complaint_status(value), 'updated_at': value.get('updated_at')}
-        for value, name, review in rows[:limit]
+        for value, name, image_url, review in rows[:limit]
     ]}
 
 

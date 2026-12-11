@@ -1,0 +1,87 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import ts from 'typescript';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {createRequire} from 'node:module';
+import {execFileSync} from 'node:child_process';
+import os from 'node:os';
+const require=createRequire(import.meta.url);
+function component(file){
+ const compiled=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const module={exports:{}};
+ const localRequire=name=>name.endsWith('.css')?{}:!name.startsWith('.')?require(name):component([name,name+'.tsx',name+'.ts'].map(value=>path.resolve(path.dirname(file),value)).find(value=>fs.existsSync(value)));
+ new Function('require','module','exports',compiled)(localRequire,module,module.exports);return module.exports;
+}
+const {default:List,ComplaintTable,ComplaintDetails,ComplaintDrawerFrame,complaintQuery}=component(path.resolve('app/ReviewComplaintsList.tsx'));
+const e=React.createElement,noop=()=>{};
+const item={id:'local:1',product_id:'131257',product:'Лампа автомобильная H1 с очень длинным названием',image_url:'',rating:1,date:'2026-09-17T19:42:00Z',reason:'Нецензурная лексика',text:'Просьба проверить отзыв.',status:'pending'};
+const detail={review:{...item,external_id:'wb-feedback-id',text:'Текст отзыва покупателя',seller_answer:'Ответ продавца покупателю'},reasons:{profanity:'Нецензурная лексика'},draft:{reason:'profanity',text:item.text,status:'pending',updated_at:'2026-10-11T12:00:00Z'}};
+test('complaints open on pending tab with search, filters and a separate draft view',()=>{
+ const html=renderToStaticMarkup(e(List,{assistantEnabled:true}));
+ assert.match(html,/aria-pressed="true">Ждут ответа/);
+ assert.match(html,/Есть ответ/);assert.match(html,/Черновики/);
+ assert.match(html,/Поиск по артикулам WB/);assert.match(html,/Фильтры/);
+ assert.match(html,/локальные записи/i);assert.match(html,/не предоставляет публичный API/);
+ assert.doesNotMatch(html,/131257|Просьба проверить/);
+});
+test('complaint filters are encoded in a server request before pagination',()=>{
+ const p=new URLSearchParams(complaintQuery('resolved',' 131257 ',{reason:'profanity',rating:'1'},20));
+ assert.deepEqual(Object.fromEntries(p),{status:'resolved',offset:'20',limit:'20',article:'131257',reason:'profanity',rating:'1'});
+ assert.deepEqual(Object.fromEntries(new URLSearchParams(complaintQuery('draft','',{reason:'',rating:''},0))),{status:'draft',offset:'0',limit:'20'});
+});
+test('complaint row opens an accessible dialog and details distinguish review and moderation',()=>{
+ const html=renderToStaticMarkup(e(ComplaintTable,{items:[item,{...item,id:'local:2',status:'approved'}],onOpen:noop}));
+ assert.match(html,/aria-haspopup="dialog"/);assert.match(html,/Арт. WB: 131257/);assert.match(html,/aria-label="1 из 5"/);
+ assert.match(html,/17\.09\.2026 в 22:42/);assert.match(html,/Одобрена/);
+ const drawer=renderToStaticMarkup(e(ComplaintDrawerFrame,{onClose:noop},e(ComplaintDetails,{item,detail})));
+ assert.match(drawer,/<dialog/);assert.match(drawer,/Закрыть жалобу/);assert.match(drawer,/Текст отзыва покупателя/);
+ assert.match(drawer,/wb-feedback-id/);assert.match(drawer,/Ответ продавца покупателю/);
+ assert.match(drawer,/Статус сохранён в ассистенте/);assert.match(drawer,/решение и комментарии модератора проверяются/i);
+ assert.doesNotMatch(drawer,/Жалоба отправлена автоматически/);
+ const missing=renderToStaticMarkup(e(ComplaintDetails,{item,detail:{...detail,draft:null}}));
+ assert.match(missing,/больше не найдена/);
+});
+test('complaints table and right drawer fit desktop and mobile screens in Chromium',{timeout:140000},t=>{
+ const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].filter(Boolean).find(file=>fs.existsSync(file));
+ if(!chrome){if(process.env.CI)assert.fail('Chromium is required for complaint layout regression');return t.skip('No local Chromium binary')}
+ const imports=[...fs.readFileSync('app/page.tsx','utf8').matchAll(/import\s+['"]\.\/([^'"]+\.css)['"]/g)].map(m=>m[1]);
+ const all=fs.readdirSync('app').filter(file=>file.endsWith('.css'));
+ const styles=[...new Set(['style.css',...all.filter(file=>!imports.includes(file)),...imports])].filter(file=>file!=='experience.css').concat('experience.css').map(file=>fs.readFileSync(path.join('app',file),'utf8')).join('\n');
+ const long='Очень длинное название и подробное описание '.repeat(15)+'X'.repeat(160);
+ const fixture={...item,product:long,text:long};
+ const body=renderToStaticMarkup(e(ComplaintTable,{items:[fixture],onOpen:noop}))+renderToStaticMarkup(e(ComplaintDrawerFrame,{onClose:noop},e(ComplaintDetails,{item:fixture,detail:{...detail,review:{...detail.review,product:long,text:long},draft:{...detail.draft,text:long}}})));
+ const escape=s=>s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+ const frames=[1280,760,340].map(width=>'<iframe style="width:'+width+'px;height:800px;border:0;display:block" srcdoc="'+escape('<!doctype html><html data-motion="off"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles+'</style></head><body><div class="shell experience-shell"><main class="main"><div class="body"><section class="review-complaints-list">'+body+'</section></div></main></div></body></html>')+'"></iframe>').join('');
+ const script=()=>{
+  const errors=[],rect=e=>e.getBoundingClientRect();
+  const frames=document.querySelectorAll('iframe');if(frames.length!==3)errors.push('Missing viewport fixtures');
+  for(const frame of frames){
+   const doc=frame.contentDocument,width=doc.documentElement.clientWidth,check=(ok,label)=>{if(!ok)errors.push(width+': '+label)};
+   const list=doc.querySelector('.review-complaints-list'),table=doc.querySelector('.review-complaints-scroll'),drawer=doc.querySelector('.complaint-drawer');
+   if(!list||!table||!drawer){errors.push('Fixture missing');continue}
+   check(table.scrollWidth<=table.clientWidth+2,'table has no horizontal overflow');
+   check(doc.documentElement.scrollWidth<=width+2,'document has no horizontal overflow');
+   drawer.showModal();
+   const r=rect(drawer),content=drawer.querySelector('.complaint-drawer-body');
+   check(Math.abs(r.right-width)<=2,'drawer is anchored to right');
+   check(r.left>=-2&&r.width<=560+2,'drawer fits viewport');
+   check(content.scrollWidth<=content.clientWidth+2,'drawer text wraps');
+   check(rect(drawer.querySelector('.complaint-drawer-footer')).bottom<=frame.clientHeight+2,'drawer footer fits viewport');
+   check(content.scrollHeight>content.clientHeight,'long content has internal scroll');
+   drawer.close();
+  }
+  document.body.dataset.result=btoa(unescape(encodeURIComponent(JSON.stringify(errors))));document.body.replaceChildren();
+ };
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wb-complaint-layout-'));
+ try{
+  const file=path.join(dir,'layout.html');
+  fs.writeFileSync(file,'<!doctype html><meta charset="utf-8"><body>'+frames+'<script>window.addEventListener("load",()=>('+script.toString()+')())</script></body>');
+  let output;
+  for(let n=0;n<2;n++){try{output=execFileSync(chrome,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-first-run','--disable-background-networking','--user-data-dir='+path.join(dir,'profile-'+n),'--window-size=1600,1000','--virtual-time-budget=3000','--dump-dom','file://'+file],{encoding:'utf8',timeout:60000,killSignal:'SIGKILL',maxBuffer:20*1024*1024,stdio:['ignore','pipe','pipe']});break}catch(e){if(e.code!=='ETIMEDOUT'||n===1)throw e;t.diagnostic('Chromium timeout, retrying once')}}
+  const result=output?.match(/data-result="([^"]+)"/);assert(result,'Browser did not report complaint geometry');
+  assert.deepEqual(JSON.parse(Buffer.from(result[1],'base64').toString('utf8')),[]);
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
+});

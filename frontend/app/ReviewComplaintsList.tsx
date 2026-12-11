@@ -1,56 +1,171 @@
 'use client';
 
-import {useEffect,useState} from 'react';
+import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {api} from './client';
-import {complaintStatuses,type ComplaintStatus} from './ReviewComplaint';
+import AppIcon from './AppIcon';
+import ProductThumbnail from './ProductThumbnail';
+import ReviewComplaint,{complaintStatuses,type ComplaintStatus} from './ReviewComplaint';
 import './review-complaint.css';
 
-type Complaint = {id:string; product:string; rating:number; date:string; reason:string; text:string; status:ComplaintStatus};
+export type Complaint = {
+  id:string; product_id:string; product:string; image_url:string; rating:number; date:string;
+  reason:string; text:string; status:ComplaintStatus; updated_at?:string|null;
+};
+type Review = {
+  id:string; external_id:string; product_id:string; product:string; image_url:string;
+  rating:number; date:string; text:string; seller_answer:string;
+};
+type Detail = {review:Review; reasons:Record<string,string>; draft:null|{reason:string;text:string;status?:ComplaintStatus;submitted?:boolean;updated_at?:string}};
+type View = 'pending'|'resolved'|'draft';
+type Filters = {reason:string;rating:string};
+type Result = {key:string;items:Complaint[];has_more:boolean;error?:string};
+const emptyFilters=():Filters=>({reason:'',rating:''});
 const pageSize=20;
-const views = {all:'Все', pending:'Ждут ответа', resolved:'Есть ответ', draft:'Черновики'};
+const views = [['pending','Ждут ответа'],['resolved','Есть ответ']] as const;
+const sellerUrl='https://seller.wildberries.ru/';
 
-export default function ReviewComplaintsList() {
-  const [status,setStatus]=useState('all');
-  const [offset,setOffset]=useState(0);
-  const [refresh,setRefresh]=useState(0);
-  const [rows,setRows]=useState<Complaint[]>([]);
-  const [hasMore,setHasMore]=useState(false);
-  const [loading,setLoading]=useState(true);
-  const [error,setError]=useState('');
+export function complaintQuery(view:View,article:string,filters:Filters,offset:number){
+  const params=new URLSearchParams({status:view,offset:String(offset),limit:String(pageSize)});
+  if(article.trim())params.set('article',article.trim());
+  if(filters.reason)params.set('reason',filters.reason);
+  if(filters.rating)params.set('rating',filters.rating);
+  return params.toString();
+}
+function dateTime(value?:string|null){
+  if(!value)return '—';
+  const date=new Date(value);
+  if(Number.isNaN(date.getTime()))return '—';
+  const zone='Europe/Moscow';
+  return date.toLocaleDateString('ru-RU',{timeZone:zone})+' в '+date.toLocaleTimeString('ru-RU',{timeZone:zone,hour:'2-digit',minute:'2-digit'});
+}
+function Stars({rating}:{rating:number}){
+  const value=Number.isFinite(rating)?Math.max(0,Math.min(5,Math.round(rating))):0;
+  return <span className="complaint-stars" role="img" aria-label={value+' из 5'}>{Array.from({length:5},(_,i)=><span key={i} aria-hidden="true" className={i<value?'filled':''}>★</span>)}</span>;
+}
+function Status({status}:{status:ComplaintStatus}){
+  return <span className={'complaint-status '+status}>{complaintStatuses[status]||'Статус не указан'}</span>;
+}
+function Product({name,article,image}:{name:string;article:string;image:string}){
+  return <span className="complaint-product"><ProductThumbnail product={{name,image_url:image}}/><span className="complaint-product-copy"><strong title={name}>{name||'Товар'}</strong><small>Арт. WB: {article||'—'}</small></span></span>;
+}
 
+export function ComplaintTable({items,onOpen}:{items:Complaint[];onOpen:(item:Complaint)=>void}){
+  return <div className="review-complaints-scroll" role="region" aria-label="Список жалоб">
+    <table className="review-complaints-table">
+      <colgroup><col className="complaint-col-product"/><col className="complaint-col-reason"/><col className="complaint-col-description"/><col className="complaint-col-review"/></colgroup>
+      <thead><tr><th scope="col">Товар</th><th scope="col">Причина</th><th scope="col">Описание</th><th scope="col">Отзыв</th></tr></thead>
+      <tbody>{items.map(item=><tr key={item.id} onClick={()=>onOpen(item)}>
+        <td className="complaint-cell-product"><button className="complaint-open" type="button" aria-haspopup="dialog" aria-label={'Открыть жалобу: '+item.product+', артикул '+item.product_id} onClick={e=>{e.stopPropagation();onOpen(item)}}><Product name={item.product} article={item.product_id} image={item.image_url}/></button></td>
+        <td className="complaint-cell-reason"><strong>{item.reason}</strong>{item.status!=='pending'&&<Status status={item.status}/>}</td>
+        <td className="complaint-cell-description"><p title={item.text||undefined}>{item.text||'—'}</p></td>
+        <td className="complaint-cell-review"><Stars rating={item.rating}/><small>{dateTime(item.date)}</small></td>
+      </tr>)}</tbody>
+    </table>
+  </div>;
+}
+
+export function ComplaintDrawerFrame({onClose,children}:{onClose:()=>void;children:ReactNode}){
+  const ref=useRef<HTMLDialogElement>(null),title=useId();
+  useEffect(()=>{
+    const dialog=ref.current,trigger=document.activeElement as HTMLElement|null,overflow=document.body.style.overflow;
+    if(!dialog)return;
+    dialog.showModal();document.body.style.overflow='hidden';
+    return()=>{dialog.close();document.body.style.overflow=overflow;if(trigger?.isConnected)trigger.focus({preventScroll:true})};
+  },[]);
+  return <dialog ref={ref} className="complaint-drawer" aria-labelledby={title}
+    onCancel={e=>{e.preventDefault();onClose()}}
+    onClick={e=>{if(e.target!==e.currentTarget)return;const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)onClose()}}>
+    <header className="complaint-drawer-heading"><div><span className="eyebrow">WILDBERRIES</span><h2 id={title}>Жалоба на отзыв</h2></div><button autoFocus type="button" className="complaint-close" aria-label="Закрыть жалобу" onClick={onClose}><AppIcon name="close"/></button></header>
+    <div className="complaint-drawer-body">{children}</div>
+    <footer className="complaint-drawer-footer"><a href={sellerUrl} target="_blank" rel="noopener noreferrer">Открыть кабинет WB ↗</a><button type="button" onClick={onClose}>Закрыть</button></footer>
+  </dialog>;
+}
+
+export function ComplaintDetails({item,detail}:{item:Complaint;detail:Detail}){
+  const {review,draft,reasons}=detail;
+  if(!draft)return <div className="complaint-state" role="status">Локальная запись жалобы больше не найдена. Обновите список.</div>;
+  const status=draft.status||(draft.submitted?'pending':'draft');
+  return <>
+    <div className="complaint-detail-product"><Product name={review.product||item.product} article={review.product_id} image={review.image_url}/></div>
+    <section className="complaint-detail-card">
+      <div className="complaint-detail-title"><h3>Жалоба</h3><Status status={status}/></div>
+      <dl className="complaint-detail-meta"><div><dt>Причина</dt><dd>{reasons[draft.reason]||'Другое'}</dd></div><div><dt>Обновлено в нашей системе</dt><dd>{dateTime(draft.updated_at)}</dd></div></dl>
+      <h4>Описание</h4><p className="complaint-detail-text">{draft.text||'Описание не указано'}</p>
+      <p className="complaint-source-note">Статус сохранён в ассистенте. Решение и комментарии модератора проверяются в кабинете Wildberries.</p>
+    </section>
+    <section className="complaint-detail-card">
+      <div className="complaint-detail-title"><h3>Отзыв покупателя</h3><Stars rating={review.rating}/></div>
+      <small className="complaint-detail-date">{dateTime(review.date)} · МСК</small>
+      <p className="complaint-detail-text">{review.text||'Текст отзыва отсутствует'}</p>
+      <dl className="complaint-detail-meta"><div><dt>ID отзыва WB</dt><dd className="complaint-detail-id">{review.external_id||'—'}</dd></div></dl>
+      {review.seller_answer&&<><h4>Ответ продавца покупателю</h4><p className="complaint-detail-text">{review.seller_answer}</p></>}
+    </section>
+  </>;
+}
+
+function ComplaintDrawer({item,assistantEnabled,onClose,onSaved}:{item:Complaint;assistantEnabled:boolean;onClose:()=>void;onSaved:()=>void}){
+  const [detail,setDetail]=useState<Detail|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0);
+  useEffect(()=>{
+    let active=true;setDetail(null);setError('');
+    void api('/reviews/'+encodeURIComponent(item.id)+'/complaint')
+      .then(data=>{if(active)setDetail(data)})
+      .catch(e=>{if(active)setError(e instanceof Error?e.message:'Не удалось загрузить жалобу')});
+    return()=>{active=false};
+  },[item.id,revision]);
+  return <ComplaintDrawerFrame onClose={onClose}>
+    {error?<div className="complaint-state" role="alert">{error}<button type="button" onClick={()=>setRevision(n=>n+1)}>Повторить</button></div>:detail?
+      <><ComplaintDetails item={item} detail={detail}/>{detail.draft&&<ReviewComplaint reviewId={item.id} assistantEnabled={assistantEnabled} onSaved={()=>{onSaved();setRevision(n=>n+1)}}/>}</>:
+      <div className="complaint-state" role="status">Загружаем карточку жалобы…</div>}
+  </ComplaintDrawerFrame>;
+}
+
+export default function ReviewComplaintsList({assistantEnabled}:{assistantEnabled:boolean}) {
+  const [view,setView]=useState<View>('pending'),[offset,setOffset]=useState(0),[refresh,setRefresh]=useState(0);
+  const [input,setInput]=useState(''),[article,setArticle]=useState('');
+  const [filters,setFilters]=useState<Filters>(emptyFilters),[draft,setDraft]=useState<Filters>(emptyFilters),[filterOpen,setFilterOpen]=useState(false);
+  const [reasons,setReasons]=useState<Record<string,string>>({}),[result,setResult]=useState<Result|null>(null),[selected,setSelected]=useState<Complaint|null>(null);
+  const query=complaintQuery(view,article,filters,offset),key=query+'#'+refresh;
+  const current=result?.key===key?result:null;
+  const filterId=useId(),filterCount=Number(Boolean(filters.reason))+Number(Boolean(filters.rating));
   useEffect(()=>{
     let active=true;
-    setLoading(true);
-    setError('');
-    void api('/review-complaints?'+new URLSearchParams({status,offset:String(offset),limit:String(pageSize)}))
-      .then(data=>{if(active){setRows(data.items);setHasMore(data.has_more)}})
-      .catch(error=>{if(active)setError(error.message)})
-      .finally(()=>{if(active)setLoading(false)});
-    return ()=>{active=false};
-  },[status,offset,refresh]);
-
+    void api('/review-complaints?'+query)
+      .then(data=>{if(active){setReasons(data.reasons||{});setResult({key,items:data.items,has_more:data.has_more})}})
+      .catch(e=>{if(active)setResult({key,items:[],has_more:false,error:e instanceof Error?e.message:'Не удалось загрузить жалобы'})});
+    return()=>{active=false};
+  },[query,key]);
+  const changeView=(next:View)=>{setView(next);setOffset(0);setSelected(null)};
+  const applyFilters=(next:Filters)=>{setFilters(next);setOffset(0);setFilterOpen(false)};
+  const loading=!current;
   return <section className="review-complaints-list" aria-label="Жалобы на отзывы Wildberries">
-    <div className="review-complaints-toolbar">
-      <div className="review-complaints-filters" role="group" aria-label="Статус жалобы">
-        {Object.entries(views).map(([id,label])=><button type="button" key={id} aria-pressed={status===id}
-          onClick={()=>{setStatus(id);setOffset(0)}}>{label}</button>)}
-      </div>
-      <a href="https://seller.wildberries.ru/" target="_blank" rel="noopener noreferrer">Кабинет Wildberries</a>
+    <div className="complaints-heading"><div><p className="eyebrow">WILDBERRIES · ОТЗЫВЫ</p><h1>Мои жалобы</h1><p className="muted">Сохранённые жалобы и их статусы по выбранному магазину.</p></div><a href={sellerUrl} target="_blank" rel="noopener noreferrer" className="complaint-cabinet-link">Кабинет WB ↗</a></div>
+    <div className="complaints-view-row">
+      <div className="review-complaints-filters" role="group" aria-label="Статус жалобы">{views.map(([id,label])=><button type="button" key={id} aria-pressed={view===id} onClick={()=>changeView(id)}>{label}</button>)}</div>
+      <button type="button" className="complaints-draft-tab" aria-pressed={view==='draft'} onClick={()=>changeView('draft')}>Черновики</button>
     </div>
-    {loading?<p role="status">Загружаем жалобы…</p>:error?<div className="save-error" role="alert">
-      {error} <button type="button" onClick={()=>setRefresh(value=>value+1)}>Повторить</button>
-    </div>:rows.length?<div className="card review-complaints-scroll"><table className="review-complaints-table">
-      <thead><tr><th>Товар</th><th>Причина</th><th>Описание</th><th>Статус</th><th>Отзыв</th></tr></thead>
-      <tbody>{rows.map(item=><tr key={item.id}>
-        <td><strong>{item.product}</strong></td>
-        <td>{item.reason}</td><td>{item.text||'—'}</td>
-        <td><span className={'complaint-status '+item.status}>{complaintStatuses[item.status]}</span></td>
-        <td><span className="complaint-rating">{item.rating} ★</span><br/><small>{new Date(item.date).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})}</small></td>
-      </tr>)}</tbody>
-    </table></div>:<p className="muted">По выбранному статусу жалоб нет. Черновик можно сохранить в карточке отзыва Wildberries.</p>}
-    {(offset>0||hasMore)&&<div className="button-row">
-      <button type="button" disabled={loading||offset===0} onClick={()=>setOffset(value=>value-pageSize)}>Назад</button>
-      <button type="button" disabled={loading||!hasMore} onClick={()=>setOffset(value=>value+pageSize)}>Далее</button>
+    <div className="review-complaints-toolbar">
+      <form className="complaint-search" role="search" onSubmit={e=>{e.preventDefault();setArticle(input.trim());setOffset(0)}}>
+        <input type="search" inputMode="numeric" maxLength={80} aria-label="Поиск по артикулам WB" placeholder="Поиск по артикулам WB" value={input} onChange={e=>{const value=e.target.value;setInput(value);if(!value){setArticle('');setOffset(0)}}}/>
+        <button type="submit" aria-label="Найти по артикулу"><AppIcon name="search"/></button>
+      </form>
+      <button className={'complaint-filter-trigger '+(filterCount?'has-filters':'')} type="button" aria-expanded={filterOpen} aria-controls={filterId} onClick={()=>{setDraft({...filters});setFilterOpen(v=>!v)}}><AppIcon name="filters"/>Фильтры{filterCount>0&&<b>{filterCount}</b>}</button>
+      <button className="complaint-refresh" type="button" disabled={loading} onClick={()=>setRefresh(n=>n+1)}>Обновить</button>
+    </div>
+    {filterOpen&&<form id={filterId} className="complaint-filter-panel" onSubmit={e=>{e.preventDefault();applyFilters(draft)}}>
+      <label>Причина<select value={draft.reason} onChange={e=>setDraft(f=>({...f,reason:e.target.value}))}><option value="">Все причины</option>{Object.entries(reasons).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+      <label>Оценка<select value={draft.rating} onChange={e=>setDraft(f=>({...f,rating:e.target.value}))}><option value="">Все оценки</option>{[5,4,3,2,1].map(n=><option key={n} value={n}>{n} ★</option>)}</select></label>
+      <div className="complaint-filter-actions"><button type="submit" className="primary">Применить</button><button type="button" onClick={()=>applyFilters(emptyFilters())}>Сбросить</button></div>
+    </form>}
+    {(article||filterCount>0)&&<div className="complaint-active-filters" aria-label="Активные фильтры">
+      {article&&<button type="button" onClick={()=>{setInput('');setArticle('');setOffset(0)}}>Арт. {article} ×</button>}
+      {filters.reason&&<button type="button" onClick={()=>applyFilters({...filters,reason:''})}>{reasons[filters.reason]||filters.reason} ×</button>}
+      {filters.rating&&<button type="button" onClick={()=>applyFilters({...filters,rating:''})}>{filters.rating} ★ ×</button>}
     </div>}
+    <div aria-busy={loading}>
+      {loading?<div className="complaint-state" role="status">Загружаем жалобы…</div>:current.error?<div className="complaint-state" role="alert">{current.error}<button type="button" onClick={()=>setRefresh(n=>n+1)}>Повторить</button></div>:current.items.length?<ComplaintTable items={current.items} onOpen={setSelected}/>:<div className="complaint-state"><AppIcon name="Отзывы"/><strong>{article||filterCount?'Ничего не найдено':'В этом разделе пока нет жалоб'}</strong><span>{article||filterCount?'Попробуйте изменить поиск или фильтры.':'Жалобы появляются здесь после сохранения в карточке отзыва.'}</span></div>}
+    </div>
+    {(offset>0||current?.has_more)&&<div className="complaint-pagination"><small>Страница {Math.floor(offset/pageSize)+1}</small><button type="button" disabled={loading||offset===0} onClick={()=>setOffset(n=>Math.max(0,n-pageSize))}>Назад</button><button type="button" disabled={loading||!current?.has_more} onClick={()=>setOffset(n=>n+pageSize)}>Далее</button></div>}
+    <p className="complaint-list-note"><AppIcon name="shield"/>Показаны локальные записи. Wildberries не предоставляет публичный API для списка и статусов жалоб; отправка и сверка решения выполняются в кабинете WB.</p>
+    {selected&&<ComplaintDrawer key={selected.id} item={selected} assistantEnabled={assistantEnabled} onClose={()=>setSelected(null)} onSaved={()=>setRefresh(n=>n+1)}/>}
   </section>;
 }
