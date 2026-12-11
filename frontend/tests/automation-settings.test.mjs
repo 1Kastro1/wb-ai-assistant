@@ -10,6 +10,43 @@ import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 import os from 'node:os';
 const require=createRequire(import.meta.url);
+// CI browsers occasionally fail to start or finish even on a static page.
+// Retry only an infrastructure timeout, never a geometry assertion or crash.
+function browserLayoutOutput(chrome,dir,file,windowSize,t,{run=execFileSync,virtualTime=false}={}){
+ const flags=['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-component-update','--disable-extensions','--disable-sync','--no-proxy-server','--window-size='+windowSize];
+ if(virtualTime)flags.push('--virtual-time-budget=3000');
+ for(let attempt=0;attempt<2;attempt++){
+  const profile=path.join(dir,'profile-'+attempt);
+  try{
+   return run(chrome,[...flags,'--user-data-dir='+profile,'--dump-dom','file://'+file],{encoding:'utf8',timeout:60000,killSignal:'SIGKILL',maxBuffer:40*1024*1024,stdio:['ignore','pipe','pipe']});
+  }catch(error){
+   if(error.code!=='ETIMEDOUT'||attempt!==0)throw error;
+   t.diagnostic('Chromium timed out after 60 seconds; retrying once with a fresh isolated profile.');
+  }
+ }
+}
+test('browser geometry runner retries a timeout only, with an isolated profile',()=>{
+ const timeout=Object.assign(new Error('timeout'),{code:'ETIMEDOUT'}),profiles=[],diagnostics=[];
+ const context={diagnostic:message=>diagnostics.push(message)};
+ const output=browserLayoutOutput('chrome','/fixture','/fixture/layout.html','1700,1000',context,{run:(_chrome,args,options)=>{
+  profiles.push(args.find(arg=>arg.startsWith('--user-data-dir=')));
+  assert.equal(options.timeout,60000);
+  assert.equal(options.killSignal,'SIGKILL');
+  if(profiles.length===1)throw timeout;
+  return '<html data-result="ok"/>';
+ }});
+ assert.equal(output,'<html data-result="ok"/>');
+ assert.equal(profiles.length,2);
+ assert.notEqual(profiles[0],profiles[1]);
+ assert.equal(diagnostics.length,1);
+ let calls=0;
+ const crash=new Error('browser crashed');
+ assert.throws(()=>browserLayoutOutput('chrome','/fixture','/fixture/layout.html','1700,1000',context,{run:()=>{calls++;throw crash}}),error=>error===crash);
+ assert.equal(calls,1);
+ calls=0;
+ assert.throws(()=>browserLayoutOutput('chrome','/fixture','/fixture/layout.html','1700,1000',context,{run:()=>{calls++;throw timeout}}),error=>error===timeout);
+ assert.equal(calls,2);
+});
 function component(file){
  const compiled=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const module={exports:{}};
@@ -149,7 +186,7 @@ test('each settings tab has one active item and member navigation stays restrict
 
 // The real component markup and application styles are measured by Chromium.
 // Content widths also cover the desktop sidebar-open/collapsed case.
-test('settings header, account forms and synchronization remain aligned in a browser', {timeout:30000}, t=>{
+test('settings header, account forms and synchronization remain aligned in a browser', {timeout:180000}, t=>{
  const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].filter(Boolean).find(file=>fs.existsSync(file));
  if(!chrome){
   if(process.env.CI)assert.fail('Chromium is required for settings geometry regression');
@@ -184,7 +221,9 @@ test('settings header, account forms and synchronization remain aligned in a bro
    const rect=node=>node.getBoundingClientRect();
    const close=(a,b)=>Math.abs(a-b)<=2;
    function check(ok,label){if(!ok)errors.push(label)}
-   for(const section of document.querySelectorAll('.settings-workspace[data-width]')){
+   const sections=document.querySelectorAll('.settings-workspace[data-width]');
+   check(sections.length===24,'all 24 settings fixtures must render');
+   for(const section of sections){
     const width=Number(section.dataset.width),tab=section.dataset.section,context=width+' '+tab+': ';
     const header=section.querySelector('.settings-overview'),intro=rect(header.querySelector('.settings-intro')),nav=rect(header.querySelector('.settings-navigation')),scope=rect(header.querySelector('.settings-context')),outer=rect(section);
     check(getComputedStyle(header).display==='grid',context+'header must be a vertical grid');
@@ -217,9 +256,10 @@ test('settings header, account forms and synchronization remain aligned in a bro
     }
    }
    document.body.dataset.layoutResult=btoa(unescape(encodeURIComponent(JSON.stringify(errors))));
+   document.body.replaceChildren();
   };
   fs.writeFileSync(file,'<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles+'\n*{animation:none!important;transition:none!important}</style></head><body>'+markup.join('')+'<script>('+script.toString()+')()</script></body></html>');
-  const output=execFileSync(chrome,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-first-run','--disable-background-networking','--user-data-dir='+path.join(dir,'profile'),'--window-size=1600,1000','--dump-dom','file://'+file],{encoding:'utf8',timeout:20000,maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
+  const output=browserLayoutOutput(chrome,dir,file,'1600,1000',t);
   const result=output.match(/data-layout-result="([^"]+)"/);
   assert(result,'Browser did not report layout results');
   assert.deepEqual(JSON.parse(Buffer.from(result[1],'base64').toString('utf8')),[]);
@@ -230,7 +270,7 @@ test('settings header, account forms and synchronization remain aligned in a bro
 // Browser layout fixtures use actual React components and the application CSS.
 // Each iframe has its own viewport, so viewport AND content queries are exercised.
 // These are isolated synthetic records, not data retrieved from any shop.
-test('redesigned workspace stays inside the viewport with real controls and long records', {timeout:60000}, t=>{
+test('redesigned workspace stays inside the viewport with real controls and long records', {timeout:180000}, t=>{
  const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].filter(Boolean).find(file=>fs.existsSync(file));
  if(!chrome){if(process.env.CI)assert.fail('Chromium is required for workspace geometry regression');return t.skip('No local Chromium binary')}
  const e=React.createElement,noop=()=>{},asyncNoop=async()=>{},load=name=>component(path.resolve('app/'+name+'.tsx')).default;
@@ -297,10 +337,16 @@ test('redesigned workspace stays inside the viewport with real controls and long
   }).join('');
   const script=()=>{
    const errors=[],rect=node=>node.getBoundingClientRect(),inside=(child,parent)=>child.left>=parent.left-2&&child.right<=parent.right+2;
-   for(const frame of document.querySelectorAll('iframe')){
-    const doc=frame.contentDocument,width=doc.documentElement.clientWidth;
+   const frames=document.querySelectorAll('iframe');
+   if(frames.length!==6)errors.push('All six viewport fixtures are required');
+   for(const frame of frames){
+    const doc=frame.contentDocument;
+    if(!doc?.documentElement){errors.push(frame.title+': frame unavailable');continue}
+    const width=doc.documentElement.clientWidth;
     const check=(ok,message)=>{if(!ok)errors.push(width+': '+message)};
-    for(const shell of doc.querySelectorAll('.experience-shell')){
+    const shells=doc.querySelectorAll('.experience-shell');
+    check(shells.length===17,'all 17 page/state fixtures must render');
+    for(const shell of shells){
      const label=shell.dataset.fixture,main=shell.querySelector(':scope>.main'),sidebar=shell.querySelector(':scope>.sidebar'),body=main.querySelector('.body'),top=main.querySelector('.experience-topbar');
      check(inside(rect(main),rect(shell)),label+' main contained');
      check(inside(rect(sidebar),rect(shell)),label+' sidebar contained');
@@ -356,10 +402,11 @@ test('redesigned workspace stays inside the viewport with real controls and long
     check(doc.documentElement.scrollWidth<=width+2,'document horizontal overflow '+doc.documentElement.scrollWidth+'/'+width);
    }
    document.body.dataset.layoutResult=btoa(unescape(encodeURIComponent(JSON.stringify(errors))));
+   document.body.replaceChildren();
   };
   const file=path.join(dir,'layout.html');
   fs.writeFileSync(file,'<!doctype html><html><head><meta charset="utf-8"></head><body>'+frames+'<script>window.addEventListener("load",()=>('+script.toString()+')())</script></body></html>');
-  const output=execFileSync(chrome,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-first-run','--disable-background-networking','--user-data-dir='+path.join(dir,'profile'),'--window-size=1700,1000','--virtual-time-budget=3000','--dump-dom','file://'+file],{encoding:'utf8',timeout:45000,maxBuffer:40*1024*1024,stdio:['ignore','pipe','pipe']});
+  const output=browserLayoutOutput(chrome,dir,file,'1700,1000',t,{virtualTime:true});
   const result=output.match(/data-layout-result="([^"]+)"/);
   assert(result,'Browser did not report workspace geometry');
   assert.deepEqual(JSON.parse(Buffer.from(result[1],'base64').toString('utf8')),[]);
