@@ -26,7 +26,7 @@ function tickStep(max:number){
  return ([1,2,5,10].find(value=>value*magnitude>=max/4)??10)*magnitude;
 }
 
-function TrafficPlot({buckets,period,mode}:{buckets:Bucket[];period:Period;mode:Mode}){
+export function TrafficPlot({buckets,period,mode}:{buckets:Bucket[];period:Period;mode:Mode}){
  const container=useRef<HTMLDivElement>(null);
  const [width,setWidth]=useState(640),[active,setActive]=useState<number|null>(null);
  useEffect(()=>{
