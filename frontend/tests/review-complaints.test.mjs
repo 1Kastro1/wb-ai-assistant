@@ -64,20 +64,27 @@ test('complaints table and right drawer fit desktop and mobile screens in Chromi
  const Editor=component(path.resolve('app/ReviewComplaint.tsx')).default;
  const body=renderToStaticMarkup(e(ComplaintTable,{items:[fixture],onOpen:noop}))+renderToStaticMarkup(e(ComplaintDrawerFrame,{onClose:noop},e(React.Fragment,null,e(ComplaintDetails,{item:fixture,detail:{...detail,review:{...detail.review,product:long,text:long},draft:{...detail.draft,text:long}}}),e(Editor,{reviewId:fixture.id,assistantEnabled:true,initial:detail}))));
  const escape=s=>s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
- const frames=[1280,760,340].map(width=>'<iframe style="width:'+width+'px;height:800px;border:0;display:block" srcdoc="'+escape('<!doctype html><html data-motion="off"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles+'</style></head><body><div class="shell experience-shell"><main class="main"><div class="body"><section class="review-complaints-list">'+body+'</section></div></main></div></body></html>')+'"></iframe>').join('');
+ const frames=[1600,1280,1024,760,390,340].map(width=>'<iframe style="width:'+width+'px;height:800px;border:0;display:block" srcdoc="'+escape('<!doctype html><html data-motion="off"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles+'</style></head><body><div class="shell experience-shell"><main class="main"><div class="body"><section class="review-complaints-list">'+body+'</section></div></main></div></body></html>')+'"></iframe>').join('');
  const script=()=>{
   const errors=[],rect=e=>e.getBoundingClientRect();
-  const frames=document.querySelectorAll('iframe');if(frames.length!==3)errors.push('Missing viewport fixtures');
+  const frames=document.querySelectorAll('iframe');if(frames.length!==6)errors.push('Missing viewport fixtures');
   for(const frame of frames){
    const doc=frame.contentDocument,width=doc.documentElement.clientWidth,check=(ok,label)=>{if(!ok)errors.push(width+': '+label)};
    const list=doc.querySelector('.review-complaints-list'),table=doc.querySelector('.review-complaints-scroll'),drawer=doc.querySelector('.complaint-drawer');
    if(!list||!table||!drawer){errors.push('Fixture missing');continue}
    check(table.scrollWidth<=table.clientWidth+2,'table has no horizontal overflow');
    check(doc.documentElement.scrollWidth<=width+2,'document has no horizontal overflow');
-   drawer.showModal();
+   // Mirror ComplaintDrawerFrame's scroll lock before measuring the modal:
+   // scrollbar removal can change document.clientWidth.
+   const previousOverflow=doc.body.style.overflow;
+   drawer.showModal();doc.body.style.overflow='hidden';
+   const modalWidth=doc.documentElement.clientWidth;
    const r=rect(drawer),content=drawer.querySelector('.complaint-drawer-body');
-   check(Math.abs(r.right-width)<=2,'drawer is anchored to right');
-   check(r.left>=-2&&r.width<=560+2,'drawer fits viewport');
+   check(doc.defaultView.getComputedStyle(drawer).position==='fixed','drawer uses fixed viewport positioning');
+   check(doc.defaultView.getComputedStyle(drawer).animationName==='none','reduced motion is respected');
+   check(Math.abs(r.right-modalWidth)<=2,'drawer is anchored to right '+r.right+'/'+modalWidth);
+   check(r.left>=-2&&r.width<=Math.min(560,modalWidth)+2,'drawer fits viewport');
+   check(Math.abs(r.top)<=2,'drawer is anchored to top');
    check(content.scrollWidth<=content.clientWidth+2,'drawer text wraps');
    check(rect(drawer.querySelector('.complaint-drawer-footer')).bottom<=frame.clientHeight+2,'drawer footer fits viewport');
    check(content.scrollHeight>content.clientHeight,'long content has internal scroll');
@@ -85,7 +92,7 @@ test('complaints table and right drawer fit desktop and mobile screens in Chromi
    check(Boolean(editor),'complaint editor remains available');
    if(editor){editor.open=true;check(editor.scrollWidth<=editor.clientWidth+2,'opened editor fits drawer');check(content.scrollWidth<=content.clientWidth+2,'editing does not cause horizontal overflow')}
    check(drawer.querySelectorAll('a[href="https://seller.wildberries.ru/"]').length===1,'one cabinet action in drawer');
-   drawer.close();
+   drawer.close();doc.body.style.overflow=previousOverflow;
   }
   document.body.dataset.result=btoa(unescape(encodeURIComponent(JSON.stringify(errors))));document.body.replaceChildren();
  };

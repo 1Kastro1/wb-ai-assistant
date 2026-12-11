@@ -85,7 +85,7 @@
 .complaint-list-note .app-icon {flex:none;width:16px;height:16px;color:#8263bb}
 
 /* Native modal: focus is trapped, Escape closes, underlying list keeps its scroll. */
-.shell dialog.complaint-drawer {position:fixed;inset:0 0 0 auto;margin:0;width:min(560px,100vw);height:100dvh;max-height:100dvh;max-width:100vw;padding:0;border:0;border-left:1px solid #e7e4f0;border-radius:18px 0 0 18px;background:#f7f7fb;color:#292c42;box-shadow:-14px 0 55px #1f173a29;overflow:hidden}
+.shell dialog.complaint-drawer {position:fixed;inset:0 0 0 auto;margin:0;box-sizing:border-box;width:min(560px,100%);height:100dvh;max-height:100dvh;max-width:100%;padding:0;border:0;border-left:1px solid #e7e4f0;border-radius:18px 0 0 18px;background:#f7f7fb;color:#292c42;box-shadow:-14px 0 55px #1f173a29;overflow:hidden}
 .shell dialog.complaint-drawer[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;animation:complaint-drawer-in .2s ease-out}
 .complaint-drawer::backdrop {background:#20193355}
 .complaint-drawer-heading {display:flex;justify-content:space-between;align-items:center;gap:12px;padding:22px 24px;background:#fff;border-bottom:1px solid #e8e6ef}
@@ -113,7 +113,9 @@
 .complaint-drawer .review-complaint-form>* {min-width:0;max-width:100%}
 .complaint-drawer-footer {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;background:#fff;border-top:1px solid #e8e6ef;padding:14px 24px}
 .complaint-drawer-footer a {display:flex;justify-content:center;align-items:center;width:100%;min-height:42px;border:1px solid #dfd3f4;border-radius:10px;background:#f1ebfc;color:#5e39a2;font-size:13px;font-weight:650;text-decoration:none}
-@keyframes complaint-drawer-in {from {transform:translateX(20px);opacity:.4} to {transform:translateX(0);opacity:1}}
+/* Animate opacity, not the fixed panel geometry: no frame extends past the viewport. */
+@keyframes complaint-drawer-in {from {opacity:.55} to {opacity:1}}
+html[data-motion=off] .shell dialog.complaint-drawer[open] {animation:none!important}
 @media(prefers-reduced-motion:reduce) {.shell dialog.complaint-drawer[open],.review-complaints-table tbody tr {animation:none;transition:none}}
 @container workspace-content (max-width:760px) {
   .shell .complaint-filter-panel {grid-template-columns:repeat(2,minmax(0,1fr))}
