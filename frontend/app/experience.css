@@ -161,11 +161,18 @@
 .experience-shell .body .metric span,.experience-shell .body .metric small {line-height:1.5}
 .experience-shell .body .library-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
 .experience-shell .body .library-metrics>.card {margin:0}
-.experience-shell .table-wrap,.experience-shell .product-table {min-width:0;max-width:100%;overflow:auto;overscroll-behavior-x:contain}
+/* Establish a containing block for visually hidden headers and other
+   positioned table descendants: they must not extend the document width. */
+.experience-shell .table-wrap,.experience-shell .product-table {position:relative;display:block;width:100%;min-width:0;max-width:100%;overflow:auto;overscroll-behavior-x:contain}
+.experience-shell .product-library {width:100%;min-width:0;max-width:100%}
+.experience-shell .product-table:focus-visible {outline:2px solid #7955cc;outline-offset:2px}
 .experience-shell .table-wrap table {min-width:100%}
 .experience-shell .table-wrap th,.experience-shell .table-wrap td {overflow-wrap:anywhere}
 .experience-shell .product-table table {min-width:590px}
 .experience-shell .product-table th {background:#f5f6fa;color:#505a71}
+.experience-shell .product-table th:nth-child(2),.experience-shell .product-table td:nth-child(2) {display:table-cell}
+.experience-shell .product-table td:last-child,.experience-shell .product-table th:last-child {width:100px}
+.experience-shell .product-table td:last-child button {white-space:nowrap}
 .experience-shell .product-table td {border-color:#edf0f5}
 .experience-shell .product-table tr:hover td {background:#faf9fd}
 .experience-shell .product-table-title {min-width:0;max-width:100%;text-align:left}

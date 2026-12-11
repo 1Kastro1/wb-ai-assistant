@@ -306,6 +306,21 @@ test('redesigned workspace stays inside the viewport with real controls and long
      check(inside(rect(sidebar),rect(shell)),label+' sidebar contained');
      check(width>900?rect(sidebar).right<=rect(main).left+2:rect(sidebar).bottom<=rect(main).top+2,label+' sidebar and main do not overlap');
      check(body.scrollWidth<=body.clientWidth+2,label+' body horizontal overflow '+body.scrollWidth+'/'+body.clientWidth);
+     const productTable=body.querySelector('.product-table');
+     if(productTable){
+      check(inside(rect(productTable),rect(body)),label+' table scroll region contained');
+      check(productTable.tabIndex===0&&productTable.getAttribute('aria-label')==='Каталог товаров',label+' table accessible by keyboard');
+      check(doc.defaultView.getComputedStyle(productTable).position==='relative',label+' table establishes local positioning');
+      check(doc.defaultView.getComputedStyle(productTable.querySelector('th:nth-child(2)')).display!=='none',label+' brand column remains available');
+      if(productTable.clientWidth<590){
+       check(productTable.scrollWidth>productTable.clientWidth,label+' wide table scrolls internally');
+       const initialScroll=productTable.scrollLeft;
+       productTable.scrollLeft=productTable.scrollWidth;
+       check(productTable.scrollLeft>initialScroll,label+' rightmost product controls can be reached');
+       check(inside(rect(productTable.querySelector('td:last-child button')),rect(productTable)),label+' last product action visible after scrolling');
+       productTable.scrollLeft=initialScroll;
+      }
+     }
      check(top.scrollWidth<=top.clientWidth+2,label+' toolbar horizontal overflow');
      for(const item of top.children)check(inside(rect(item),rect(top)),label+' toolbar item contained: '+item.className);
      const settings=body.querySelector('.settings-overview');
