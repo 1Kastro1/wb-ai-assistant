@@ -3,6 +3,7 @@
 import {useEffect,useRef,useState} from 'react';
 import type {KeyboardEvent,PointerEvent} from 'react';
 import {api} from './client';
+import {AnimatedNumber} from './WorkspaceMotion';
 
 const periods = {today:'Сегодня',week:'Неделя',month:'Месяц'} as const;
 type Period = keyof typeof periods;
@@ -82,7 +83,7 @@ function TrafficPlot({buckets,period,mode}:{buckets:Bucket[];period:Period;mode:
     {series.map(item=><circle key={item.key} className={`incoming-marker ${item.key}`} cx={focusedX} cy={y(focused[item.key])} r="4.5"/>)}
    </g>}
   </svg>
-  {focused&&active!==null&&<div className="incoming-tooltip" style={focusedX>width/2?{right:width-focusedX+10}:{left:focusedX+10}} role="status">
+  {focused&&active!==null&&<div className="incoming-tooltip" style={{left:Math.max(0,Math.min(focusedX>width/2?focusedX-180:focusedX+10,width-170))}} role="status">
    <b>{period==='today'?label(active):fullDay.format(new Date(focused.start))}</b>
    {series.map(item=><span key={item.key}><i className={`incoming-dot ${item.key}`}/>{item.label}<strong>{number.format(focused[item.key])}</strong></span>)}
   </div>}
@@ -96,10 +97,12 @@ export default function HomeIncoming({refreshToken,busy,onOpenStore}:{
  const [mode,setMode]=useState<Mode>('incoming');
  const answered=mode==='answered';
  const [revision,setRevision]=useState(0);
- const [result,setResult]=useState<{key:string;data:Incoming}|null>(null);
+ const [results,setResults]=useState<Record<string,Incoming>>({});
+ const [lastStores,setLastStores]=useState<StoreActivity[]>([]);
  const [failed,setFailed]=useState('');
  const key='all:'+period+':'+mode;
- const data=result?.key===key?result.data:null;
+ const data=results[key]??null;
+ const displayStores=data?.stores??lastStores;
  useEffect(()=>{
   let active=true,running=false;
   async function load(){
@@ -108,7 +111,7 @@ export default function HomeIncoming({refreshToken,busy,onOpenStore}:{
    try{
     const params=new URLSearchParams({period,mode});
     const incoming:Incoming=await api('/dashboard/activity?'+params,'GET',undefined,30000);
-    if(active){setResult({key,data:incoming});setFailed('')}
+    if(active){setResults(current=>({...current,[key]:incoming}));setLastStores(incoming.stores||[]);setFailed('')}
    }catch{if(active)setFailed(key)}
    finally{running=false}
   }
@@ -140,19 +143,19 @@ export default function HomeIncoming({refreshToken,busy,onOpenStore}:{
   <div className="incoming-counts">
    {series.map(item=><div key={item.key} className="incoming-count">
     <span><i className={`incoming-dot ${item.key}`}/>{answered?(item.key==='reviews'?'Отвеченные отзывы':'Отвеченные вопросы'):item.label}</span>
-    <strong>{data?number.format(data.totals[item.key]):'—'}</strong>
+    <strong><AnimatedNumber value={data?.totals[item.key]}/></strong>
 
    </div>)}
   </div>
   {error&&<p className="incoming-error" role="status">{data?'Не удалось обновить график. Показаны последние данные.':'График временно недоступен.'}
    <button type="button" onClick={()=>{setFailed('');setRevision(value=>value+1)}}>Повторить</button></p>}
   {data?<TrafficPlot key={key} buckets={data.buckets} period={period} mode={mode}/>:!error&&<div className="incoming-loading" role="status">{answered?'Загружаем публикации…':'Загружаем обращения…'}</div>}
-  {data&&data.stores?.length>0&&<div className="incoming-market-grid" aria-label="Обращения по магазинам">
-   {data.stores.map(store=><article className="incoming-market" key={store.id}>
+  {displayStores.length>0&&<div className="incoming-market-grid" aria-label="Обращения по магазинам" aria-busy={!data}>
+   {displayStores.map(store=><article className="incoming-market" key={store.id}>
     <div className="incoming-market-title"><span className={'incoming-market-mark '+store.provider} aria-hidden="true">{providerMarks[store.provider]||'•'}</span><div><b>{providerNames[store.provider]||store.provider}</b><small>{store.name}</small></div></div>
     <div className="incoming-market-values">
-     <button type="button" disabled={busy} onClick={()=>onOpenStore(store.id,'reviews',answered)} aria-label={`Открыть ${answered?'отвеченные ':''}отзывы магазина ${store.name} за все время`}><i className="incoming-dot reviews"/><span>Отзывы</span><strong>{number.format(store.reviews)}</strong><span aria-hidden="true">↗</span></button>
-     <button type="button" disabled={busy} onClick={()=>onOpenStore(store.id,'questions',answered)} aria-label={`Открыть ${answered?'отвеченные ':''}вопросы магазина ${store.name} за все время`}><i className="incoming-dot questions"/><span>Вопросы</span><strong>{number.format(store.questions)}</strong><span aria-hidden="true">↗</span></button>
+     <button type="button" disabled={busy||!data} onClick={()=>onOpenStore(store.id,'reviews',answered)} aria-label={`Открыть ${answered?'отвеченные ':''}отзывы магазина ${store.name} за все время`}><i className="incoming-dot reviews"/><span>Отзывы</span><strong><AnimatedNumber value={data?store.reviews:null}/></strong><span aria-hidden="true">↗</span></button>
+     <button type="button" disabled={busy||!data} onClick={()=>onOpenStore(store.id,'questions',answered)} aria-label={`Открыть ${answered?'отвеченные ':''}вопросы магазина ${store.name} за все время`}><i className="incoming-dot questions"/><span>Вопросы</span><strong><AnimatedNumber value={data?store.questions:null}/></strong><span aria-hidden="true">↗</span></button>
     </div>
    </article>)}
   </div>}
