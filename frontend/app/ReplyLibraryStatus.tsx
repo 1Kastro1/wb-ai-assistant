@@ -1,55 +1,101 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {api} from './client';
+import AppIcon from './AppIcon';
+import {AnimatedNumber} from './WorkspaceMotion';
 import './reply-library.css';
 import ReviewPolicyCampaign from './ReviewPolicyCampaign';
 import ReplyTemplates from './ReplyTemplates';
 type Row=Record<string,any>;
+type Tab='overview'|'templates'|'attention'|'retry'|'verified'|'history';
+type Cases={key:string;items:Row[];total:number;error?:string};
 const markets:Record<string,string>={yandex:'Яндекс Маркет',wb:'Wildberries',ozon:'Ozon'};
-const statuses:Record<string,string>={verified:'Подтверждён',verified_reference:'Проверенный образец',attention:'Нужно решение',retry:'Запланирован повтор',blocked:'Нужна настройка сервиса',technical_attention:'Повторы остановлены · нужен сервис'};
-const number=(value:any)=>Number(value||0).toLocaleString('ru-RU');
+const marks:Record<string,string>={yandex:'Я',wb:'W',ozon:'O'};
+const statuses:Record<string,string>={verified:'Подтверждён',verified_reference:'Проверенный образец',attention:'Нужно решение',retry:'Запланирован повтор',blocked:'Нужна настройка сервиса',technical_attention:'Повторы остановлены · нужен сервис',removed:'Отзыв удалён'};
+const tabs=[['overview','Обзор'],['templates','Шаблоны'],['attention','Требуют внимания'],['retry','Повторы'],['history','История']] as const;
+const number=(value:unknown)=>typeof value==='number'&&Number.isFinite(value)?value.toLocaleString('ru-RU'):'—';
+const numeric=(value:unknown)=>typeof value==='number'&&Number.isFinite(value)?Math.max(0,value):0;
+export function libraryProgress(checked:unknown,total:unknown){
+ const denominator=numeric(total);
+ return denominator?Math.min(100,numeric(checked)/denominator*100):null;
+}
+function status(job:Row|null|undefined){
+ if(!job)return {label:'Нет активной проверки',tone:'neutral'};
+ if(job.status==='completed')return {label:'Проверка завершена',tone:'success'};
+ if(job.status==='failed'||job.status==='interrupted')return {label:'Требуется проверка',tone:'warning'};
+ if(job.status==='cancelled')return {label:'Проверка остановлена',tone:'neutral'};
+ if(job.status==='running')return {label:'Обработка продолжается',tone:'active'};
+ if(job.status==='queued')return {label:job.retry_at>Date.now()/1000?'Ожидает повтора':'В очереди',tone:'active'};
+ return {label:'Статус уточняется',tone:'neutral'};
+}
+function progressLabel(value:number|null){return value===null?'—':value.toLocaleString('ru-RU',{maximumFractionDigits:2})+'%'}
+function Progress({checked,total,label}:{checked:unknown;total:unknown;label:string}){
+ const value=libraryProgress(checked,total);
+ return <div className="library-progress-line"><div className="library-progress-values"><span>{number(checked)} из {number(total)}</span><b>{progressLabel(value)}</b></div><div className="library-progress-track" role="img" aria-label={label+': '+progressLabel(value)}><i style={{width:(value??0)+'%'}}/></div></div>;
+}
+export function ReplyLibraryOverview({data,onTab}:{data:Row|null;onTab:(value:Tab)=>void}){
+ const job=data?.job,stages:Row[]=job?.stages||[],counts=data?.counts||{};
+ const tiles=[
+  {label:'Уникальные образцы',value:data?.library?.unique_templates,tab:'templates',icon:'Библиотека ответов',tone:'purple'},
+  {label:'Подтверждённые отзывы',value:data?numeric(counts.verified):undefined,tab:'verified',icon:'check',tone:'green'},
+  {label:'Требуют внимания',value:data?numeric(counts.attention):undefined,tab:'attention',icon:'Отзывы',tone:'amber'},
+  {label:'Повторы и сбои',value:data?numeric(counts.retry)+numeric(counts.blocked)+numeric(counts.technical_stopped):undefined,tab:'retry',icon:'История действий',tone:'blue'}
+ ] as const;
+ return <div className="library-overview" aria-busy={!data}>
+  <div className="library-metrics">{tiles.map(tile=><button type="button" className={'library-metric '+tile.tone} key={tile.tab} onClick={()=>onTab(tile.tab)}><span className="library-metric-top"><span>{tile.label}</span><i><AppIcon name={tile.icon}/></i></span><strong><AnimatedNumber value={tile.value}/></strong><small>Открыть <span aria-hidden="true">→</span></small></button>)}</div>
+  {job?<section className="library-scan">
+   <header className="library-panel-heading"><div><h2>Проверка библиотеки</h2><p>Все магазины · последняя проверка архива</p></div><span className={'library-state '+status(job).tone}>{status(job).label}</span></header>
+   <div className="library-total-progress"><Progress checked={job.checked} total={job.total} label="Общий прогресс проверки"/><div className="library-progress-stats"><span>Подтверждено <b>{number(counts.verified)}</b></span><span>Требуют внимания <b>{number(counts.attention)}</b></span></div></div>
+   {stages.length>0&&<div className="library-market-grid">{stages.map((stage,index)=>{
+    const state=stage.completed_at?{label:'Завершено',tone:'success'}:job.status==='failed'||job.status==='cancelled'||job.status==='interrupted'?{label:'Остановлено',tone:'warning'}:job.status==='completed'?{label:'Проверка завершена',tone:'neutral'}:stage.scan_finished?{label:'Ожидает повторов',tone:'warning'}:index===job.stage?{label:job.status==='running'?'Проверяется':'Следующий в очереди',tone:'active'}:{label:'В очереди',tone:'neutral'};
+    return <article className="library-market" key={stage.account_id+':'+stage.marketplace}><div className="library-market-heading"><div className="library-market-identity"><i className={'library-market-mark '+stage.marketplace}>{marks[stage.marketplace]||'М'}</i><strong>{markets[stage.marketplace]||stage.marketplace}</strong></div><span className={'library-state '+state.tone}>{state.label}</span></div><Progress checked={stage.checked} total={stage.total} label={'Проверка '+(markets[stage.marketplace]||stage.marketplace)}/><small>Подтверждено: <b>{number(stage.verified)}</b></small></article>
+   })}</div>}
+   {['failed','interrupted'].includes(job.status)&&job.message&&<p className="library-feedback warning" role="status">{job.message}</p>}
+   <p className="library-footnote">Подтверждённый образец прошёл проверку контекста и правил. Это не число опубликованных ответов.</p>
+  </section>:<div className="library-placeholder" role="status">{data?'Проверка архива ещё не запускалась.':'Загружаем состояние библиотеки…'}</div>}
+  {data&&(data.safe_mode||data.maintenance)&&<div className="library-feedback warning"><AppIcon name="shield"/><div>{data.safe_mode&&<strong>Отправка ответов заблокирована.</strong>}{data.maintenance&&<p>Идёт проверка библиотеки. Обновление данных и массовая генерация приостановлены.</p>}</div></div>}
+ </div>;
+}
+function CaseCard({item,onRule,onOpen}:{item:Row;onRule?:(rule:Row)=>void;onOpen?:(item:Row)=>void}){
+ const tone=['verified','verified_reference'].includes(item.status)?'success':item.status==='retry'?'active':'warning';
+ return <article className="card library-case"><header className="library-case-heading"><div><small>{markets[item.marketplace]||item.marketplace} · <span className="library-case-rating">{item.rating} ★</span></small><h3>{item.product}</h3></div><span className={'library-state '+tone}>{statuses[item.status]||item.status}</span></header>
+  <blockquote>{item.review_text||'Оценка без текста'}</blockquote>
+  {item.issues?.length>0&&<div className="library-case-issues"><strong>{item.status==='retry'?'Причина предыдущей попытки':'Результат проверки'}</strong><ul className="library-issues">{item.issues.map((issue:string,index:number)=><li key={index}>{issue}</li>)}</ul></div>}
+  {item.category==='publication'&&<p className="library-footnote">Требуется сверка с маркетплейсом, а не новое правило текста.</p>}
+  {item.suggestion&&<div className="library-suggestion"><b>{item.suggestion.enabled?'Правило включено':'Создан проект правила'}</b><p>{item.suggestion.text}</p>{onRule&&<button type="button" onClick={()=>onRule(item.suggestion)}>Открыть в правилах</button>}</div>}
+  <details className="library-case-extra"><summary>Ответ и история проверки <AppIcon name="chevron"/></summary><p className="library-answer">{item.answer||'Текст ответа отсутствует'}</p><small>Попыток: {item.attempts} · {new Date(item.updated_at).toLocaleString('ru-RU')}{item.retry_at>0?' · повтор не раньше '+new Date(item.retry_at*1000).toLocaleString('ru-RU'):''}</small></details>
+  {onOpen&&<button type="button" className="library-open-review" onClick={()=>onOpen(item)}>Открыть отзыв →</button>}
+ </article>;
+}
 export default function ReplyLibraryStatus({onRule,onOpen}:{onRule?:(rule:Row)=>void;onOpen?:(item:Row)=>void}){
- const [data,setData]=useState<Row|null>(null),[error,setError]=useState(''),[tab,setTab]=useState('overview');
- const [rows,setRows]=useState<Row[]>([]),[total,setTotal]=useState(0),[offset,setOffset]=useState(0),[loading,setLoading]=useState(false),[listError,setListError]=useState('');
+ const [data,setData]=useState<Row|null>(null),[error,setError]=useState(''),[tab,setTab]=useState<Tab>('overview');
+ const [result,setResult]=useState<Cases|null>(null),[offset,setOffset]=useState(0),[revision,setRevision]=useState(0),[loading,setLoading]=useState(false),[advanced,setAdvanced]=useState(false);
+ const key=tab+':'+offset+':'+(data?.job?.id||'');
+ const current=result?.key===key?result:null;
+ const isCase=tab!=='overview'&&tab!=='templates';
  useEffect(()=>{let active=true;let timer:ReturnType<typeof setTimeout>;
-  async function load(){try{const result=await api('/review-library/status','GET',undefined,15000);if(active){setData(result);setError('')}}catch{if(active)setError('Не удалось обновить библиотеку. Показаны последние данные.')}finally{if(active)timer=setTimeout(load,document.hidden?30000:15000)}}
+  async function load(){try{const result=await api('/review-library/status','GET',undefined,15000);if(active){setData(result);setError('')}}catch{if(active)setError('Не удалось обновить библиотеку. Показаны последние доступные данные.')}finally{if(active)timer=setTimeout(load,document.hidden?30000:15000)}}
   void load();return()=>{active=false;clearTimeout(timer)};
  },[]);
- useEffect(()=>{if(tab==='overview'||tab==='templates')return;let active=true;setLoading(true);setListError('');
-  api('/review-library/cases?view='+tab+'&offset='+offset+'&limit=20','GET',undefined,15000).then(result=>{if(active){setRows(result.items);setTotal(result.total)}}).catch(()=>{if(active)setListError('Не удалось загрузить случаи. Переключите вкладку для повтора.')}).finally(()=>{if(active)setLoading(false)});
+ useEffect(()=>{if(!isCase)return;let active=true;setLoading(true);
+  api('/review-library/cases?view='+tab+'&offset='+offset+'&limit=20','GET',undefined,15000).then(value=>{if(active){if(offset>0&&!value.items.length&&value.total<=offset)setOffset(Math.max(0,Math.floor(Math.max(0,value.total-1)/20)*20));else setResult({key,items:value.items,total:value.total})}}).catch(()=>{if(active)setResult({key,items:[],total:0,error:'Не удалось загрузить список.'})}).finally(()=>{if(active)setLoading(false)});
   return()=>{active=false};
- },[tab,offset,data?.counts?.checked,data?.counts?.retry]);
- const job=data?.job,stages:Row[]=job?.stages||[],counts=data?.counts||{},stage=stages[job?.stage];
- const percent=stage?.total?Math.min(100,100*stage.checked/stage.total):job?.status==='completed'?100:0;
+ },[isCase,tab,offset,key,revision,data?.counts?.checked,data?.counts?.retry,data?.counts?.blocked,data?.counts?.technical_stopped]);
+ function changeTab(next:Tab){setTab(next);setOffset(0);setRevision(n=>n+1)}
+ const nav=tab==='verified'?[...tabs,['verified','Подтверждённые'] as const]:tabs;
  return <section className="reply-library" aria-label="Библиотека ответов">
-  <div className="section-title"><div><p className="eyebrow">ПРОВЕРЕННЫЕ ОТВЕТЫ И СЛОЖНЫЕ СЛУЧАИ</p><h1>Библиотека ответов</h1><p className="muted">Сохранённые образцы ускоряют ответы в том же контексте и по тем же правилам.</p></div><span className="pill">{job?.status==='completed'?'Завершено':job?.status==='failed'?'Нужна проверка':job?.status==='cancelled'?'Остановлено':job?'Обработка продолжается':'Нет активной проверки'}</span></div>
-  {error&&<p role="status" className="orange">{error}</p>}
-  <div className="segmented library-tabs" role="tablist" aria-label="Разделы библиотеки">{[['overview','Обзор'],['templates','Шаблоны'],['attention','Требуют внимания'],['retry','Повторы'],['history','История']].map(([id,label])=><button key={id} id={'library-tab-'+id} role="tab" aria-selected={tab===id} aria-controls="library-panel" onClick={()=>{setTab(id);setOffset(0)}}>{label}</button>)}</div>
-  <div id="library-panel" role="tabpanel" aria-labelledby={'library-tab-'+tab}>
-   {tab==='templates'?<ReplyTemplates/>:tab==='overview'?<>
-    {!data?<p role="status">Загружаем библиотеку…</p>:<>
-     <div className="library-metrics">{[['Уникальные образцы',data.library?.unique_templates],['Подтверждённые отзывы',counts.verified],['Требуют внимания',counts.attention],['Повторы и сбои',(counts.retry||0)+(counts.blocked||0)+(counts.technical_stopped||0)]].map(([label,value])=><div className="card" key={label}><small>{label}</small><strong>{number(value)}</strong></div>)}</div>
-     {job&&<div className="card library-progress"><div><h3>{stage?markets[stage.marketplace]:'Проверка всех магазинов'}</h3><b>{percent.toLocaleString('ru-RU',{maximumFractionDigits:1})}%</b></div><progress max={100} value={percent} aria-label="Прогресс текущего магазина"/><p className="muted">Подтверждено — ответ прошёл проверки. Остальные проверенные случаи находятся во вкладке «Требуют внимания»; технические сбои — в «Повторах».</p>
-      <div className="table-wrap"><table><thead><tr><th>Маркетплейс</th><th>Проверено / всего</th><th>Подтверждено</th><th>Состояние</th></tr></thead><tbody>{stages.map((item,index)=><tr key={item.account_id}><td>{markets[item.marketplace]||item.marketplace}</td><td>{number(item.checked)} / {number(item.total)}</td><td>{number(item.verified)}</td><td>{item.completed_at?'Завершено':index===job.stage?'Проверяется':'В очереди'}</td></tr>)}</tbody></table></div>
-     </div>}
-     <details className="card library-help"><summary>Как библиотека ускоряет ответы</summary><p>Один текст хранится один раз. У каждого его применения есть отдельная проверка контекста: товар, отзыв, оценка, факты и правила магазина.</p><p>По готовому образцу обработано: {number(job?.template_reused)}. Исправленных образцов для опубликованных ответов: {number(job?.corrected_references)}.</p><p>{data.auto_case_rules_enabled?'Автодобавление правил включено.':'Автодобавление правил выключено.'} Для сложного случая создаётся правило без дублей. При разрешённом автоматическом обучении оно включается и запускает новую проверку затронутых ответов; само правило не подтверждает ответ. Опубликованные тексты сохраняются.</p></details>
-     <p className="muted">{data.safe_mode?'Отправка ответов заблокирована. ':''}{data.maintenance?'Идёт проверка библиотеки; обновление данных и массовая генерация приостановлены. Разрешённая автопубликация проверенных ответов продолжается.':'Режим отправки управляется в настройках автоматизации.'}</p>
-    </>}
-   </>:<>
-    <p className="muted">{tab==='attention'?'Здесь указана причина каждого неподтверждённого ответа. Проект правила помогает разобрать ситуацию; ответ должен пройти повторную проверку.':tab==='retry'?'Техническая ошибка не является нарушением правил. Новое правило не устраняет тайм-аут или недоступность модели.':'Результаты проверки отзывов. Опубликованные ответы сохраняются.'}</p>
-    {loading&&<p role="status">Обновляем список…</p>}{listError&&<p role="alert">{listError}</p>}
-    {!loading&&!listError&&!rows.length&&<div className="empty">В этом разделе пока нет случаев.</div>}
-    {!listError&&rows.map(item=><article className="card library-case" key={item.review_id}>
-     <div className="card-heading"><small>{markets[item.marketplace]} · {item.rating} ★</small><span className="pill">{statuses[item.status]||item.status}</span></div><h3>{item.product}</h3><blockquote>{item.review_text||'Оценка без текста'}</blockquote>
-     {item.issues?.length>0&&<><small className="muted">{item.status==='retry'?'Причина предыдущей попытки — повтор запланирован':'Результат последней проверки'}</small><ul className="library-issues">{item.issues.map((issue:string,index:number)=><li key={index}>{issue}</li>)}</ul></>}
-     {item.category==='publication'&&<p>Нужно сверить результат с маркетплейсом. Новое правило текста здесь не требуется.</p>}
-     {item.suggestion&&<div className="library-suggestion"><b>{item.suggestion.enabled?'Правило включено':'Создан проект правила'}</b><p>{item.suggestion.text}</p>{onRule&&<button onClick={()=>onRule(item.suggestion)}>Открыть в правилах</button>}</div>}
-     <details><summary>Ответ и история проверки</summary><p className="library-answer">{item.answer||'Текст ответа отсутствует'}</p><small>Попыток: {item.attempts} · {new Date(item.updated_at).toLocaleString('ru-RU')}{item.retry_at>0?' · повтор не раньше '+new Date(item.retry_at*1000).toLocaleString('ru-RU'):''}</small></details>
-     {onOpen&&<button onClick={()=>onOpen(item)}>Открыть отзыв →</button>}
-    </article>)}
-    {total>20&&<div className="button-row"><button disabled={loading||offset===0} onClick={()=>setOffset(Math.max(0,offset-20))}>Назад</button><span>{offset+1}–{Math.min(offset+20,total)} из {number(total)}</span><button disabled={loading||offset+20>=total} onClick={()=>setOffset(offset+20)}>Далее</button></div>}
+  <header className="library-heading"><div><p className="eyebrow">ПРОВЕРЕННЫЕ ОТВЕТЫ</p><h1>Библиотека ответов</h1></div><span className={'library-state '+(data?status(data.job).tone:'neutral')}>{data?status(data.job).label:'Загрузка…'}</span></header>
+  {error&&<p role="status" className="library-feedback warning">{error}</p>}
+  <div className="library-tabs" role="group" aria-label="Разделы библиотеки">{nav.map(([id,label])=><button key={id} type="button" aria-pressed={tab===id} onClick={()=>changeTab(id)}>{label}</button>)}</div>
+  <div className="library-panel" aria-label={nav.find(([id])=>id===tab)?.[1]} aria-busy={isCase&&(loading||!current)}>
+   {tab==='templates'?<ReplyTemplates/>:tab==='overview'?<ReplyLibraryOverview data={data} onTab={changeTab}/>:<>
+    <div className="library-case-list-heading"><div><h2>{nav.find(([id])=>id===tab)?.[1]}</h2><p>{tab==='attention'?'Неподтверждённые ответы и причины':tab==='retry'?'Технические сбои и запланированные повторы':tab==='verified'?'Ответы, прошедшие проверку':'Результаты последней проверки'}</p></div>{current&&!current.error&&<span className="library-meta">{number(current.total)} записей</span>}</div>
+    {!current?<p className="library-placeholder" role="status">Загружаем список…</p>:current.error?<div className="library-placeholder" role="alert">{current.error}<button type="button" onClick={()=>setRevision(n=>n+1)}>Повторить</button></div>:current.items.length?<div className="library-cases">{current.items.map(item=><CaseCard key={item.review_id} item={item} onRule={onRule} onOpen={onOpen}/>)}</div>:<div className="library-placeholder">В этом разделе пока нет случаев.</div>}
+    {current&&!current.error&&(current.total>20||offset>0)&&<div className="library-pagination"><button type="button" disabled={loading||offset===0} onClick={()=>setOffset(Math.max(0,offset-20))}>Назад</button><span>{offset+1}–{Math.min(offset+20,current.total)} из {number(current.total)}</span><button type="button" disabled={loading||offset+20>=current.total} onClick={()=>setOffset(offset+20)}>Далее</button></div>}
    </>}
   </div>
-  <details className="library-help card"><summary>Обновление сохранённых ответов по правилам</summary><ReviewPolicyCampaign/></details>
+  {tab==='overview'&&<details className="library-advanced" onToggle={event=>setAdvanced(event.currentTarget.open)}><summary>Дополнительные сведения и обслуживание <AppIcon name="chevron"/></summary>
+   <div className="library-advanced-content"><p>Один текст хранится один раз. Для каждого применения отдельно проверяются товар, отзыв, оценка, факты и правила магазина.</p><p>По готовому образцу обработано: {number(data?.job?.template_reused)}. Исправленные образцы для опубликованных ответов: {number(data?.job?.corrected_references)}.</p><p>{data?data.auto_case_rules_enabled?'Автодобавление правил включено.':'Автодобавление правил выключено.':'Настройки загружаются.'} Новое правило не подтверждает ответ; опубликованные тексты сохраняются.</p>{advanced&&<ReviewPolicyCampaign/>}</div>
+  </details>}
  </section>;
 }
