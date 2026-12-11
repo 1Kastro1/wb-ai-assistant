@@ -70,7 +70,10 @@ def test_live_repair_focuses_candidate_but_keeps_full_verification_and_original_
     from app.auto_review_repair import repair_generation_seconds
 
     review, product = sample()
-    rules = ['Условие ' + str(i) + ': ' + 'Учитывай подтверждённые сведения. ' * 35
+    # Keep several individually fitting rules so this test exercises actual
+    # compaction, even as the fixed complaint instructions grow. Oversized
+    # individual rules are covered separately by the context-budget tests.
+    rules = ['Условие ' + str(i) + ': ' + 'Учитывай подтверждённые сведения. ' * 8
              for i in range(8)]
     facts = [{'text': 'Проверенная комплектация по карточке.', 'source': 'card'}]
     prepared = []
