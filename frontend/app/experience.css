@@ -423,3 +423,7 @@ html[data-motion=off] .experience-shell *::after {animation:none!important;trans
 .experience-shell .action-content {min-width:0;max-width:100%}
 .experience-shell .action-content>span:last-child {min-width:0;overflow-wrap:anywhere}
 .experience-shell .action-symbol {flex:none}
+.experience-shell .incoming-tooltip {width:min(170px,100%);min-width:0;z-index:2;overflow-wrap:anywhere}
+@container workspace-content (max-width:620px) {
+ .shell.experience-shell .home-dashboard .experience-hero .home-welcome-actions {align-items:flex-start}
+}
