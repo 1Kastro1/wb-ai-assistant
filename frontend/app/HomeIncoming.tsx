@@ -9,7 +9,10 @@ type Period = keyof typeof periods;
 const modes = {incoming:'Входящие',answered:'Отвеченные'} as const;
 type Mode = keyof typeof modes;
 type Bucket = {start:string;reviews:number;questions:number};
-type Incoming = {period:Period;buckets:Bucket[];totals:{reviews:number;questions:number}};
+type StoreActivity={id:string;name:string;provider:string;reviews:number;questions:number};
+type Incoming = {period:Period;buckets:Bucket[];totals:{reviews:number;questions:number};stores:StoreActivity[];updated_at:string};
+const providerNames:Record<string,string>={wb:'Wildberries',ozon:'Ozon',yandex:'Яндекс Маркет'};
+const providerMarks:Record<string,string>={wb:'WB',ozon:'O',yandex:'Я'};
 const number = new Intl.NumberFormat('ru-RU');
 const hour = new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
 const day = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',timeZone:'Europe/Moscow'});
@@ -86,9 +89,8 @@ function TrafficPlot({buckets,period,mode}:{buckets:Bucket[];period:Period;mode:
  </div>;
 }
 
-export default function HomeIncoming({storeId,refreshToken,questionsSync,onAnsweredReviews,onAnsweredQuestions}:{
- storeId:string;refreshToken:number;questionsSync?:{last_success_at?:string;state?:string};
- onAnsweredReviews:()=>void;onAnsweredQuestions:()=>void;
+export default function HomeIncoming({refreshToken,busy,onOpenStore}:{
+ refreshToken:number;busy:boolean;onOpenStore:(storeId:string,kind:'reviews'|'questions',answered:boolean)=>void;
 }){
  const [period,setPeriod]=useState<Period>('today');
  const [mode,setMode]=useState<Mode>('incoming');
@@ -96,17 +98,16 @@ export default function HomeIncoming({storeId,refreshToken,questionsSync,onAnswe
  const [revision,setRevision]=useState(0);
  const [result,setResult]=useState<{key:string;data:Incoming}|null>(null);
  const [failed,setFailed]=useState('');
- const key=storeId+':'+period+':'+mode;
+ const key='all:'+period+':'+mode;
  const data=result?.key===key?result.data:null;
- const lastQuestionSync=questionsSync?.last_success_at;
  useEffect(()=>{
   let active=true,running=false;
   async function load(){
    if(running||document.hidden)return;
    running=true;
    try{
-    const params=new URLSearchParams({store_id:storeId,period,mode});
-    const incoming:Incoming=await api('/dashboard/incoming?'+params,'GET',undefined,15000);
+    const params=new URLSearchParams({period,mode});
+    const incoming:Incoming=await api('/dashboard/activity?'+params,'GET',undefined,30000);
     if(active){setResult({key,data:incoming});setFailed('')}
    }catch{if(active)setFailed(key)}
    finally{running=false}
@@ -115,12 +116,12 @@ export default function HomeIncoming({storeId,refreshToken,questionsSync,onAnswe
   const timer=window.setInterval(load,60000);
   document.addEventListener('visibilitychange',load);
   return()=>{active=false;window.clearInterval(timer);document.removeEventListener('visibilitychange',load)};
- },[storeId,period,mode,key,revision,refreshToken,lastQuestionSync]);
+ },[period,mode,key,revision,refreshToken]);
  const error=failed===key;
  const empty=data&&data.totals.reviews===0&&data.totals.questions===0;
  return <section className="home-incoming" data-mode={mode} aria-labelledby="incoming-heading" aria-busy={!data&&!error}>
   <div className="incoming-header">
-   <div className="incoming-heading-copy"><h2 id="incoming-heading">{answered?'Отвеченные обращения':'Входящие обращения'}</h2><p>{period==='today'?'По часам · время Москвы':'По дням · время Москвы'}{answered?' · по подтверждению публикации':''}</p></div>
+   <div className="incoming-heading-copy"><h2 id="incoming-heading">{answered?'Отвеченные обращения':'Входящие обращения'}</h2><p>{period==='today'?'По часам · время Москвы':'По дням · время Москвы'}{' · все маркетплейсы'}{answered?' · по подтверждению публикации':''}</p></div>
    <div className="incoming-controls">
     <div className="incoming-modes" role="group" aria-label="Вид обращений">
      {(Object.keys(modes) as Mode[]).map(value=><button type="button" key={value} aria-pressed={mode===value}
@@ -140,27 +141,30 @@ export default function HomeIncoming({storeId,refreshToken,questionsSync,onAnswe
    {series.map(item=><div key={item.key} className="incoming-count">
     <span><i className={`incoming-dot ${item.key}`}/>{answered?(item.key==='reviews'?'Отвеченные отзывы':'Отвеченные вопросы'):item.label}</span>
     <strong>{data?number.format(data.totals[item.key]):'—'}</strong>
-    {answered&&<button type="button" className="incoming-list-link"
-     onClick={item.key==='reviews'?onAnsweredReviews:onAnsweredQuestions}
-     aria-label={item.key==='reviews'?'Открыть все отвеченные отзывы':'Открыть все отвеченные вопросы'}>Открыть все <span aria-hidden="true">→</span></button>}
+
    </div>)}
   </div>
   {error&&<p className="incoming-error" role="status">{data?'Не удалось обновить график. Показаны последние данные.':'График временно недоступен.'}
    <button type="button" onClick={()=>{setFailed('');setRevision(value=>value+1)}}>Повторить</button></p>}
   {data?<TrafficPlot key={key} buckets={data.buckets} period={period} mode={mode}/>:!error&&<div className="incoming-loading" role="status">{answered?'Загружаем публикации…':'Загружаем обращения…'}</div>}
-  {(data||questionsSync)&&<footer className="incoming-footer">
+  {data&&data.stores?.length>0&&<div className="incoming-market-grid" aria-label="Обращения по магазинам">
+   {data.stores.map(store=><article className="incoming-market" key={store.id}>
+    <div className="incoming-market-title"><span className={'incoming-market-mark '+store.provider} aria-hidden="true">{providerMarks[store.provider]||'•'}</span><div><b>{providerNames[store.provider]||store.provider}</b><small>{store.name}</small></div></div>
+    <div className="incoming-market-values">
+     <button type="button" disabled={busy} onClick={()=>onOpenStore(store.id,'reviews',answered)} aria-label={`Открыть ${answered?'отвеченные ':''}отзывы магазина ${store.name} за все время`}><i className="incoming-dot reviews"/><span>Отзывы</span><strong>{number.format(store.reviews)}</strong><span aria-hidden="true">↗</span></button>
+     <button type="button" disabled={busy} onClick={()=>onOpenStore(store.id,'questions',answered)} aria-label={`Открыть ${answered?'отвеченные ':''}вопросы магазина ${store.name} за все время`}><i className="incoming-dot questions"/><span>Вопросы</span><strong>{number.format(store.questions)}</strong><span aria-hidden="true">↗</span></button>
+    </div>
+   </article>)}
+  </div>}
+  {data&&<footer className="incoming-footer">
    {data&&<details><summary>Данные по {period==='today'?'часам':'дням'}</summary>
     <div className="incoming-table"><table><thead><tr><th scope="col">{period==='today'?'Время':'Дата'}</th><th scope="col">Отзывы</th><th scope="col">Вопросы</th></tr></thead>
      <tbody>{data.buckets.map(bucket=><tr key={bucket.start}><th scope="row">{(period==='today'?hour:day).format(new Date(bucket.start))}</th><td>{number.format(bucket.reviews)}</td><td>{number.format(bucket.questions)}</td></tr>)}</tbody>
     </table></div>
    </details>}
    <div className="incoming-sync">
-    {answered?<span>Учитываются подтверждённые публикации через ассистент.<br/>Ответы без даты публикации доступны в списках.</span>:<>{lastQuestionSync
-     ? <span>Вопросы загружены с площадки <time dateTime={lastQuestionSync}>{syncTime.format(new Date(lastQuestionSync))}</time> МСК</span>
-     : questionsSync&&<span>Успешных загрузок вопросов ещё нет</span>}
-    {questionsSync?.state==='running'&&<small>Идёт загрузка вопросов</small>}
-    {questionsSync?.state==='queued'&&<small>Загрузка вопросов в очереди</small>}
-    {questionsSync?.state==='failed'&&<small>Последняя попытка загрузки завершилась с ошибкой</small>}</>}
+    {answered&&<span>Только подтверждённые публикации через ассистент. Ответы без даты доступны в списках.</span>}
+    <span>Сводка из локальной базы · <time dateTime={data.updated_at}>{syncTime.format(new Date(data.updated_at))}</time> МСК</span>
     {empty&&<small>{answered?'За период нет подтверждённых публикаций':'За период в базе нет новых обращений'}</small>}
    </div>
   </footer>}
