@@ -11,3 +11,126 @@
 .publication-store-switch{display:flex;align-items:center;justify-content:space-between;gap:12px;border-block:1px solid #eee8f5;padding:10px 0;margin:16px 0 10px;font-size:11px;color:#746582}.publication-store-switch .automation-toggle{margin:0}.publication-store-switch .automation-toggle input{margin:0}.publication-store-state{min-height:20px}
 .automation-settings .publication-store small,.automation-settings .publication-store dt,.automation-settings .publication-store dd,.automation-settings .publication-counts small,.automation-settings .publication-counts dt{color:#594f69;font-size:12px}
 .automation-settings .automation-toggle:has(input:focus-visible)>span{outline:2px solid #6744ac;outline-offset:3px}
+
+
+/* Compact automation dashboard. Only the overview is open by default. */
+.settings-workspace .automation-compact {
+  max-width:none; padding:0; border:0; background:transparent; box-shadow:none;
+  display:grid; gap:14px; color:#252c4c;
+}
+.automation-compact .automation-hero-grid {
+  display:grid; grid-template-columns:minmax(0,2.1fr) minmax(240px,1fr);
+  gap:14px; align-items:start;
+}
+.automation-compact .automation-hero,.automation-compact .automation-rules {
+  min-width:0; background:#fff; border:1px solid #e3e3ef; border-radius:18px;
+  padding:clamp(16px,2.2vw,26px); box-shadow:0 6px 24px #38305206;
+}
+.automation-compact .automation-heading {gap:12px; flex-wrap:wrap; margin:0 0 15px}
+.automation-compact .automation-title-group {display:flex; align-items:center; gap:12px; min-width:0}
+.automation-compact .automation-title-group h2 {margin:0 0 4px; font-size:clamp(21px,2vw,27px); letter-spacing:-.04em}
+.automation-compact .automation-title-group h3 {margin:0; font-size:16px; letter-spacing:-.02em}
+.automation-compact .automation-icon {width:40px;height:40px;flex:none;border-radius:12px;background:#f1ebfd;color:#7446c3}
+.automation-compact .automation-icon svg {width:21px;height:21px}
+.automation-compact .automation-status {font-size:11px; font-weight:550; padding:8px 11px}
+.automation-compact .automation-status.is-on {color:#217653;background:#ebf7f0}
+.automation-summary-row {
+  display:grid; grid-template-columns:minmax(120px,145px) minmax(0,1fr); align-items:center;
+  gap:8px 13px; padding:15px 0; border-top:1px solid #edebf3;
+}
+.automation-summary-row:last-child {padding-bottom:0}
+.automation-summary-row>b {font-size:13px;font-weight:650;color:#313650}
+.automation-summary-row>small {grid-column:2;font-size:12px;line-height:1.55;color:#626d82}
+.automation-mode-choice {display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.shell .automation-compact .automation-mode-choice button {
+  flex:0 1 auto; min-height:38px; padding:8px 13px; border:1px solid #e4e0ee;
+  border-radius:9px; background:#fff; color:#586078; box-shadow:none; font-size:12px; font-weight:600;
+}
+.shell .automation-compact .automation-mode-choice button[aria-pressed="true"] {border-color:#b9a2ed;background:#f1ebff;color:#6236b5}
+.shell .automation-compact .automation-mode-choice button:hover:not(:disabled) {border-color:#a88bde}
+.shell .automation-compact .automation-mode-choice button:focus-visible {outline:2px solid #7955cc;outline-offset:3px}
+.automation-flow {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.automation-flow span {display:inline-flex;gap:5px;align-items:center;background:#f4f4f7;color:#686e7e;border-radius:7px;padding:7px 8px;font-size:11px;white-space:nowrap}
+.automation-flow span.is-on {background:#f2ecfc;color:#6645a0}
+.automation-flow svg {width:15px;height:15px;flex:none}
+.automation-interval-summary>div {display:flex;flex-wrap:wrap;gap:7px}
+.automation-interval-summary>div>span {background:#f6f7fb;padding:8px 10px;border-radius:8px;font-size:12px;color:#4f5970}
+.automation-rules ul {display:grid;gap:14px;list-style:none;padding:0;margin:20px 0 16px}
+.automation-rules li {display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.5;color:#39435b}
+.automation-rules li svg {flex:none;width:19px;height:19px;padding:3px;background:#e8f6ee;border-radius:50%;color:#26815a}
+.automation-rules>p {font-size:12px;line-height:1.6;color:#677187;margin:0;padding-top:12px;border-top:1px solid #efedf4}
+.automation-compact .automation-disclosure {
+  border:1px solid #e3e3ef;border-radius:14px;background:#fff;margin:0;min-width:0;padding:0;
+}
+.automation-compact .automation-disclosure>summary {
+  list-style:none;display:flex;align-items:center;justify-content:space-between;
+  min-height:60px;gap:12px;padding:14px 18px;cursor:pointer;color:#292e49;
+}
+.automation-compact .automation-disclosure>summary::-webkit-details-marker {display:none}
+.automation-compact .automation-disclosure>summary b,.automation-compact .automation-disclosure>summary small {display:block}
+.automation-compact .automation-disclosure>summary b {font-size:14px;line-height:1.4;font-weight:650}
+.automation-compact .automation-disclosure>summary small {font-size:12px;color:#657187;line-height:1.5;margin-top:3px}
+.automation-compact .automation-disclosure>summary>svg {flex:none;color:#7955b3;width:19px;height:19px}
+.automation-compact .automation-disclosure[open]>summary>svg {transform:rotate(180deg)}
+.automation-compact .automation-disclosure>summary:focus-visible {outline:2px solid #7955cc;outline-offset:2px;border-radius:12px}
+.automation-compact .automation-disclosure[open]>summary {border-bottom:1px solid #eeebf3}
+.automation-compact .automation-disclosure-body {padding:16px 18px}
+.automation-compact .automation-cards {gap:12px}
+.automation-compact .automation-card {padding:16px;border-radius:12px;background:#fcfbfe}
+.automation-compact .automation-card h3 {display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:15px}
+.automation-compact .automation-card h3 svg {color:#7955b3;width:18px;height:18px}
+.automation-compact .automation-task {padding-top:13px}
+.automation-compact .automation-task+.automation-task {margin-top:14px}
+.automation-compact .automation-task-heading {margin-bottom:9px}
+.automation-compact .automation-interval>span {font-size:12px;color:#59647c;margin-bottom:6px}
+.automation-compact .automation-interval>div {height:42px;padding:4px 12px;max-width:230px;border-radius:8px}
+.automation-compact .automation-interval input {min-width:40px;font-size:17px}
+.automation-compact .automation-interval select {max-width:100%;width:100%;min-height:42px}
+.automation-compact .automation-history-scope {margin:14px 0 0;padding:14px;border-radius:11px}
+.automation-compact .automation-history-scope small {color:#606a80;font-size:12px;line-height:1.55}
+.automation-compact .automation-assistant-note {color:#98601d;font-size:12px;line-height:1.6}
+.automation-compact .publication-compact {margin:0;padding:clamp(16px,2vw,24px);background:#fff;border:1px solid #e3e3ef;border-radius:18px;box-shadow:0 6px 24px #38305206}
+.automation-compact .publication-heading {gap:12px;flex-wrap:wrap}
+.automation-compact .publication-title {gap:12px}
+.automation-compact .publication-symbol {width:40px;height:40px;border-radius:12px;background:#f1ebfd;color:#7446c3;display:grid;place-items:center}
+.automation-compact .publication-symbol svg {width:20px;height:20px}
+.automation-compact .publication-title h3 {margin:0 0 4px;font-size:18px}
+.automation-compact .publication-title p {font-size:12px;color:#657187}
+.publication-switch-status {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.publication-overview-line {display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:15px 0;color:#58637a;font-size:12px}
+.publication-overview-line>small {font-size:11px;color:#98601d}
+.automation-compact .publication-stores {grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+.automation-compact .publication-store {padding:13px;border-radius:12px;background:#fcfbfe}
+.automation-compact .publication-market-options .publication-store {background:#faf9fd}
+.automation-compact .publication-store-heading {gap:8px}
+.automation-compact .publication-store-heading b {font-size:13px;white-space:normal;overflow-wrap:anywhere}
+.automation-compact .publication-store-heading small {font-size:11px;color:#657187;white-space:normal}
+.automation-compact .publication-store-heading .automation-toggle {flex:none}
+.publication-market-permission {font-size:12px;color:#5b5475;margin:10px 0 0}
+.automation-compact .publication-options {margin:12px 0 0;border-radius:11px;background:#faf9fd}
+.automation-compact .publication-options>summary {min-height:51px;padding:10px 14px}
+.automation-compact .publication-controls {grid-template-columns:minmax(120px,210px) minmax(0,1fr);gap:14px}
+.automation-compact .publication-types {gap:6px}
+.automation-compact .publication-types label {min-height:36px;padding:8px 10px;border-radius:8px;line-height:1.4}
+.automation-compact .publication-low-mode {margin-top:14px;max-width:430px}
+.automation-compact .publication-description,.automation-compact .publication-footnote {font-size:12px;color:#626d82;line-height:1.6;margin:13px 0 0}
+.automation-compact .automation-footer {position:relative;display:flex;justify-content:space-between;gap:12px;align-items:center;margin:0;padding:13px 16px;background:#fff;border:1px solid #e3e3ef;border-radius:12px}
+.automation-compact .automation-footer>span {font-size:12px;color:#626d82}
+.automation-compact .automation-footer button {font-size:13px}
+.automation-compact .automation-feedback {margin:0;padding:10px 14px;border-radius:10px;background:#edf8f2;color:#256a4c}
+.automation-compact .automation-feedback.error {background:#fff2f2;color:#9e3947}
+@media(max-width:1020px) {
+  .automation-compact .automation-hero-grid {grid-template-columns:minmax(0,1fr)}
+  .automation-rules ul {grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  .automation-rules>p {margin-top:0}
+}
+@media(max-width:680px) {
+  .automation-summary-row {grid-template-columns:minmax(0,1fr);gap:8px}
+  .automation-summary-row>small {grid-column:1}
+  .automation-rules ul {grid-template-columns:1fr}
+  .automation-compact .automation-cards,.automation-compact .publication-controls {grid-template-columns:minmax(0,1fr)}
+  .automation-compact .automation-footer {align-items:stretch;flex-direction:column}
+  .automation-compact .automation-footer button {width:100%}
+  .automation-compact .automation-disclosure>summary,.automation-compact .automation-disclosure-body {padding-inline:13px}
+  .automation-compact .publication-title h3 {font-size:16px}
+}
