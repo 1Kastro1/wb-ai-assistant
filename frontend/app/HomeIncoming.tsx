@@ -6,6 +6,8 @@ import {api} from './client';
 
 const periods = {today:'Сегодня',week:'Неделя',month:'Месяц'} as const;
 type Period = keyof typeof periods;
+const modes = {incoming:'Входящие',answered:'Отвеченные'} as const;
+type Mode = keyof typeof modes;
 type Bucket = {start:string;reviews:number;questions:number};
 type Incoming = {period:Period;buckets:Bucket[];totals:{reviews:number;questions:number}};
 const number = new Intl.NumberFormat('ru-RU');
@@ -20,7 +22,7 @@ function tickStep(max:number){
  return ([1,2,5,10].find(value=>value*magnitude>=max/4)??10)*magnitude;
 }
 
-function TrafficPlot({buckets,period}:{buckets:Bucket[];period:Period}){
+function TrafficPlot({buckets,period,mode}:{buckets:Bucket[];period:Period;mode:Mode}){
  const container=useRef<HTMLDivElement>(null);
  const [width,setWidth]=useState(640),[active,setActive]=useState<number|null>(null);
  useEffect(()=>{
@@ -56,7 +58,7 @@ function TrafficPlot({buckets,period}:{buckets:Bucket[];period:Period}){
    Math.min(buckets.length-1,Math.max(0,(current??(event.key==='ArrowRight'?-1:buckets.length))+(event.key==='ArrowRight'?1:-1))));
  }
  return <div className="incoming-plot" ref={container}>
-  <svg width="100%" height="208" viewBox={`0 0 ${width} 208`} role="img" aria-label="График входящих отзывов и вопросов. Для просмотра точек используйте стрелки."
+  <svg width="100%" height="208" viewBox={`0 0 ${width} 208`} role="img" aria-label={`График ${mode==='answered'?'отвеченных':'входящих'} отзывов и вопросов. Для просмотра точек используйте стрелки.`}
    tabIndex={0} onPointerMove={selectPoint} onPointerDown={selectPoint} onPointerLeave={event=>{if(event.pointerType==='mouse')setActive(null)}} onKeyDown={moveSelection} onBlur={()=>setActive(null)}>
    {[0,1,2,3,4].map(tick=><g key={tick}>
     <line className="incoming-grid" x1={left} x2={right} y1={y(tick*step)} y2={y(tick*step)}/>
@@ -84,14 +86,17 @@ function TrafficPlot({buckets,period}:{buckets:Bucket[];period:Period}){
  </div>;
 }
 
-export default function HomeIncoming({storeId,refreshToken,questionsSync}:{
+export default function HomeIncoming({storeId,refreshToken,questionsSync,onAnsweredReviews,onAnsweredQuestions}:{
  storeId:string;refreshToken:number;questionsSync?:{last_success_at?:string;state?:string};
+ onAnsweredReviews:()=>void;onAnsweredQuestions:()=>void;
 }){
  const [period,setPeriod]=useState<Period>('today');
+ const [mode,setMode]=useState<Mode>('incoming');
+ const answered=mode==='answered';
  const [revision,setRevision]=useState(0);
  const [result,setResult]=useState<{key:string;data:Incoming}|null>(null);
  const [failed,setFailed]=useState('');
- const key=storeId+':'+period;
+ const key=storeId+':'+period+':'+mode;
  const data=result?.key===key?result.data:null;
  const lastQuestionSync=questionsSync?.last_success_at;
  useEffect(()=>{
@@ -100,7 +105,7 @@ export default function HomeIncoming({storeId,refreshToken,questionsSync}:{
    if(running||document.hidden)return;
    running=true;
    try{
-    const params=new URLSearchParams({store_id:storeId,period});
+    const params=new URLSearchParams({store_id:storeId,period,mode});
     const incoming:Incoming=await api('/dashboard/incoming?'+params,'GET',undefined,15000);
     if(active){setResult({key,data:incoming});setFailed('')}
    }catch{if(active)setFailed(key)}
@@ -110,26 +115,39 @@ export default function HomeIncoming({storeId,refreshToken,questionsSync}:{
   const timer=window.setInterval(load,60000);
   document.addEventListener('visibilitychange',load);
   return()=>{active=false;window.clearInterval(timer);document.removeEventListener('visibilitychange',load)};
- },[storeId,period,key,revision,refreshToken,lastQuestionSync]);
+ },[storeId,period,mode,key,revision,refreshToken,lastQuestionSync]);
  const error=failed===key;
  const empty=data&&data.totals.reviews===0&&data.totals.questions===0;
- return <section className="home-incoming" aria-labelledby="incoming-heading">
+ return <section className="home-incoming" data-mode={mode} aria-labelledby="incoming-heading" aria-busy={!data&&!error}>
   <div className="incoming-header">
-   <div><h2 id="incoming-heading">Входящие обращения</h2><p>{period==='today'?'По часам · время Москвы':'По дням · время Москвы'}</p></div>
-   <div className="incoming-periods" role="group" aria-label="Период графика">
-    {(Object.keys(periods) as Period[]).map(value=><button type="button" key={value} aria-pressed={period===value}
-     onClick={()=>{setPeriod(value);setFailed('')}}>{periods[value]}</button>)}
+   <div className="incoming-heading-copy"><h2 id="incoming-heading">{answered?'Отвеченные обращения':'Входящие обращения'}</h2><p>{period==='today'?'По часам · время Москвы':'По дням · время Москвы'}{answered?' · по подтверждению публикации':''}</p></div>
+   <div className="incoming-controls">
+    <div className="incoming-modes" role="group" aria-label="Вид обращений">
+     {(Object.keys(modes) as Mode[]).map(value=><button type="button" key={value} aria-pressed={mode===value}
+      onClick={()=>{setMode(value);setFailed('')}}>
+       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {value==='incoming'?<><path d="M4 13l3-7h10l3 7v6H4z"/><path d="M4 13h5l1 3h4l1-3h5"/></>:<><path d="M20 11v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10"/><path d="m9 11 3 3 8-8"/></>}
+       </svg>{modes[value]}
+     </button>)}
+    </div>
+    <div className="incoming-periods" role="group" aria-label="Период графика">
+     {(Object.keys(periods) as Period[]).map(value=><button type="button" key={value} aria-pressed={period===value}
+      onClick={()=>{setPeriod(value);setFailed('')}}>{periods[value]}</button>)}
+    </div>
    </div>
   </div>
   <div className="incoming-counts">
    {series.map(item=><div key={item.key} className="incoming-count">
-    <span><i className={`incoming-dot ${item.key}`}/>{item.label}</span>
+    <span><i className={`incoming-dot ${item.key}`}/>{answered?(item.key==='reviews'?'Отвеченные отзывы':'Отвеченные вопросы'):item.label}</span>
     <strong>{data?number.format(data.totals[item.key]):'—'}</strong>
+    {answered&&<button type="button" className="incoming-list-link"
+     onClick={item.key==='reviews'?onAnsweredReviews:onAnsweredQuestions}
+     aria-label={item.key==='reviews'?'Открыть все отвеченные отзывы':'Открыть все отвеченные вопросы'}>Открыть все <span aria-hidden="true">→</span></button>}
    </div>)}
   </div>
   {error&&<p className="incoming-error" role="status">{data?'Не удалось обновить график. Показаны последние данные.':'График временно недоступен.'}
    <button type="button" onClick={()=>{setFailed('');setRevision(value=>value+1)}}>Повторить</button></p>}
-  {data?<TrafficPlot key={key} buckets={data.buckets} period={period}/>:!error&&<div className="incoming-loading" role="status">Загружаем обращения…</div>}
+  {data?<TrafficPlot key={key} buckets={data.buckets} period={period} mode={mode}/>:!error&&<div className="incoming-loading" role="status">{answered?'Загружаем публикации…':'Загружаем обращения…'}</div>}
   {(data||questionsSync)&&<footer className="incoming-footer">
    {data&&<details><summary>Данные по {period==='today'?'часам':'дням'}</summary>
     <div className="incoming-table"><table><thead><tr><th scope="col">{period==='today'?'Время':'Дата'}</th><th scope="col">Отзывы</th><th scope="col">Вопросы</th></tr></thead>
@@ -137,13 +155,13 @@ export default function HomeIncoming({storeId,refreshToken,questionsSync}:{
     </table></div>
    </details>}
    <div className="incoming-sync">
-    {lastQuestionSync
+    {answered?<span>Учитываются подтверждённые публикации через ассистент.<br/>Ответы без даты публикации доступны в списках.</span>:<>{lastQuestionSync
      ? <span>Вопросы загружены с площадки <time dateTime={lastQuestionSync}>{syncTime.format(new Date(lastQuestionSync))}</time> МСК</span>
      : questionsSync&&<span>Успешных загрузок вопросов ещё нет</span>}
     {questionsSync?.state==='running'&&<small>Идёт загрузка вопросов</small>}
     {questionsSync?.state==='queued'&&<small>Загрузка вопросов в очереди</small>}
-    {questionsSync?.state==='failed'&&<small>Последняя попытка загрузки завершилась с ошибкой</small>}
-    {empty&&<small>За период в базе нет новых обращений</small>}
+    {questionsSync?.state==='failed'&&<small>Последняя попытка загрузки завершилась с ошибкой</small>}</>}
+    {empty&&<small>{answered?'За период нет подтверждённых публикаций':'За период в базе нет новых обращений'}</small>}
    </div>
   </footer>}
  </section>;

@@ -2,13 +2,13 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from .db import Review
+from .db import Publication, Review
 
 
 MOSCOW = timezone(timedelta(hours=3), 'Europe/Moscow')
 
 
-def incoming_volume(db, store_id, period, *, current=None):
+def incoming_volume(db, store_id, period, *, current=None, mode='incoming'):
     current = datetime.now(MOSCOW) if current is None else current.astimezone(MOSCOW)
     midnight = current.replace(hour=0, minute=0, second=0, microsecond=0)
     if period == 'today':
@@ -27,14 +27,28 @@ def incoming_volume(db, store_id, period, *, current=None):
     # the store/date index usable, and the parsed timestamps enforce the exact bounds.
     lower_date = (start.astimezone(timezone.utc).date() - timedelta(days=1)).isoformat()
     upper_date = (current.astimezone(timezone.utc).date() + timedelta(days=2)).isoformat()
-    query = select(Review.created_at, Review.marketplace).where(
-        Review.wb_account_id == store_id,
-        Review.created_at >= lower_date,
-        Review.created_at < upper_date,
-    ).execution_options(yield_per=1000)
-    for created_at, marketplace in db.execute(query):
+    if mode == 'answered':
+        # The publication timestamp is set only when the marketplace confirms
+        # delivery. A generated draft, simulated send, pending or uncertain
+        # publication is not an answered event. Imported answers without a
+        # known confirmation date remain in the answered lists, not this chart.
+        query = select(Publication.confirmed_at, Review.marketplace).join(
+            Review, Review.id == Publication.review_id
+        ).where(
+            Review.wb_account_id == store_id,
+            Publication.status == 'published',
+            Publication.confirmed_at >= lower_date,
+            Publication.confirmed_at < upper_date,
+        )
+    else:
+        query = select(Review.created_at, Review.marketplace).where(
+            Review.wb_account_id == store_id,
+            Review.created_at >= lower_date,
+            Review.created_at < upper_date,
+        )
+    for event_at, marketplace in db.execute(query.execution_options(yield_per=1000)):
         try:
-            timestamp = datetime.fromisoformat(created_at)
+            timestamp = datetime.fromisoformat(event_at)
         except ValueError:
             continue
         if timestamp.tzinfo is None:

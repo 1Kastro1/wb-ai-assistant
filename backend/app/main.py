@@ -2149,12 +2149,13 @@ def stats(auth: AUTH, db: DB, days: int = 0, product_id: str = ''):
 
 
 @app.get('/dashboard/incoming')
-def dashboard_incoming(auth: AUTH, db: DB, store_id: str, period: Literal['today', 'week', 'month'] = 'today'):
+def dashboard_incoming(auth: AUTH, db: DB, store_id: str, period: Literal['today', 'week', 'month'] = 'today',
+                       mode: Literal['incoming', 'answered'] = 'incoming'):
     from .incoming_volume import incoming_volume
 
     if not db.get(StoreProfile, store_id):
         raise HTTPException(404, 'Магазин не найден')
-    return incoming_volume(db, store_id, period)
+    return incoming_volume(db, store_id, period, mode=mode)
 
 
 @app.get('/analytics/marketplaces')
