@@ -4,7 +4,7 @@ import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {api} from './client';
 import AppIcon from './AppIcon';
 import ProductThumbnail from './ProductThumbnail';
-import ReviewComplaint,{complaintStatuses,type ComplaintStatus} from './ReviewComplaint';
+import ReviewComplaint,{complaintStatuses,type ComplaintStatus,type ComplaintInitial} from './ReviewComplaint';
 import './review-complaint.css';
 
 export type Complaint = {
@@ -15,7 +15,7 @@ type Review = {
   id:string; external_id:string; product_id:string; product:string; image_url:string;
   rating:number; date:string; text:string; seller_answer:string;
 };
-type Detail = {review:Review; reasons:Record<string,string>; draft:null|{reason:string;text:string;status?:ComplaintStatus;submitted?:boolean;updated_at?:string}};
+type Detail = ComplaintInitial & {review:Review};
 type View = 'pending'|'resolved'|'draft';
 type Filters = {reason:string;rating:string};
 type Result = {key:string;items:Complaint[];has_more:boolean;error?:string};
@@ -54,7 +54,7 @@ export function ComplaintTable({items,onOpen}:{items:Complaint[];onOpen:(item:Co
     <table className="review-complaints-table">
       <colgroup><col className="complaint-col-product"/><col className="complaint-col-reason"/><col className="complaint-col-description"/><col className="complaint-col-review"/></colgroup>
       <thead><tr><th scope="col">Товар</th><th scope="col">Причина</th><th scope="col">Описание</th><th scope="col">Отзыв</th></tr></thead>
-      <tbody>{items.map(item=><tr key={item.id} onClick={()=>onOpen(item)}>
+      <tbody>{items.map(item=><tr key={item.id} onClick={event=>{event.currentTarget.querySelector('button')?.focus({preventScroll:true});onOpen(item)}}>
         <td className="complaint-cell-product"><button className="complaint-open" type="button" aria-haspopup="dialog" aria-label={'Открыть жалобу: '+item.product+', артикул '+item.product_id} onClick={e=>{e.stopPropagation();onOpen(item)}}><Product name={item.product} article={item.product_id} image={item.image_url}/></button></td>
         <td className="complaint-cell-reason"><strong>{item.reason}</strong>{item.status!=='pending'&&<Status status={item.status}/>}</td>
         <td className="complaint-cell-description"><p title={item.text||undefined}>{item.text||'—'}</p></td>
@@ -75,9 +75,9 @@ export function ComplaintDrawerFrame({onClose,children}:{onClose:()=>void;childr
   return <dialog ref={ref} className="complaint-drawer" aria-labelledby={title}
     onCancel={e=>{e.preventDefault();onClose()}}
     onClick={e=>{if(e.target!==e.currentTarget)return;const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)onClose()}}>
-    <header className="complaint-drawer-heading"><div><span className="eyebrow">WILDBERRIES</span><h2 id={title}>Жалоба на отзыв</h2></div><button autoFocus type="button" className="complaint-close" aria-label="Закрыть жалобу" onClick={onClose}><AppIcon name="close"/></button></header>
+    <header className="complaint-drawer-heading"><h2 id={title}>Жалоба на отзыв</h2><button autoFocus type="button" className="complaint-close" aria-label="Закрыть жалобу" onClick={onClose}><AppIcon name="close"/></button></header>
     <div className="complaint-drawer-body">{children}</div>
-    <footer className="complaint-drawer-footer"><a href={sellerUrl} target="_blank" rel="noopener noreferrer">Открыть кабинет WB ↗</a><button type="button" onClick={onClose}>Закрыть</button></footer>
+    <footer className="complaint-drawer-footer"><a href={sellerUrl} target="_blank" rel="noopener noreferrer">Открыть кабинет WB ↗</a></footer>
   </dialog>;
 }
 
@@ -89,16 +89,18 @@ export function ComplaintDetails({item,detail}:{item:Complaint;detail:Detail}){
     <div className="complaint-detail-product"><Product name={review.product||item.product} article={review.product_id} image={review.image_url}/></div>
     <section className="complaint-detail-card">
       <div className="complaint-detail-title"><h3>Жалоба</h3><Status status={status}/></div>
-      <dl className="complaint-detail-meta"><div><dt>Причина</dt><dd>{reasons[draft.reason]||'Другое'}</dd></div><div><dt>Обновлено в нашей системе</dt><dd>{dateTime(draft.updated_at)}</dd></div></dl>
+      <dl className="complaint-detail-meta"><div><dt>Причина</dt><dd>{reasons[draft.reason]||'Другое'}</dd></div>{draft.updated_at&&<div><dt>Обновлено</dt><dd>{dateTime(draft.updated_at)}</dd></div>}</dl>
       <h4>Описание</h4><p className="complaint-detail-text">{draft.text||'Описание не указано'}</p>
-      <p className="complaint-source-note">Статус сохранён в ассистенте. Решение и комментарии модератора проверяются в кабинете Wildberries.</p>
+      <p className="complaint-source-note"><AppIcon name="shield"/>Статус сохранён в ассистенте. Решение модератора — в кабинете WB.</p>
     </section>
     <section className="complaint-detail-card">
       <div className="complaint-detail-title"><h3>Отзыв покупателя</h3><Stars rating={review.rating}/></div>
       <small className="complaint-detail-date">{dateTime(review.date)} · МСК</small>
       <p className="complaint-detail-text">{review.text||'Текст отзыва отсутствует'}</p>
-      <dl className="complaint-detail-meta"><div><dt>ID отзыва WB</dt><dd className="complaint-detail-id">{review.external_id||'—'}</dd></div></dl>
-      {review.seller_answer&&<><h4>Ответ продавца покупателю</h4><p className="complaint-detail-text">{review.seller_answer}</p></>}
+      <details className="complaint-review-extra"><summary>Подробности отзыва <AppIcon name="chevron"/></summary>
+        <dl className="complaint-detail-meta"><div><dt>ID отзыва WB</dt><dd className="complaint-detail-id">{review.external_id||'—'}</dd></div></dl>
+        {review.seller_answer&&<><h4>Ответ продавца покупателю</h4><p className="complaint-detail-text">{review.seller_answer}</p></>}
+      </details>
     </section>
   </>;
 }
@@ -114,7 +116,7 @@ function ComplaintDrawer({item,assistantEnabled,onClose,onSaved}:{item:Complaint
   },[item.id,revision]);
   return <ComplaintDrawerFrame onClose={onClose}>
     {error?<div className="complaint-state" role="alert">{error}<button type="button" onClick={()=>setRevision(n=>n+1)}>Повторить</button></div>:detail?
-      <><ComplaintDetails item={item} detail={detail}/>{detail.draft&&<ReviewComplaint reviewId={item.id} assistantEnabled={assistantEnabled} onSaved={()=>{onSaved();setRevision(n=>n+1)}}/>}</>:
+      <><ComplaintDetails item={item} detail={detail}/>{detail.draft&&<ReviewComplaint reviewId={item.id} assistantEnabled={assistantEnabled} initial={detail} onSaved={saved=>{setDetail(current=>current?{...current,draft:saved}:current);onSaved()}}/>}</>:
       <div className="complaint-state" role="status">Загружаем карточку жалобы…</div>}
   </ComplaintDrawerFrame>;
 }
@@ -138,7 +140,7 @@ export default function ReviewComplaintsList({assistantEnabled}:{assistantEnable
   const applyFilters=(next:Filters)=>{setFilters(next);setOffset(0);setFilterOpen(false)};
   const loading=!current;
   return <section className="review-complaints-list" aria-label="Жалобы на отзывы Wildberries">
-    <div className="complaints-heading"><div><p className="eyebrow">WILDBERRIES · ОТЗЫВЫ</p><h1>Мои жалобы</h1><p className="muted">Сохранённые жалобы и их статусы по выбранному магазину.</p></div><a href={sellerUrl} target="_blank" rel="noopener noreferrer" className="complaint-cabinet-link">Кабинет WB ↗</a></div>
+    <div className="complaints-heading"><h1>Жалобы на отзывы</h1><a href={sellerUrl} target="_blank" rel="noopener noreferrer" className="complaint-cabinet-link">Кабинет WB ↗</a></div>
     <div className="complaints-view-row">
       <div className="review-complaints-filters" role="group" aria-label="Статус жалобы">{views.map(([id,label])=><button type="button" key={id} aria-pressed={view===id} onClick={()=>changeView(id)}>{label}</button>)}</div>
       <button type="button" className="complaints-draft-tab" aria-pressed={view==='draft'} onClick={()=>changeView('draft')}>Черновики</button>
@@ -165,7 +167,7 @@ export default function ReviewComplaintsList({assistantEnabled}:{assistantEnable
       {loading?<div className="complaint-state" role="status">Загружаем жалобы…</div>:current.error?<div className="complaint-state" role="alert">{current.error}<button type="button" onClick={()=>setRefresh(n=>n+1)}>Повторить</button></div>:current.items.length?<ComplaintTable items={current.items} onOpen={setSelected}/>:<div className="complaint-state"><AppIcon name="Отзывы"/><strong>{article||filterCount?'Ничего не найдено':'В этом разделе пока нет жалоб'}</strong><span>{article||filterCount?'Попробуйте изменить поиск или фильтры.':'Жалобы появляются здесь после сохранения в карточке отзыва.'}</span></div>}
     </div>
     {(offset>0||current?.has_more)&&<div className="complaint-pagination"><small>Страница {Math.floor(offset/pageSize)+1}</small><button type="button" disabled={loading||offset===0} onClick={()=>setOffset(n=>Math.max(0,n-pageSize))}>Назад</button><button type="button" disabled={loading||!current?.has_more} onClick={()=>setOffset(n=>n+pageSize)}>Далее</button></div>}
-    <p className="complaint-list-note"><AppIcon name="shield"/>Показаны локальные записи. Wildberries не предоставляет публичный API для списка и статусов жалоб; отправка и сверка решения выполняются в кабинете WB.</p>
+    <p className="complaint-list-note"><AppIcon name="shield"/>Локальные записи · Отправка и сверка статусов в кабинете WB.</p>
     {selected&&<ComplaintDrawer key={selected.id} item={selected} assistantEnabled={assistantEnabled} onClose={()=>setSelected(null)} onSaved={()=>setRefresh(n=>n+1)}/>}
   </section>;
 }

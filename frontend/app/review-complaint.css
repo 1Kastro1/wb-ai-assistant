@@ -1,55 +1,34 @@
-.review-complaint {
-  margin: 0 16px 14px;
-  padding: 12px 14px;
-  border: 1px solid #e3dcef;
-  border-radius: 12px;
-  background: #faf8fd;
-}
-
-.review-complaint > summary {
-  width: fit-content;
-  cursor: pointer;
-  color: #543587;
-  font-weight: 600;
-}
-
-.review-complaint-form {
-  display: grid;
-  gap: 12px;
-  margin-top: 12px;
-}
-
-.review-complaint-form label {
-  display: grid;
-  gap: 5px;
-}
-
-.review-complaint-form textarea {
-  width: 100%;
-  min-width: 0;
-  resize: vertical;
-}
-
-.review-complaint-form > button {
-  justify-self: start;
-}
-
-.review-complaint-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-}
-
-
+/* Complaint editor: compact default view with a single expandable editing area. */
+.shell .review-complaint {margin:0 16px 14px;padding:13px 15px;border:1px solid #e6e2ef;border-radius:13px;background:#fff;min-width:0}
+.shell .review-complaint>summary {display:flex;align-items:center;gap:9px;cursor:pointer;color:#543587;font-size:13px;font-weight:650;list-style:none;min-height:26px}
+.review-complaint>summary::-webkit-details-marker,.complaint-review-extra>summary::-webkit-details-marker {display:none}
+.review-complaint>summary>.app-icon {flex:none;width:17px;height:17px}
+.review-complaint>summary>span {flex:1;min-width:0;overflow-wrap:anywhere}
+.review-complaint[open]>summary>.app-icon:last-child,.complaint-review-extra[open]>summary>.app-icon {transform:rotate(180deg)}
+.review-complaint>summary:focus-visible,.complaint-review-extra>summary:focus-visible {outline:2px solid #7955cc;outline-offset:3px;border-radius:4px}
+.review-complaint-form {display:grid;gap:13px;margin-top:14px;padding-top:14px;border-top:1px solid #eeebf3;min-width:0}
+.review-complaint-form label {display:grid;gap:6px;min-width:0;color:#3d4259;font-size:12px;font-weight:600}
+.review-complaint-form label small,.complaint-local-hint {font-size:11px;font-weight:400;color:#747b8f;line-height:1.55}
+.shell .review-complaint-form textarea,.shell .review-complaint-form select {display:block;width:100%;min-width:0;max-width:100%;border:1px solid #dedde8;border-radius:10px;padding:10px 12px;background:#fafafd;color:#292c42}
+.review-complaint-form textarea {resize:vertical;line-height:1.55}
+.complaint-text-editor {display:grid;gap:7px;min-width:0}
+.complaint-editor-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:#3d4259}
+.shell .complaint-ai-action {display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#f0eafa;color:#6541a7;border:1px solid #e4d8f6;padding:7px 10px;border-radius:9px;font-size:12px;box-shadow:none}
+.complaint-ai-action>.app-icon {width:15px;height:15px;flex:none}
+.complaint-editor-counter {display:flex;justify-content:space-between;gap:8px;color:#747b8f;font-size:11px}
+.review-complaint-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.review-complaint-actions button {max-width:100%;white-space:normal}
+.review-complaint-actions a {font-size:12px;color:#6541a7;text-decoration:none}
+.complaint-form-feedback {display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#f4f1fb;color:#625278;border-radius:9px;padding:10px 12px;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.complaint-form-feedback.is-error {color:#963341;background:#fff0f2}
+.review-complaint:not([open]) .complaint-form-feedback {display:none}
 /* A compact WB-style catalog, in the same visual language as the workspace. */
 .shell .complaint-section-tabs {display:flex;flex-wrap:wrap;gap:6px;margin:0 0 18px}
 .shell .complaint-section-tabs button {min-width:100px;border-radius:10px}
 .shell .complaint-section-tabs button[aria-pressed=true] {background:#eee7fc;border-color:#d7c6f5;color:#542b9c;font-weight:650}
 .shell .review-complaints-list {display:grid;min-width:0;gap:14px;color:#242844}
 .complaints-heading {display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
-.complaints-heading h1 {margin:3px 0 5px}
-.complaints-heading p {margin:0}
+.complaints-heading h1 {margin:0;line-height:1.35}
 .complaint-cabinet-link {display:inline-flex;align-items:center;padding:10px 12px;border:1px solid #e6e2ef;border-radius:10px;background:#fff;color:#5f3ba4;text-decoration:none;font-size:13px;font-weight:600}
 .complaints-view-row {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .shell .review-complaints-filters {display:inline-flex;align-items:stretch;gap:3px;padding:4px;border:1px solid #e8e7ee;border-radius:12px;background:#eeeff4;max-width:100%}
@@ -125,11 +104,15 @@
 .complaint-detail-id {font-variant-numeric:tabular-nums}
 .complaint-detail-card h4 {font-size:12px;margin:14px 0 5px;color:#545c71}
 .complaint-detail-text {font-size:13px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;color:#34384b}
-.complaint-source-note {background:#f4f1fb;color:#716685;border-radius:9px;padding:11px;font-size:11px;line-height:1.55;margin:12px 0 0}
-.complaint-drawer .review-complaint {margin:0;background:#fff;min-width:0}
+.complaint-source-note {display:flex;align-items:flex-start;gap:7px;color:#716685;font-size:11px;line-height:1.55;margin:14px 0 0;padding-top:12px;border-top:1px solid #eeebf3}
+.complaint-source-note>.app-icon {flex:none;width:15px;height:15px;color:#8263bb}
+.complaint-review-extra {margin-top:12px;border-top:1px solid #eeebf3;padding-top:10px}
+.complaint-review-extra>summary {display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;color:#695184;font-size:12px;list-style:none}
+.complaint-review-extra>summary>.app-icon {width:15px;height:15px;flex:none}
+.shell .complaint-drawer .review-complaint {margin:0;background:#fff;min-width:0}
 .complaint-drawer .review-complaint-form>* {min-width:0;max-width:100%}
 .complaint-drawer-footer {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;background:#fff;border-top:1px solid #e8e6ef;padding:14px 24px}
-.complaint-drawer-footer a {font-weight:600;color:#5e39a2;font-size:13px;text-decoration:none}
+.complaint-drawer-footer a {display:flex;justify-content:center;align-items:center;width:100%;min-height:42px;border:1px solid #dfd3f4;border-radius:10px;background:#f1ebfc;color:#5e39a2;font-size:13px;font-weight:650;text-decoration:none}
 @keyframes complaint-drawer-in {from {transform:translateX(20px);opacity:.4} to {transform:translateX(0);opacity:1}}
 @media(prefers-reduced-motion:reduce) {.shell dialog.complaint-drawer[open],.review-complaints-table tbody tr {animation:none;transition:none}}
 @container workspace-content (max-width:760px) {
@@ -164,3 +147,5 @@
   .complaint-drawer-body {padding:14px}
   .complaint-drawer-footer {padding:12px 16px}
 }
+
+@container workspace-content (max-width:440px) {.shell .review-complaint-actions button {flex:1 1 100%}}

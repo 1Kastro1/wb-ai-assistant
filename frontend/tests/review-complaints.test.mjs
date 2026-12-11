@@ -18,13 +18,13 @@ function component(file){
 const {default:List,ComplaintTable,ComplaintDetails,ComplaintDrawerFrame,complaintQuery}=component(path.resolve('app/ReviewComplaintsList.tsx'));
 const e=React.createElement,noop=()=>{};
 const item={id:'local:1',product_id:'131257',product:'Лампа автомобильная H1 с очень длинным названием',image_url:'',rating:1,date:'2026-09-17T19:42:00Z',reason:'Нецензурная лексика',text:'Просьба проверить отзыв.',status:'pending'};
-const detail={review:{...item,external_id:'wb-feedback-id',text:'Текст отзыва покупателя',seller_answer:'Ответ продавца покупателю'},reasons:{profanity:'Нецензурная лексика'},draft:{reason:'profanity',text:item.text,status:'pending',updated_at:'2026-10-11T12:00:00Z'}};
+const detail={review:{...item,external_id:'wb-feedback-id',text:'Текст отзыва покупателя',seller_answer:'Ответ продавца покупателю'},reasons:{profanity:'Нецензурная лексика'},draft:{reason:'profanity',evidence:'',revision:1,text:item.text,status:'pending',updated_at:'2026-10-11T12:00:00Z'}};
 test('complaints open on pending tab with search, filters and a separate draft view',()=>{
  const html=renderToStaticMarkup(e(List,{assistantEnabled:true}));
  assert.match(html,/aria-pressed="true">Ждут ответа/);
  assert.match(html,/Есть ответ/);assert.match(html,/Черновики/);
  assert.match(html,/Поиск по артикулам WB/);assert.match(html,/Фильтры/);
- assert.match(html,/локальные записи/i);assert.match(html,/не предоставляет публичный API/);
+ assert.match(html,/локальные записи/i);assert.match(html,/Отправка и сверка статусов в кабинете WB/);
  assert.doesNotMatch(html,/131257|Просьба проверить/);
 });
 test('complaint filters are encoded in a server request before pagination',()=>{
@@ -39,10 +39,19 @@ test('complaint row opens an accessible dialog and details distinguish review an
  const drawer=renderToStaticMarkup(e(ComplaintDrawerFrame,{onClose:noop},e(ComplaintDetails,{item,detail})));
  assert.match(drawer,/<dialog/);assert.match(drawer,/Закрыть жалобу/);assert.match(drawer,/Текст отзыва покупателя/);
  assert.match(drawer,/wb-feedback-id/);assert.match(drawer,/Ответ продавца покупателю/);
- assert.match(drawer,/Статус сохранён в ассистенте/);assert.match(drawer,/решение и комментарии модератора проверяются/i);
+ assert.match(drawer,/Статус сохранён в ассистенте/);assert.match(drawer,/Решение модератора — в кабинете WB/);
  assert.doesNotMatch(drawer,/Жалоба отправлена автоматически/);
  const missing=renderToStaticMarkup(e(ComplaintDetails,{item,detail:{...detail,draft:null}}));
  assert.match(missing,/больше не найдена/);
+});
+test('complaint editor keeps saved values and hides duplicate cabinet action inside the drawer',()=>{
+ const Editor=component(path.resolve('app/ReviewComplaint.tsx')).default;
+ const html=renderToStaticMarkup(e(Editor,{reviewId:item.id,assistantEnabled:true,initial:detail}));
+ assert.match(html,/Редактировать жалобу/);assert.match(html,/Нецензурная лексика/);
+ assert.match(html,/Подготовить текст/);assert.match(html,/Копировать текст/);
+ assert.match(html,/Сохранить изменения/);assert.match(html,/Статус по данным WB/);
+ assert.match(html,/Просьба проверить отзыв/);assert.doesNotMatch(html,/seller\.wildberries\.ru/);
+ assert.doesNotMatch(html,/<details[^>]*\bopen=""/);
 });
 test('complaints table and right drawer fit desktop and mobile screens in Chromium',{timeout:140000},t=>{
  const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].filter(Boolean).find(file=>fs.existsSync(file));
@@ -52,7 +61,8 @@ test('complaints table and right drawer fit desktop and mobile screens in Chromi
  const styles=[...new Set(['style.css',...all.filter(file=>!imports.includes(file)),...imports])].filter(file=>file!=='experience.css').concat('experience.css').map(file=>fs.readFileSync(path.join('app',file),'utf8')).join('\n');
  const long='Очень длинное название и подробное описание '.repeat(15)+'X'.repeat(160);
  const fixture={...item,product:long,text:long};
- const body=renderToStaticMarkup(e(ComplaintTable,{items:[fixture],onOpen:noop}))+renderToStaticMarkup(e(ComplaintDrawerFrame,{onClose:noop},e(ComplaintDetails,{item:fixture,detail:{...detail,review:{...detail.review,product:long,text:long},draft:{...detail.draft,text:long}}})));
+ const Editor=component(path.resolve('app/ReviewComplaint.tsx')).default;
+ const body=renderToStaticMarkup(e(ComplaintTable,{items:[fixture],onOpen:noop}))+renderToStaticMarkup(e(ComplaintDrawerFrame,{onClose:noop},e(React.Fragment,null,e(ComplaintDetails,{item:fixture,detail:{...detail,review:{...detail.review,product:long,text:long},draft:{...detail.draft,text:long}}}),e(Editor,{reviewId:fixture.id,assistantEnabled:true,initial:detail}))));
  const escape=s=>s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
  const frames=[1280,760,340].map(width=>'<iframe style="width:'+width+'px;height:800px;border:0;display:block" srcdoc="'+escape('<!doctype html><html data-motion="off"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles+'</style></head><body><div class="shell experience-shell"><main class="main"><div class="body"><section class="review-complaints-list">'+body+'</section></div></main></div></body></html>')+'"></iframe>').join('');
  const script=()=>{
@@ -71,6 +81,10 @@ test('complaints table and right drawer fit desktop and mobile screens in Chromi
    check(content.scrollWidth<=content.clientWidth+2,'drawer text wraps');
    check(rect(drawer.querySelector('.complaint-drawer-footer')).bottom<=frame.clientHeight+2,'drawer footer fits viewport');
    check(content.scrollHeight>content.clientHeight,'long content has internal scroll');
+   const editor=drawer.querySelector('.complaint-edit-panel');
+   check(Boolean(editor),'complaint editor remains available');
+   if(editor){editor.open=true;check(editor.scrollWidth<=editor.clientWidth+2,'opened editor fits drawer');check(content.scrollWidth<=content.clientWidth+2,'editing does not cause horizontal overflow')}
+   check(drawer.querySelectorAll('a[href="https://seller.wildberries.ru/"]').length===1,'one cabinet action in drawer');
    drawer.close();
   }
   document.body.dataset.result=btoa(unescape(encodeURIComponent(JSON.stringify(errors))));document.body.replaceChildren();
