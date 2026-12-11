@@ -1,5 +1,10 @@
 import {ReactNode} from 'react';
 const paths:Record<string,ReactNode>={
+ team:<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.9M16 3.2a4 4 0 0 1 0 7.6"/><circle cx="9" cy="7" r="4"/></>,
+ shield:<><path d="M12 22S3 18 3 10V5l9-3 9 3v5c0 8-9 12-9 12Z"/><path d="m8 12 3 3 5-6"/></>,
+ send:<><path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/></>,
+ bolt:<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/>,
+ check:<path d="m5 12 4 4L19 6"/>,
  'Аналитика':<><path d="M4 3v17h17M8 15v-4m5 4V7m5 8V4"/></>,
  'Библиотека ответов':<><path d="M3 4h7l2 2 2-2h7v16h-7l-2 1-2-1H3ZM12 6v15M6 8h3m-3 4h3m6-4h3m-3 4h3"/></>,
  'Главная':<><path d="m3 10 9-7 9 7v10H3Z"/><path d="M9 20v-7h6v7"/></>,
