@@ -234,7 +234,7 @@ test('redesigned workspace stays inside the viewport with real controls and long
  const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].filter(Boolean).find(file=>fs.existsSync(file));
  if(!chrome){if(process.env.CI)assert.fail('Chromium is required for workspace geometry regression');return t.skip('No local Chromium binary')}
  const e=React.createElement,noop=()=>{},asyncNoop=async()=>{},load=name=>component(path.resolve('app/'+name+'.tsx')).default;
- const Sidebar=load('AppSidebar'),Topbar=load('WorkspaceTopbar'),Welcome=load('HomeWelcome'),Incoming=load('HomeIncoming'),Server=load('OperationsCenter');
+ const Sidebar=load('AppSidebar'),Topbar=load('WorkspaceTopbar'),Welcome=load('HomeWelcome'),Incoming=component(path.resolve('app/HomeIncoming.tsx')).IncomingActivityView,Server=load('OperationsCenter');
  const ReviewHeader=load('ReviewHeader'),Review=load('ReviewCard'),Question=load('QuestionCard'),ProductLibrary=load('ProductLibrary'),Overview=load('MarketplaceOverview');
  const Header=load('SettingsHeader'),Automation=load('AutomationSettings'),Connection=load('MarketplaceConnection'),AddStore=load('AddStorePanel');
  const Notifications=load('NotificationInbox'),Rules=load('MemoryRules'),History=load('ActivityHistory'),Library=load('ReplyLibraryStatus'),Team=load('TeamAccess'),Skills=load('AiSkills');
@@ -251,10 +251,25 @@ test('redesigned workspace stays inside the viewport with real controls and long
  const schedule={enabled:true,autonomous_reviews:true,drafts_enabled:true,publication_enabled:true,publication_low_ratings:true,publication_all_low_ratings:true,publication_runtime:{available:true,stores}};
  const connection=render(Connection,{store:{...stores[1],config:{client_id:'12345'}},stores:{items:stores},name:'Ozon',connected:true,owner:true,canManage:true,busy:false,token:'',config:{},setToken:noop,setConfig:noop,status:{state:'idle'},onSelect:noop,onSave:noop,onTest:noop,onSync:noop,productSync:{tone:'success',count:78472,title:'11.12.2026, 01:34:01'},reviewSync:{tone:'working',state:'queued'},questionSync:{tone:'working',state:'queued'},addStore:e(AddStore,{provider:'wb',name:'',busy:false,onProvider:noop,onName:noop,onAdd:noop})});
  const settings=(tab,body='')=>'<section class="settings-workspace" data-section="'+tab+'">'+render(Header,{active:tab,onChange:noop,owner:true,store:'Мой Ozon',dirty:false})+body+'</section>';
- const home='<section class="home-dashboard">'+render(Welcome,{busy:false,onRefresh:async()=>true})+render(Incoming,{busy:false,refreshToken:0,onOpenStore:noop})+render(Server,{initial:server,allMarkets:true,onConnections:noop,onAttention:noop})+'</section>';
+ const activityStores=stores.map((store,index)=>({...store,name:store.name+' · '+long,reviews:123456*(index+1),questions:1234*(index+1)}));
+ const activity={period:'today',buckets:Array.from({length:24},(_,i)=>({start:new Date(Date.parse('2026-12-11T00:00:00Z')+i*3600000).toISOString(),reviews:12345+i*100,questions:i*10})),totals:{reviews:740736,questions:7404},stores:activityStores,updated_at:stamp};
+ const activityProps={period:'today',mode:'incoming',data:activity,displayStores:activityStores,busy:false,error:false,onPeriod:noop,onMode:noop,onRetry:noop,onOpenStore:noop};
+ const loadedActivity=render(Incoming,activityProps);
+ const loadingActivity=render(Incoming,{...activityProps,mode:'answered',period:'week',data:null});
+ const failedActivity=render(Incoming,{...activityProps,mode:'answered',period:'week',data:null,error:true});
+ assert.match(loadedActivity,/class="incoming-plot"/);
+ assert.equal((loadedActivity.match(/class="incoming-market"/g)||[]).length,3);
+ assert.doesNotMatch(loadedActivity,/aria-busy="true"/);
+ assert.equal((loadingActivity.match(/disabled=""/g)||[]).length,6);
+ assert.equal((failedActivity.match(/disabled=""/g)||[]).length,6);
+ assert.match(failedActivity,/График временно недоступен/);
+ assert.doesNotMatch(loadingActivity,/740736|123456|class="incoming-plot"/);
+ const home='<section class="home-dashboard">'+render(Welcome,{busy:false,onRefresh:async()=>true})+loadedActivity+render(Server,{initial:server,allMarkets:true,onConnections:noop,onAttention:noop})+'</section>';
+ const homeLoading='<section class="home-dashboard">'+loadingActivity+'</section>';
+ const homeError='<section class="home-dashboard">'+failedActivity+'</section>';
  const reviewPage='<section class="reviews-workspace">'+render(ReviewHeader,{automation:{enabled:true},count:2,total:78472,publicationState:'enabled'})+'<div class="review-list">'+render(Review,{...controls,review})+render(Review,{...controls,review:{...review,id:'r2',rating:5},generating:true})+'</div></section>';
  const pages=[
-  ['Главная',home],['Аналитика',render(Overview,{overview:{days:30,totals:counts,stores:stores.map(store=>({...store,...counts}))},busy:false,onPeriod:noop,onSelect:noop})],
+  ['Главная',home],['Главная',homeLoading],['Главная',homeError],['Аналитика',render(Overview,{overview:{days:30,totals:counts,stores:stores.map(store=>({...store,...counts}))},busy:false,onPeriod:noop,onSelect:noop})],
   ['Отзывы',reviewPage],['Вопросы','<section class="questions-workspace"><h1>Вопросы</h1><div class="review-list">'+render(Question,{...controls,question:{...review,id:'q',marketplace:'ozon_question',question_type:'Совместимость'},generating:true})+'</div></section>'],
   ['Товары','<section class="products-workspace"><h1>Товары</h1>'+render(ProductLibrary,{products:[product],renderCard:()=>null,onFilter:noop})+'</section>'],
   ['История действий',render(History,{owner:true})],['Уведомления',render(Notifications,{data:{unread:1,items:[{id:'n',store_id:'wb',title:'Ошибка синхронизации',message:long+' '+long,kind:'job_failed',severity:'error',created_at:stamp,read:false}]},stores,busy:false,onRead:noop,onConnections:noop})],
@@ -297,6 +312,22 @@ test('redesigned workspace stays inside the viewport with real controls and long
      if(settings){
       const intro=rect(settings.querySelector('.settings-intro')),tabs=rect(settings.querySelector('.settings-navigation')),context=rect(settings.querySelector('.settings-context'));
       check(tabs.top>=intro.bottom+8&&context.top>=tabs.bottom+8,label+' settings rows do not overlap');
+     }
+     const activity=body.querySelector('.home-incoming');
+     if(activity){
+      const plot=activity.querySelector('.incoming-plot,.incoming-loading');
+      check(Boolean(plot),label+' graph/loading area exists');
+      if(plot){
+       check(inside(rect(plot),rect(activity)),label+' graph/loading area contained');
+       check(rect(plot).height>=206,label+' chart height is reserved');
+       const svg=plot.querySelector('svg');
+       if(svg)check(inside(rect(svg),rect(plot)),label+' graph SVG contained');
+      }
+      for(const card of activity.querySelectorAll('.incoming-market')){
+       check(inside(rect(card),rect(activity)),label+' store activity card contained');
+       check(card.scrollWidth<=card.clientWidth+2,label+' store activity card overflow');
+       for(const button of card.querySelectorAll('button'))check(button.scrollWidth<=button.clientWidth+2,label+' store button overflow');
+      }
      }
      const refresh=body.querySelector('.experience-hero .action-button');
      if(refresh){
