@@ -433,6 +433,8 @@ export default function App() {
   const reviewsStale = !lastReviewsAt || Date.now() - lastReviewsAt.getTime() > 24 * 3600 * 1000;
   const openReviews = () => { const view=context.last_result_ids?.length?'context':filter; if(view==='context')setFilter(view);setPage('Отзывы');void run(()=>findReviews(0,false,view)); };
   const openAttention = () => { setFilter('negative'); setPage('Отзывы'); void run(()=>findReviews(0,false,'negative')); };
+  const openAnsweredReviews=()=>{viewPreferences.current.scroll={...(viewPreferences.current.scroll||{}),'Отзывы':0};setShowReviewComplaints(false);setQuery('');setFilter('all');setReviewFilters(reviewAnswerFilters(emptyReviewFilters(),'answered'));setSelected([]);setReviews([]);setReviewPage({total:0,offset:0,limit:30,has_more:false});setError('');setPage('Отзывы')};
+  const openAnsweredQuestions=()=>{viewPreferences.current.scroll={...(viewPreferences.current.scroll||{}),'Вопросы':0};setQuestionQuery('');setQuestionKind('');setQuestionFilter('answered');setSelectedQuestions([]);setQuestions([]);setQuestionPage({total:0,offset:0,limit:30,has_more:false});setError('');setPage('Вопросы')};
 
   if (!ready) return <StartupScreen phase={startupPhase} error={startupError} onRetry={()=>window.location.reload()}/>;
   if (!logged) return <AuthScreen registering={registering} initialized={initialized} username={username} password={password} confirmation={confirmation} busy={busy} error={error} receipt={registrationReceipt} onUsername={setUsername} onPassword={setPassword} onConfirmation={setConfirmation} onSubmit={login} onToggle={()=>{setRegistering(!registering);setUsername('');setPassword('');setConfirmation('');setError('')}} onCheck={()=>run(async()=>{if(!registrationReceipt)return;const result=await api('/auth/registration/status','POST',{receipt:registrationReceipt.receipt});const saved={...registrationReceipt,...result};setRegistrationReceipt(saved);try{sessionStorage.setItem('registration-receipt',JSON.stringify(saved))}catch{}})} onLogin={()=>{setUsername(registrationReceipt?.username||username);setRegistrationReceipt(null);setRegistering(false);setPassword('');setError('');try{sessionStorage.removeItem('registration-receipt')}catch{}}}/>;
@@ -449,7 +451,7 @@ export default function App() {
 
       {page === 'Главная' && <section className="home-dashboard">
         <HomeWelcome store={activeStore.name} busy={busy} onReviews={openReviews} onRefresh={()=>runWithResult(async()=>{setHomeChartRefresh(value=>value+1);await refresh()})}/>
-        {activeStore.id&&<HomeIncoming storeId={activeStore.id} refreshToken={homeChartRefresh} questionsSync={activeSync.questions}/>}
+        {activeStore.id&&<HomeIncoming storeId={activeStore.id} refreshToken={homeChartRefresh} questionsSync={activeSync.questions} onAnsweredReviews={openAnsweredReviews} onAnsweredQuestions={openAnsweredQuestions}/>}
         <div className="home-section-heading home-load-heading"><h2>В работе</h2>{sectionLoading&&<span role="status">Обновляем показатели…</span>}</div>
         <div className="readiness-grid">
           <button className="readiness-card" onClick={()=>{setFilter('all');setPage('Отзывы')}}><span className="readiness-icon neutral"><AppIcon name="Отзывы"/></span><div><small>Нужны ответы</small><strong><AnimatedNumber value={stats.unanswered}/></strong><p>Отзывы без опубликованного ответа</p></div><b>→</b></button>
