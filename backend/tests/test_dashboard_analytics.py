@@ -65,7 +65,12 @@ class AnalyticsCases:
                     self.assertEqual(result['topics'],{'topic':len(rows)})
                     self.assertEqual(result['rating_distribution'], {str(star):sum(r['rating']==star for r in rows) for star in range(1,6)})
                     low=sum(r['rating']<=3 for r in rows)
-                    self.assertEqual(result['negative_topics'], {'topic':low} if product and low else {})
+                    self.assertEqual(result['negative_topics'], {'topic':low} if low else {})
+                    for item in result['problem_products']:
+                        matching = [r for r in rows if self.scope+r['product'] == item['id']]
+                        self.assertEqual(item['total'], len(matching))
+                        self.assertEqual(item['negative'], sum(r['rating']<=3 for r in matching))
+                        self.assertAlmostEqual(item['overall_average'], round(sum(r['rating'] for r in matching)/len(matching), 2))
 
     def test_empty_store_is_a_real_zero(self):
         with self.factory() as db:
