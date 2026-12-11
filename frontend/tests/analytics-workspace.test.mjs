@@ -1,0 +1,58 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import ts from 'typescript';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {createRequire} from 'node:module';
+import {workspaceResources} from '../app/workspace-data.mjs';
+const require=createRequire(import.meta.url);
+function component(file){
+ const compiled=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const module={exports:{}};
+ const localRequire=name=>name.endsWith('.css')?{}:!name.startsWith('.')?require(name):component([name,name+'.tsx',name+'.ts'].map(value=>path.resolve(path.dirname(file),value)).find(value=>fs.existsSync(value)));
+ new Function('require','module','exports',compiled)(localRequire,module,module.exports);return module.exports;
+}
+const {default:Overview,analyticsRate}=component(path.resolve('app/MarketplaceOverview.tsx'));
+const Summary=component(path.resolve('app/AnalyticsStoreSummary.tsx')).default;
+const Feedback=component(path.resolve('app/ProductFeedbackInsights.tsx')).default;
+const e=React.createElement,noop=()=>{};
+const counts={reviews:100,reviews_unanswered:20,reviews_negative:15,reviews_answered:80,reviews_drafts:10,questions:50,questions_unanswered:5,questions_answered:45,questions_drafts:2};
+const data={days:30,totals:counts,stores:[{...counts,id:'wb',name:'Основной магазин',provider:'wb',connected:true}]};
+test('analytics uses weighted answer and negative shares, not fake zero percentages',()=>{
+ assert.equal(analyticsRate(125,150),83.3);
+ assert.equal(analyticsRate(15,100),15);
+ assert.equal(analyticsRate(0,0),null);
+ assert.equal(analyticsRate(undefined,50),null);
+ const html=renderToStaticMarkup(e(Overview,{overview:data,days:30,activeId:'wb',busy:false,onPeriod:noop,onSelect:noop}));
+ assert.match(html,/Аналитика/);assert.match(html,/83,3/);assert.match(html,/15% всех отзывов/);
+ assert.match(html,/Выбран/);assert.doesNotMatch(html,/Последняя синхронизация|Черновики|Обращения покупателей за 14 дней/);
+ const stale=renderToStaticMarkup(e(Overview,{overview:data,days:90,busy:false,onPeriod:noop,onSelect:noop}));
+ assert.doesNotMatch(stale,/83,3|Основной магазин/);
+});
+test('all analytics requests use the same period and no redundant team dashboard',()=>{
+ for(const days of [0,7,30,90]){
+  const paths=Object.fromEntries(workspaceResources({page:'Аналитика',owner:true,days}));
+  assert.equal(paths.stats,'/analytics?days='+days);
+  assert.equal(paths.quality,'/quality-report?days='+days);
+  assert.equal(paths.overview,'/analytics/marketplaces?days='+days);
+  assert(!paths.teamDashboard);assert(paths.metrics);
+ }
+ assert(!Object.fromEntries(workspaceResources({page:'Аналитика',owner:false})).metrics);
+});
+test('selected store ratings and saved quality keep the correct store and period',()=>{
+ const stats={period_days:30,total:100,negative:15,unanswered:20,published:80,average:4.3,rating_distribution:{1:5,2:5,3:5,4:15,5:70}};
+ const quality={store_id:'wb',period_days:30,average_score:97.4,scored:50,passed:48};
+ const view=overrides=>renderToStaticMarkup(e(Summary,{name:'Основной магазин',stats,quality,days:30,storeId:'wb',...overrides}));
+ const html=view();assert.match(html,/4,3/);assert.match(html,/97,4/);assert.match(html,/85 положительных/);
+ assert.match(html,/5 звёзд: 70/);assert.match(html,/а не число публикаций/);
+ assert.doesNotMatch(view({storeId:'other'}),/97,4/);
+ assert.doesNotMatch(view({days:90}),/97,4|4,3|85 положительных/);
+ assert.doesNotMatch(view({stats:{period_days:30,total:0,negative:0,average:0},quality:{store_id:'wb',period_days:30,scored:0,average_score:0}}),/NaN|Infinity/);
+});
+test('product insights show negative topics and real denominators without an empty product panel',()=>{
+ const html=renderToStaticMarkup(e(Feedback,{stats:{period_days:30,total:100,negative:15,negative_topics:{'запах':10,'упаков':5},problem_products:[{id:'p',name:'Товар',negative:15,average:2,total:100,overall_average:4.2}]},storeId:'wb',onAttention:noop,onReviews:noop}));
+ assert.match(html,/Основные причины негатива/);assert.match(html,/Аромат и запах/);assert.match(html,/15% из 100/);
+ assert.doesNotMatch(html,/Выберите товар|Открыть очередь внимания|Всё о впечатлениях покупателей/);
+});
