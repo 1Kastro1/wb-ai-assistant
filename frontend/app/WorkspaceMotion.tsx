@@ -3,7 +3,8 @@ import {useEffect,useRef,useState} from 'react';
 const reducedMotion=()=>window.matchMedia('(prefers-reduced-motion: reduce)');
 const motionEvent='workspace-motion-change';
 const motionKey='workspace-motion-enabled';
-function userAllowsMotion(){try{return localStorage.getItem(motionKey)!=='false'}catch{return true}}
+let runtimeMotion=true;
+function userAllowsMotion(){try{const value=localStorage.getItem(motionKey);return value===null?runtimeMotion:value!=='false'}catch{return runtimeMotion}}
 function motionAllowed(){return !reducedMotion().matches&&userAllowsMotion()}
 
 // A browser-local preference only; never writes application or account settings.
@@ -15,7 +16,7 @@ export function MotionToggle(){
   update();media.addEventListener('change',update);window.addEventListener(motionEvent,update);
   return()=>{media.removeEventListener('change',update);window.removeEventListener(motionEvent,update)};
  },[]);
- return <button type="button" className="experience-motion-toggle" aria-pressed={enabled&&!systemReduced} disabled={systemReduced} title={systemReduced?'Анимация ограничена системными настройками':enabled?'Отключить анимации':'Включить анимации'} aria-label="Анимации интерфейса" onClick={()=>{const next=!enabled;try{localStorage.setItem(motionKey,String(next))}catch{}setEnabled(next);document.documentElement.dataset.motion=next?'on':'off';window.dispatchEvent(new Event(motionEvent))}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4" strokeLinecap="round" strokeLinejoin="round"/></svg><span className="motion-label">{systemReduced?'Без анимаций':enabled?'Анимации вкл.':'Анимации выкл.'}</span></button>;
+ return <button type="button" className="experience-motion-toggle" aria-pressed={enabled&&!systemReduced} disabled={systemReduced} title={systemReduced?'Анимация ограничена системными настройками':enabled?'Отключить анимации':'Включить анимации'} aria-label="Анимации интерфейса" onClick={()=>{const next=!enabled;runtimeMotion=next;try{localStorage.setItem(motionKey,String(next))}catch{}setEnabled(next);document.documentElement.dataset.motion=next?'on':'off';window.dispatchEvent(new Event(motionEvent))}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4" strokeLinecap="round" strokeLinejoin="round"/></svg><span className="motion-label">{systemReduced?'Без анимаций':enabled?'Анимации вкл.':'Анимации выкл.'}</span></button>;
 }
 
 export function WorkspaceBackdrop(){
