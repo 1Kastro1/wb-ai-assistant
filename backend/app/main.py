@@ -675,6 +675,7 @@ def system_status(auth: AUTH, db: DB, scope: Literal['selected', 'all'] = 'selec
     except Exception as error: health = {'status':'failed','detail':type(error).__name__}
     database_bytes = (db.scalar(select(func.pg_database_size(func.current_database()))) or 0) if DATABASE_URL.startswith('postgresql') else (DATABASE.stat().st_size if DATABASE.exists() else 0)
     return {
+        **({'scope': 'all'} if all_stores else {}),
         **queue_overview(db, auth, active_store(db, auth), all_stores=all_stores),
         'database_mb': round(database_bytes / 1024 / 1024, 1),
         'automation_enabled': bool(schedule.get('enabled')),
