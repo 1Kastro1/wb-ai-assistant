@@ -72,3 +72,18 @@ export function relativeTime(value,now=Date.now()){
  if(diff<1440)return Math.floor(diff/60)+' ч. назад';
  return Math.floor(diff/1440)+' дн. назад';
 }
+
+// Sum only the already authorized, complete per-store review aggregates.
+// A missing snapshot is not the same as a successful response with zero counts.
+export function marketReviewTotals(processes){
+ if(!Array.isArray(processes))return null;
+ const totals={unanswered:0,ready:0,published_today:0,personal:0};
+ for(const market of processes){
+  for(const key of Object.keys(totals)){
+   const count=market?.counts?.[key];
+   if(!Number.isSafeInteger(count)||count<0)return null;
+   totals[key]+=count;
+  }
+ }
+ return totals;
+}
