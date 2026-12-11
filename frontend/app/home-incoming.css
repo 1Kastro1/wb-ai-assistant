@@ -173,3 +173,91 @@
   .incoming-footer details { flex-basis: 100%; }
   .incoming-sync { margin-left: 0; text-align: left; }
 }
+
+
+/* Home activity: keep the time range and the type of activity independent. */
+.incoming-heading-copy { min-width: 0; flex: 1 1 220px; }
+.incoming-controls {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.incoming-modes {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid #e6e3f2;
+  border-radius: 12px;
+  background: #f5f3fa;
+}
+.shell .incoming-modes button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: #606780;
+  font-size: .79rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background .16s ease, color .16s ease, box-shadow .16s ease;
+}
+.shell .incoming-modes button:hover:not([aria-pressed="true"]) {
+  color: #4a2d96;
+  background: #ede9f7;
+}
+.shell .incoming-modes button[aria-pressed="true"] {
+  border-color: #e4def5;
+  background: #fff;
+  color: #5636ac;
+  box-shadow: 0 1px 5px #48398116;
+}
+.shell .home-incoming[data-mode="answered"] .incoming-modes button[aria-pressed="true"] {
+  border-color: #c9e6db;
+  background: #edf9f3;
+  color: #17684d;
+  box-shadow: 0 1px 4px #17684d12;
+}
+.shell .incoming-modes button:focus-visible,
+.shell .incoming-list-link:focus-visible {
+  outline: 2px solid #7955cc;
+  outline-offset: 3px;
+}
+.shell .incoming-list-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 3px 0;
+  min-height: 26px;
+  border: 0;
+  background: transparent;
+  color: #6243b1;
+  box-shadow: none;
+  font-size: .77rem;
+  font-weight: 600;
+}
+.shell .incoming-list-link span { display: inline; color: inherit; }
+.shell .incoming-list-link:hover { color: #4a2d96; background: transparent; text-decoration: underline; }
+@media(max-width: 760px) {
+  .incoming-header { flex-direction: column; align-items: stretch; gap: 12px; }
+  .incoming-heading-copy { flex-basis: auto; }
+  .incoming-controls { justify-content: space-between; }
+}
+@media(max-width: 420px) {
+  .incoming-controls { justify-content: flex-start; }
+  .incoming-modes { width: 100%; }
+  .shell .incoming-modes button { flex: 1; min-height: 38px; padding-inline: 8px; }
+}
+@media(prefers-reduced-motion: reduce) {
+  .shell .incoming-modes button { transition: none; }
+}
