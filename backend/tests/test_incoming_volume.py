@@ -179,3 +179,35 @@ def test_global_activity_route_does_not_depend_on_active_store(client, answered_
         assert second.status_code == 200
         for key in ('totals', 'buckets', 'stores'):
             assert first.json()[key] == second.json()[key]
+
+
+def test_global_server_incidents_are_store_independent_for_owner_but_not_member(monkeypatch, incoming_rows):
+    from app.db import Job
+    from app.queue_overview import queue_overview
+
+    monkeypatch.setattr('app.pipeline_overview.overview', lambda db, stores: [{'id': sid} for sid in stores])
+    monkeypatch.setattr('app.generation_monitor.recent_generation', lambda db, sid: {'store': sid})
+    monkeypatch.setattr('app.background_health.background_health', lambda db: {'status': 'ok'})
+
+    with Session() as db:
+        db.add_all([
+            Job(id='chart-failure', kind='reviews', status='failed', created_at='2026-12-01T10:00:00Z',
+                result={'account_id': 'chart', 'message': 'Не удалось получить отзывы'}),
+            Job(id='other-failure', kind='questions', status='failed', created_at='2026-12-01T10:00:00Z',
+                result={'account_id': 'different-store', 'message': 'Не удалось получить вопросы'}),
+            Job(id='old-product-failure', kind='products', status='failed', created_at='2026-12-01T10:00:00Z',
+                result={'account_id': 'chart'}),
+            Job(id='products-recovered', kind='products', status='completed', created_at='2026-12-01T11:00:00Z',
+                result={'account_id': 'chart'}),
+        ])
+        db.commit()
+        first = queue_overview(db, {'role': 'owner'}, 'chart', all_stores=True)
+        second = queue_overview(db, {'role': 'owner'}, 'different-store', all_stores=True)
+        assert first['sync_incidents'] == second['sync_incidents']
+        assert {item['job_id'] for item in first['sync_incidents']} == {'chart-failure', 'other-failure'}
+        assert first['generation_window'] is None
+        assert first['needs_attention']
+        member = queue_overview(db, {'role': 'member'}, 'chart', all_stores=True)
+        assert {item['job_id'] for item in member['sync_incidents']} == {'chart-failure'}
+        assert member['generation_window'] == {'store': 'chart'}
+        assert member['market_processes'] == [{'id': 'chart'}]
