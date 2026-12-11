@@ -1,7 +1,6 @@
 'use client';
 import AppIcon from './AppIcon';
 import LogoutButton from './LogoutButton';
-import {MotionToggle} from './WorkspaceMotion';
 
 type Props={
  page:string;approver:boolean;requestCount:number;registrationError:string;pending:number;
@@ -20,6 +19,6 @@ export default function WorkspaceTopbar({page,approver,requestCount,registration
    <span className="pill amber">{testMode?'Тестовый режим':'Рабочий режим'}</span>
    {safeMode&&<span className="pill">Отправка заблокирована</span>}
   </div>
-  <div className="header-account"><MotionToggle/><LogoutButton pending={loggingOut} onLogout={onLogout}/></div>
+  <div className="header-account"><LogoutButton pending={loggingOut} onLogout={onLogout}/></div>
  </header>;
 }

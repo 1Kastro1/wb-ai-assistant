@@ -109,9 +109,7 @@
   min-height:36px;padding:7px 11px;border-radius:9px;font-size:12px;line-height:1.4;white-space:normal;
 }
 .shell.experience-shell .experience-topbar .header-status>.pill:not(.green) {display:inline-flex;white-space:normal;min-height:30px}
-.experience-topbar .notification-button svg,.experience-motion-toggle svg {width:17px;height:17px;flex:none}
-.experience-topbar .experience-motion-toggle {color:#6243a3;background:#f8f5fe;border-color:#e6dff3}
-.experience-topbar .experience-motion-toggle[aria-pressed=false] {color:#667084;background:#f5f6f9;border-color:var(--exp-border)}
+.experience-topbar .notification-button svg {width:17px;height:17px;flex:none}
 
 /* Unified page hierarchy, controls and cards. Keep grids intrinsic-safe. */
 .shell.experience-shell .body h1 {font-size:clamp(25px,2.3vw,34px);line-height:1.2;font-weight:730;letter-spacing:-.04em;margin:0 0 7px;text-wrap:pretty;color:var(--exp-text)}
@@ -406,8 +404,6 @@
 @media(max-width:520px) {
   .shell.experience-shell>.main>header.experience-topbar {padding:12px 14px;gap:9px 10px}
   .experience-topbar .workspace-breadcrumb>.muted,.experience-topbar .workspace-breadcrumb>.crumb {display:none}
-  .experience-topbar .header-account .motion-label {display:none}
-  .shell.experience-shell .experience-topbar .header-account .experience-motion-toggle {padding:7px;min-width:34px}
   .shell.experience-shell .experience-topbar .header-account .account-logout {padding:7px 9px;font-size:11px;gap:5px}
   .shell.experience-shell .experience-topbar .header-status>button {font-size:11px;padding:6px 9px;min-height:34px}
   .shell.experience-shell>.main>.body {padding:16px 11px 32px}
