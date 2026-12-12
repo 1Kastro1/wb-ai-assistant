@@ -11,6 +11,7 @@ import re
 from .config import MODEL
 from .integrations import ollama
 from .review_context import buyer_message
+from .complaint_language import NONRECEIPT, LOGISTICS_VARIANTS, MAX_MODEL_MESSAGE, clauses, context_available
 
 POLICY_VERSION = 'wb-evidence-v2'
 POLICY_URL = 'https://seller.wildberries.ru/instructions/ru/ru/material/customer-reviews'
@@ -41,26 +42,29 @@ DIRECT_INSULT = re.compile(
 def proposal(review):
     """The deterministic gate always runs before either model."""
     if (review.marketplace != 'wb' or not 1 <= review.rating <= 3
-            or getattr(review, 'safety_critical', False)):
+            or getattr(review, 'safety_critical', False)
+            or not context_available(review)):
         return None
     original = buyer_message(review).strip()
-    if not original or len(original) > 400:
+    if not original or len(original) > MAX_MODEL_MESSAGE:
         return None
-    normalized = original.casefold().replace('ё', 'е')
-    clauses = [' '.join(part.split()) for part in re.split(r'[.!?…;\n]+', normalized) if part.strip()]
-    if not clauses:
+    parts = clauses(review, original)
+    if not parts:
         return None
-    if all(LOGISTICS.fullmatch(clause) for clause in clauses):
+    if all(LOGISTICS.fullmatch(part) or NONRECEIPT.fullmatch(part)
+           or LOGISTICS_VARIANTS.fullmatch(part) for part in parts):
         reason = 'unrelated'
         evidence = 'Покупатель описывает только работу доставки или пункта выдачи.'
         text = ('Здравствуйте! Просим проверить, должен ли отзыв учитываться в рейтинге товара. '
                 + evidence + ' Текст отзыва: «' + original + '»')
-    elif len(clauses) == 1 and DIRECT_INSULT.fullmatch(clauses[0]):
+    elif len(parts) == 1 and DIRECT_INSULT.fullmatch(parts[0]):
         reason = 'abuse'
         evidence = 'В отзыве содержится прямое оскорбление продавца, без описания товара.'
         # The moderator sees the review; no need to echo offensive words.
         text = 'Здравствуйте! Просим проверить отзыв на соблюдение правил публикации. ' + evidence
     else:
+        return None
+    if not 50 <= len(text) <= 1000:
         return None
     return {'reason': reason, 'evidence': evidence, 'text': text,
             'policy_version': POLICY_VERSION, 'policy_url': POLICY_URL}

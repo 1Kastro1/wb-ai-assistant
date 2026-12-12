@@ -18,6 +18,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from .db import Account, Job, Review, Session, Setting, StoreProfile, now, setting, set_setting
 from .review_context import buyer_message
 from . import complaint_agent
+from .complaint_language import NONRECEIPT, context_available
 
 KIND = 'review_complaint_scan'
 BATCH_SIZE = 400
@@ -79,18 +80,20 @@ def proof(review):
 def stale(review, draft):
     return bool(draft and draft.get('source') == 'automatic'
                 and (draft.get('review_proof') != proof(review)
-                     or getattr(review, 'safety_critical', False)))
+                     or getattr(review, 'safety_critical', False)
+                     or not context_available(review)))
 
 
 def candidate(review):
     if (review.marketplace != 'wb' or not 1 <= review.rating <= 3
-            or getattr(review, 'safety_critical', False)):
+            or getattr(review, 'safety_critical', False)
+            or not context_available(review)):
         return None
     original = buyer_message(review).strip()
     if not original or len(original) > 400:
         return None
     normalized = ' '.join(original.casefold().replace('ё', 'е').split()).strip(' .!?…')
-    if DELIVERY.fullmatch(normalized):
+    if DELIVERY.fullmatch(normalized) or NONRECEIPT.fullmatch(normalized):
         # The exact-match vocabulary above contains no identifiers or contact
         # details. Quote only the original matched message, not imagined facts.
         evidence = 'Текст отзыва: «' + original + '»'
