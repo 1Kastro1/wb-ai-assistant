@@ -61,3 +61,26 @@ def test_complaint_reserve_respects_manual_approved_send_and_backoff(client):
         complaint.cancel_requested = True
         db.commit()
         assert next_job(db).id == 'minion'
+
+
+@pytest.mark.parametrize('state', ['absent', 'recent', 'delayed', 'cancelled', 'running'])
+def test_non_due_complaint_does_not_change_oldest_served_order(client, state):
+    with Session() as db:
+        db.add_all([
+            Job(id='old-import', kind='reviews', created_at=at(1440),
+                result={'checkpoint': {'processed': 51100}}),
+            Job(id='reconcile', kind='publication_reconcile', created_at=at(6)),
+            Job(id='old-check', kind='draft_recheck', created_at=at(7),
+                result={'policy_scan': True}),
+        ])
+        if state != 'absent':
+            db.add(Job(id='complaints', kind='review_complaint_scan',
+                       created_at=at(60),
+                       status='running' if state == 'running' else 'queued',
+                       cancel_requested=state == 'cancelled',
+                       result=({'retry_at': 4102444800} if state == 'delayed'
+                               else {'last_served_at': at(1)} if state == 'recent' else {})))
+        db.commit()
+        job = next_job(db)
+        assert job.id == 'old-import'
+        assert job.result['checkpoint'] == {'processed': 51100}

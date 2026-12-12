@@ -67,6 +67,48 @@ class QueueVerificationPostgres(unittest.TestCase):
         finally:engine.dispose()
 
 
+    def test_complaint_reserve_only_changes_order_while_ready_and_overdue(self):
+        engine = self.engine()
+        prefix = 'complaint-fair-' + uuid4().hex
+        current = datetime.now(timezone.utc)
+        old = (current - timedelta(days=1)).isoformat()
+        due = (current - timedelta(minutes=6)).isoformat()
+        try:
+            with sessionmaker(engine)() as db:
+                jobs = [
+                    Job(id=prefix+'import', kind='reviews', created_at=old,
+                        result={'account_id':prefix, 'checkpoint':{'processed':51100}}),
+                    Job(id=prefix+'send', kind='publication_reconcile', created_at=due,
+                        result={'account_id':prefix}),
+                    Job(id=prefix+'complaint', kind='review_complaint_scan', created_at=due,
+                        result={'account_id':prefix}),
+                ]
+                db.add_all(jobs)
+                db.flush()
+                def pick():
+                    return next_job(db, account_ids=[prefix]).id
+                complaint = jobs[2]
+                # No reserved turn while backoff is active.
+                complaint.result = {**complaint.result, 'retry_at':current.timestamp()+600}
+                db.flush()
+                self.assertEqual(pick(), jobs[0].id)
+                # Due complaints follow confirmed sends, but precede old imports.
+                complaint.result = {**complaint.result, 'retry_at':0}
+                db.flush()
+                self.assertEqual(pick(), jobs[1].id)
+                jobs[1].status = 'completed'
+                db.flush()
+                self.assertEqual(pick(), complaint.id)
+                # The same durable job returns to ordinary rotation after a page.
+                complaint.result = {**complaint.result, 'last_served_at':current.isoformat()}
+                db.flush()
+                self.assertEqual(pick(), jobs[0].id)
+                self.assertEqual(jobs[0].result['checkpoint'], {'processed':51100})
+                db.rollback()
+        finally:
+            engine.dispose()
+
+
     def test_waiting_review_minions_share_handoff_band(self):
         engine = self.engine()
         try:

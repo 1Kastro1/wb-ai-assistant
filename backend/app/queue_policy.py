@@ -98,8 +98,14 @@ def queue_ordering():
     # band cannot monopolize the queue. Keep direct user requests and aged
     # confirmed sends/reconciliation ahead. Ordinary publication can still
     # run in the existing parallel I/O lane during a complaint scan.
-    complaint_due = (Job.kind == 'review_complaint_scan') & (served < generation_cutoff) & ~direct_waiting
-    interactive = case((priority_aged & (approved_send | direct_request), -10),
+    complaint_overdue = (Job.kind == 'review_complaint_scan') & (served < generation_cutoff)
+    complaint_due = complaint_overdue & ~direct_waiting
+    complaint_waiting = ready_expedited(complaint_overdue) & ~direct_waiting
+    # Without a ready overdue complaint, preserve the original ordering of
+    # older imports, confirmed sends and policy checks exactly. In particular,
+    # an absent, cancelled, running, delayed or recently served complaint
+    # must not raise the priority of sends above the oldest-served band.
+    interactive = case((complaint_waiting & priority_aged & approved_send, -10),
                        (complaint_due, -9),
                        (priority_aged, -8), (direct_delivery, -7),
                        (or_(minion_handoff_pending(), peer_review_turn), -6), (background_turn, -5),
