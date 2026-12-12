@@ -14,7 +14,7 @@ export default function WorkspaceTopbar({page,approver,requestCount,registration
    {approver&&<button type="button" className="approval-button" onClick={onTeam}>{registrationError?'Заявки: обновить':'Заявки пользователей ('+requestCount+')'}</button>}
    {pending>0&&<button type="button" className="approval-button" onClick={onApproval}>На подтверждение ({pending})</button>}
    <button type="button" className={'assistant-status '+(assistantEnabled?'enabled':'disabled')} disabled={busy||!owner} onClick={onAssistant} title={owner?'Включить или отключить ассистента':'Управляет владелец'}>{assistantEnabled?'● Ассистент включён':'○ Ассистент выключен'}</button>
-   {unread>0&&<button type="button" className="notification-button" onClick={onNotifications} aria-label={'Непрочитанные уведомления: '+unread}><AppIcon name="Уведомления"/><span>{unread}</span></button>}
+   {unread>0&&<button type="button" className="notification-button" onClick={onNotifications} aria-label={'Активные проблемы: '+unread}><AppIcon name="Уведомления"/><span>{unread}</span></button>}
    <span className="pill green">● СВОЙ СЕРВЕР</span>
    <span className="pill amber">{testMode?'Тестовый режим':'Рабочий режим'}</span>
    {safeMode&&<span className="pill">Отправка заблокирована</span>}

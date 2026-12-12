@@ -40,6 +40,7 @@ from . import voice
 from .activity_history import activity_page, rule_details
 from .generation_monitor import generation_metrics
 from .read_cache import cached_read, clear_reads
+from . import notification_center
 from .process_lock import ProcessLock
 from .batch_processing import cancellable_batch
 from .automation_schedule import normalize_schedule, enqueue_due_jobs, enqueue_generation
@@ -687,7 +688,7 @@ def system_status(auth: AUTH, db: DB, scope: Literal['selected', 'all'] = 'selec
         'backups': [{'name': path.name, 'size_mb': round(path.stat().st_size / 1024 / 1024, 1), 'created_at': datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()} for path in backups],
         'database_health': health,
         'startup_recovery': SQLITE_STARTUP_HEALTH,
-        'notifications_unread': db.scalar(select(func.count()).select_from(Notification).where(Notification.read == False)) or 0,
+        'notifications_unread': sum(not item['read'] for item in notification_center.active_items(db, auth['user_id'])),
     }
 
 
@@ -879,15 +880,12 @@ def add_notification(db, kind, title, message, severity='info', store_id='', use
 
 @app.get('/notifications')
 def notifications(auth: AUTH, db: DB, unread: bool = False):
-    query = select(Notification).where((Notification.user_id == '') | (Notification.user_id == auth['user_id']))
-    if unread: query = query.where(Notification.read == False)
-    items = list(db.scalars(query.order_by(Notification.created_at.desc()).limit(100)))
-    return {'unread': db.scalar(select(func.count()).select_from(Notification).where(Notification.read == False, (Notification.user_id == '') | (Notification.user_id == auth['user_id']))) or 0, 'items':[public(item) for item in items]}
+    return notification_center.snapshot(db, auth['user_id'], unread)
 
 
 @app.post('/notifications/read-all')
 def notifications_read(auth: AUTH, db: DB):
-    for item in db.scalars(select(Notification).where(Notification.read == False, (Notification.user_id == '') | (Notification.user_id == auth['user_id']))): item.read = True
+    for item in db.scalars(select(Notification).where(Notification.read == False, notification_center.visible_to(auth['user_id']), Notification.kind.like(notification_center.ACTIVE + '%'))): item.read = True
     db.commit(); return {'ok':True}
 
 
@@ -1255,6 +1253,7 @@ async def execute_job(job_id):
             db.commit()
             if time.monotonic() - started_clock >= 30 and other_waiting(db, job_id):
                 raise QueueYield()
+        failure_error = None
         try:
             if kind in ('wb_publish_prepare', 'wb_publish_send', 'wb_exclusions_audit'):
                 from .bulk_publication import prepare_step, send_step
@@ -1376,10 +1375,6 @@ async def execute_job(job_id):
                 job.status, job.progress, job.result = 'completed', 100, {'processed':count, 'account_id': account_id, 'finished_at': now()}
                 if kind == 'products' and store.provider in ('ozon', 'yandex'):
                     job.result = {**job.result, 'warning': setting(db, store.provider + '-catalog-warning:' + store.id, '')}
-                if kind == 'reviews':
-                    negative = db.scalar(select(func.count()).select_from(Review).where(Review.wb_account_id == account_id, Review.is_answered == False, Review.rating <= 2)) or 0
-                    if negative:
-                        add_notification(db, 'negative_reviews', 'Негативные отзывы требуют внимания', f'Без ответа осталось отзывов с оценкой 1–2★: {negative}.', 'warning', account_id)
                 schedule = normalize_schedule(setting(db, 'automation_schedule', {}))
                 if kind in ('reviews', 'questions'):
                     enqueue_generation(db, schedule, store, 'drafts' if kind == 'reviews' else 'question_drafts', time.time())
@@ -1403,6 +1398,7 @@ async def execute_job(job_id):
                 raise
             job.status, job.result = 'cancelled', {**(job.result or {}), 'message': 'Задание отменено', 'account_id': account_id}
         except Exception as error:
+            failure_error = error
             db.rollback()
             db.expire_all()
             job = db.get(Job, job_id)
@@ -1418,7 +1414,6 @@ async def execute_job(job_id):
                 detail = (str(error) or type(error).__name__)[:500]
                 message = f'{default_message} {detail}'
                 job.status, job.result = 'failed', {**(job.result or {}), 'message':message, 'account_id': account_id, 'error_type': type(error).__name__, 'detail': detail, 'finished_at': now()}
-                add_notification(db, 'job_failed', 'Задание завершилось с ошибкой', message, 'error', account_id)
                 actor = db.get(User, requested_by) if requested_by else None
                 db.add(Activity(user_id=requested_by or 'system', username=actor.username if actor else 'system',
                                 method='POST', path='/jobs/' + job_id, status=500,
@@ -1436,6 +1431,7 @@ async def execute_job(job_id):
             job.result.pop('finished_at', None)
         else:
             job.result = {**job.result, 'finished_at':now()}
+        notification_center.safely(db, notification_center.job_outcome, job, account_id, failure_error)
         db.commit()
 
 
@@ -1489,12 +1485,14 @@ async def scheduler_maintenance():
             schedule = normalize_schedule(setting(db, 'automation_schedule', {}))
         current = time.time()
         if current - float(schedule.get('last_database_check', 0)) >= 3600:
-            health = await asyncio.to_thread(database_health)
+            try:
+                health = await asyncio.to_thread(database_health)
+            except Exception:
+                health = {'status': 'failed'}
             update_schedule_times({'last_database_check': current})
-            if health.get('status') != 'ok':
-                with Session() as db:
-                    add_notification(db, 'database', 'Проверка базы не пройдена', str(health), 'error')
-                    db.commit()
+            with Session() as db:
+                notification_center.safely(db, notification_center.database_outcome, health.get('status') == 'ok')
+                db.commit()
         if DATABASE_URL.startswith('sqlite:') and current - float(schedule.get('last_recovery_snapshot', 0)) >= 6 * 3600:
             async with maintenance_lock:
                 await asyncio.to_thread(recovery_snapshot, 10)
@@ -1525,10 +1523,12 @@ async def scheduler_maintenance():
                 set_setting(db, 'portable_sync', latest)
                 db.commit()
         with Session() as db:
-            pending_notifications = list(db.scalars(select(Notification).where(Notification.telegram_sent == False, Notification.severity.in_(['warning','error'])).order_by(Notification.created_at).limit(10)))
+            pending_notifications = notification_center.pending_telegram(db)
             for notification in pending_notifications:
-                if await send_telegram(db, f'{notification.title}\n{notification.message}'):
-                    notification.telegram_sent = True
+                store = db.get(StoreProfile, notification['store_id']) if notification['store_id'] else None
+                context = (store.name + '\n') if store else ''
+                if await send_telegram(db, notification['title'] + '\n' + context + notification['message']):
+                    notification_center.mark_telegram_sent(db, notification)
                     db.commit()
             set_setting(db, 'scheduler_status', {'state': 'ok', 'checked_at': now(), 'last_error': ''})
             db.commit()
@@ -1567,7 +1567,10 @@ async def scheduler_loop():
             except Exception:
                 model_state = 'unavailable'
             with Session() as db:
-                set_setting(db, 'worker_heartbeat', {'at': now(), 'scheduler': scheduler_state, 'model': model_state})
+                previous = setting(db, 'worker_heartbeat', {}) or {}
+                heartbeat = {'at': now(), 'scheduler': scheduler_state, 'model': model_state}
+                notification_center.safely(db, notification_center.observe_runtime, heartbeat, previous)
+                set_setting(db, 'worker_heartbeat', heartbeat)
                 db.commit()
     finally:
         if maintenance_task:
