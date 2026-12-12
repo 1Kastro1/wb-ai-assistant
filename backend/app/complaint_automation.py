@@ -211,6 +211,7 @@ def status(db, store, *, can_configure=False):
              else 'Расписание автоматизации на паузе' if not schedule.get('enabled')
              else 'Магазин не подключён')
     return {'supported': True, 'submission_supported': False,
+            'store_id': store.id, 'name': store.name,
             'enabled': desired(db, store.id, schedule), 'active': active, 'pause_reason': reason,
             'can_configure': can_configure, 'running': bool(pending(db, store.id)) if active else False,
             'checked': state.get('checked', 0), 'prepared': state.get('prepared', 0),

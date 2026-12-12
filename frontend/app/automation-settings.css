@@ -134,3 +134,22 @@
   .automation-compact .automation-disclosure>summary,.automation-compact .automation-disclosure-body {padding-inline:13px}
   .automation-compact .publication-title h3 {font-size:16px}
 }
+
+/* Same durable per-store switch as the complaint catalog; independent of
+   unsaved schedule edits and with no claim of marketplace submission. */
+.shell .automation-compact .automation-complaint-controls{
+ display:grid;gap:12px;min-width:0;padding:clamp(16px,2vw,24px);
+ border:1px solid #e3e3ef;border-radius:18px;background:#fff;box-shadow:0 6px 24px #38305206
+}
+.automation-complaint-controls .automation-title-group>div{min-width:0;overflow-wrap:anywhere}
+.automation-complaint-controls .automation-title-group p{margin:4px 0 0;color:#657187;font-size:12px;line-height:1.55}
+.automation-complaint-stores{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;min-width:0}
+.automation-complaint-store{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;min-width:0;padding:12px;border:1px solid #e9e7f1;border-radius:11px;background:#faf9fd}
+.automation-complaint-store-copy{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}
+.automation-complaint-store-copy>b{color:#39354f;font-size:13px;font-weight:650;line-height:1.45}
+.automation-complaint-state{display:flex;align-items:baseline;gap:6px;min-width:0;color:#72788b;font-size:11px;line-height:1.45}
+.automation-complaint-state i{width:7px;height:7px;flex:none;border-radius:50%;background:#a2a9b5}
+.automation-complaint-state.is-on{color:#217653}
+.automation-complaint-state.is-on i{background:#57a981}
+.shell .automation-complaint-note{margin:0;color:#657187;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.automation-complaint-controls .automation-toggle{flex:none}

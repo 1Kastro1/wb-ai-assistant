@@ -164,3 +164,67 @@ def test_owner_pause_survives_restart_and_queued_job_rechecks_setting(client, se
     status = client.get('/review-complaints/automation').json()
     assert status['enabled'] and not status['active']
     assert status['pause_reason'] == 'Ассистент выключен'
+
+
+def test_automation_settings_control_explicit_wb_store_without_changing_schedule(client, seeded, monkeypatch):
+    external = AsyncMock(side_effect=AssertionError('The complaint switch must not contact a marketplace'))
+    monkeypatch.setattr('app.security.guard.request', external)
+    with Session() as db:
+        configure(db)
+        db.add_all([StoreProfile(id='second-wb', name='Другой WB', provider='wb'),
+                    StoreProfile(id='other-ozon', name='Ozon', provider='ozon')])
+        db.add(Account(id='second-wb', encrypted_token='not-used-by-local-scanner'))
+        set_setting(db, auto.config_key('second-wb'), {'enabled': False})
+        set_setting(db, 'review-complaint:r1', {'status': 'draft', 'revision': 1, 'text': 'Existing draft'})
+        db.commit()
+        original = dict(setting(db, 'automation_schedule'))
+    response = client.get('/settings/schedule')
+    assert response.status_code == 200
+    rows = {item['store_id']: item for item in response.json()['complaint_automation']}
+    assert set(rows) == {'owner', 'second-wb'}
+    assert rows['owner']['enabled'] and not rows['second-wb']['enabled']
+    assert all(item['can_configure'] and not item['submission_supported'] for item in rows.values())
+    selected = client.get('/stores').json()['active']
+    assert selected == 'owner'
+    response = client.patch('/review-complaints/automation', json={'store_id': 'second-wb', 'enabled': True})
+    assert response.status_code == 200
+    assert response.json()['store_id'] == 'second-wb'
+    assert response.json()['active'] and response.json()['running']
+    with Session() as db:
+        job = db.scalar(select(Job).where(Job.kind == auto.KIND))
+        assert job.result['account_id'] == 'second-wb' and job.status == 'queued'
+        jid = job.id
+        assert setting(db, 'automation_schedule') == original
+        assert auto.desired(db, 'owner', original)
+    response = client.patch('/review-complaints/automation', json={'store_id': 'second-wb', 'enabled': False})
+    assert response.status_code == 200 and not response.json()['enabled']
+    with Session() as db:
+        assert db.get(Job, jid).status == 'cancelled'
+        assert db.get(Job, jid).cancel_requested
+        assert setting(db, 'automation_schedule') == original
+        assert setting(db, 'review-complaint:r1')['text'] == 'Existing draft'
+        assert auto.desired(db, 'owner', original)
+    assert client.get('/stores').json()['active'] == selected
+    assert client.get('/review-complaints/automation').json()['store_id'] == 'owner'
+    assert client.get('/review-complaints/automation').json()['enabled']
+    rows = {item['store_id']: item for item in client.get('/settings/schedule').json()['complaint_automation']}
+    assert rows['owner']['enabled'] and not rows['second-wb']['enabled']
+    assert client.patch('/review-complaints/automation', json={'store_id': 'other-ozon', 'enabled': True}).status_code == 400
+    assert client.patch('/review-complaints/automation', json={'store_id': 'absent', 'enabled': True}).status_code == 404
+    external.assert_not_awaited()
+
+
+def test_enabling_complaints_during_global_pause_does_not_resume_other_tasks(client):
+    with Session() as db:
+        configure(db)
+        schedule = {**setting(db, 'automation_schedule'), 'enabled': False}
+        set_setting(db, 'automation_schedule', schedule)
+        db.commit()
+    assert client.patch('/review-complaints/automation', json={'enabled': False}).status_code == 200
+    response = client.patch('/review-complaints/automation', json={'store_id': 'owner', 'enabled': True})
+    assert response.status_code == 200
+    assert response.json()['enabled'] and not response.json()['active']
+    assert response.json()['pause_reason'] == 'Расписание автоматизации на паузе'
+    with Session() as db:
+        assert setting(db, 'automation_schedule') == schedule
+        assert not db.scalar(select(Job).where(Job.kind == auto.KIND))

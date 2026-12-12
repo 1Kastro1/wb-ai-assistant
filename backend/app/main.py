@@ -1001,7 +1001,13 @@ def schedule_get(auth: AUTH, db: DB):
     schedule = normalize_schedule(setting(db, 'automation_schedule', {}))
     from .scheduled_publication import runtime
     visible = {key: value for key, value in schedule.items() if key not in ('publication_authorized_by', 'publication_authorization')}
-    return {**visible, 'runtime': schedule_status(db, schedule, active_store(db, auth), time.time()), 'publication_runtime': runtime(db, schedule) if auth['role'] == 'owner' else {}}
+    result = {**visible, 'runtime': schedule_status(db, schedule, active_store(db, auth), time.time()), 'publication_runtime': runtime(db, schedule) if auth['role'] == 'owner' else {}}
+    if auth['role'] == 'owner':
+        from .complaint_automation import status as complaint_status
+        stores = db.scalars(select(StoreProfile).where(StoreProfile.provider == 'wb')
+                            .order_by(StoreProfile.created_at, StoreProfile.id))
+        result['complaint_automation'] = [complaint_status(db, store, can_configure=True) for store in stores]
+    return result
 
 
 @app.patch('/settings/schedule')
@@ -2452,6 +2458,9 @@ def get_review_complaint(review_id: str, auth: MARKET_OPERATOR, db: DB):
 
 class ComplaintAutomationInput(Payload):
     enabled: bool
+    # The settings screen controls every WB store independently of the
+    # currently selected marketplace. Keep older single-store clients valid.
+    store_id: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 @app.get('/review-complaints/automation')
@@ -2465,15 +2474,29 @@ def complaint_automation_status(auth: MARKET_OPERATOR, db: DB):
 @app.patch('/review-complaints/automation')
 def complaint_automation_set(body: ComplaintAutomationInput, auth: OWNER, db: DB):
     from .complaint_automation import config_key, state_key, status
-    store = db.get(StoreProfile, active_store(db, auth))
+    store = db.get(StoreProfile, body.store_id or active_store(db, auth))
     can_operate_store(auth, store)
     if store.provider != 'wb':
         raise HTTPException(400, 'Автоподготовка жалоб доступна для Wildberries')
     db.scalar(select(Setting).where(Setting.key == 'automation_schedule').with_for_update())
+    from .complaint_automation import KIND, desired, enqueue
+    schedule = setting(db, 'automation_schedule', {}) or {}
+    was_enabled = desired(db, store.id, schedule)
     set_setting(db, config_key(store.id), {'enabled': body.enabled})
-    if body.enabled:
+    db.flush()
+    if body.enabled and not was_enabled:
         state = setting(db, state_key(store.id), {}) or {}
         set_setting(db, state_key(store.id), {**state, 'next_due': 0})
+        db.flush()
+        # The existing scheduler lock serializes this with other enqueues.
+        # Start only a local scan, never a marketplace write or reply task.
+        enqueue(db, store, schedule, time.time())
+    elif not body.enabled:
+        for job in db.scalars(select(Job).where(
+            Job.kind == KIND, Job.status == 'queued',
+            Job.result['account_id'].as_string() == store.id)):
+            job.status, job.cancel_requested = 'cancelled', True
+            job.result = {**(job.result or {}), 'message': 'Автоподготовка жалоб на паузе'}
     db.commit()
     return status(db, store, can_configure=True)
 

@@ -20,7 +20,7 @@ type Detail = ComplaintInitial & {review:Review};
 type View = 'pending'|'resolved'|'draft';
 type Filters = {reason:string;rating:string};
 type Result = {key:string;items:Complaint[];has_more:boolean;error?:string;stale?:boolean};
-type Automation = {supported:boolean;submission_supported:boolean;enabled?:boolean;active?:boolean;can_configure?:boolean;running?:boolean;pause_reason?:string;checked?:number;prepared?:number;last_checked_at?:string|null;last_pass_at?:string|null;pass_complete?:boolean;next_due?:number|null};
+type Automation = {supported:boolean;submission_supported:boolean;store_id?:string;name?:string;enabled?:boolean;active?:boolean;can_configure?:boolean;running?:boolean;pause_reason?:string;checked?:number;prepared?:number;last_checked_at?:string|null;last_pass_at?:string|null;pass_complete?:boolean;next_due?:number|null};
 const emptyFilters=():Filters=>({reason:'',rating:''});
 const pageSize=20;
 const views = [['pending','Ждут ответа'],['resolved','Есть ответ']] as const;
@@ -167,7 +167,7 @@ export default function ReviewComplaintsList({assistantEnabled}:{assistantEnable
   async function toggleAutomation(){
     if(!automation?.can_configure||configBusy)return;
     setConfigBusy(true);setConfigError('');
-    try{setAutomation(await api('/review-complaints/automation','PATCH',{enabled:!automation.enabled}));setRefresh(n=>n+1)}
+    try{setAutomation(await api('/review-complaints/automation','PATCH',{enabled:!automation.enabled,store_id:automation.store_id}));setRefresh(n=>n+1)}
     catch(e){setConfigError(e instanceof Error?e.message:'Не удалось сохранить настройку')}
     finally{setConfigBusy(false)}
   }

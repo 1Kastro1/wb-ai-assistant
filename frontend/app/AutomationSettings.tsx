@@ -16,14 +16,41 @@ const tasks=[
   {field:'question_drafts_enabled',interval:'question_drafts_hours',runtime:'question_drafts',title:'Генерация ответов',generation:true}]},
 ];
 
-export default function AutomationSettings({schedule,onSave,busy=false,assistantEnabled=true}:{schedule:Row;onSave:(value:Row)=>Promise<void>;busy?:boolean;assistantEnabled?:boolean}){
+type ComplaintStore={store_id:string;name:string;enabled:boolean;active:boolean;pause_reason?:string;running?:boolean;can_configure?:boolean;submission_supported:boolean};
+export function ComplaintAutomationControls({items,busy,savingStore,error,onToggle}:{items?:ComplaintStore[];busy:boolean;savingStore:string;error:string;onToggle?:(id:string,enabled:boolean)=>void}){
+ return <section className="automation-complaint-controls" aria-labelledby="automation-complaints-title">
+  <div className="automation-title-group"><span className="automation-icon"><AppIcon name="shield"/></span><div><h3 id="automation-complaints-title">Автоматические жалобы</h3><p>Wildberries · поиск оснований и подготовка черновиков</p></div></div>
+  <div className="automation-complaint-stores">
+   {!Array.isArray(items)?<p className="automation-complaint-note" role="status">Настройки жалоб пока недоступны.</p>:items.length===0?<p className="automation-complaint-note">Добавьте магазин Wildberries, чтобы настроить автоподготовку.</p>:items.map(store=>{
+    const active=store.enabled&&store.active;
+    const label=savingStore===store.store_id?'Сохраняем…':active?(store.running?'В очереди или выполняется':'Автоподготовка включена'):store.enabled?(store.pause_reason||'На паузе'):'Выключена';
+    return <div className="automation-complaint-store" key={store.store_id}>
+     <div className="automation-complaint-store-copy"><b>{store.name}</b><span role="status" className={'automation-complaint-state '+(active?'is-on':'')}><i aria-hidden="true"/>{label}</span></div>
+     <label className="automation-toggle"><input role="switch" type="checkbox" checked={Boolean(store.enabled)} disabled={busy||!onToggle||!store.can_configure} onChange={event=>onToggle?.(store.store_id,event.target.checked)} aria-label={'Автоматические жалобы — '+store.name}/><span aria-hidden="true"/></label>
+    </div>;
+   })}
+  </div>
+  <p className="automation-complaint-note">Настройка сохраняется сразу. Ассистент готовит жалобы только при наличии основания; обычные отзывы о товаре не обжалуются. Отправка через публичный API WB пока недоступна.</p>
+  {error&&<p className="automation-feedback error" role="alert">{error}</p>}
+ </section>;
+}
+
+export default function AutomationSettings({schedule,onSave,onComplaintToggle,busy=false,assistantEnabled=true}:{schedule:Row;onSave:(value:Row)=>Promise<void>;onComplaintToggle?:(storeId:string,enabled:boolean)=>Promise<void>;busy?:boolean;assistantEnabled?:boolean}){
  const saved=scheduleValues(schedule),signature=JSON.stringify(saved);
  const [values,setValues]=useState<Row>(saved),[dirty,setDirty]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  useEffect(()=>{if(!dirty)setValues(JSON.parse(signature))},[signature,dirty]);
  useEffect(()=>{settingsDirty('automation',dirty);return()=>settingsDirty('automation',false)},[dirty]);
  useEffect(()=>{const reset=()=>{setValues(JSON.parse(signature));setDirty(false);setError('');setMessage('')};window.addEventListener('settings-discard',reset);return()=>window.removeEventListener('settings-discard',reset)},[signature]);
  const update=(change:Row)=>{setValues(current=>({...current,...change}));setDirty(true);setError('');setMessage('')};
- const locked=busy||saving;
+ const [complaintSaving,setComplaintSaving]=useState(''),[complaintError,setComplaintError]=useState('');
+ const locked=busy||saving||Boolean(complaintSaving);
+ async function toggleComplaint(storeId:string,enabled:boolean){
+  if(locked||!onComplaintToggle)return;
+  setComplaintSaving(storeId);setComplaintError('');
+  try{await onComplaintToggle(storeId,enabled)}
+  catch(e){setComplaintError(e instanceof Error?e.message:'Не удалось сохранить настройку жалоб. Повторите попытку.')}
+  finally{setComplaintSaving('')}
+ }
  const enabled=Boolean(schedule.enabled&&(saved.reviews_sync_enabled||saved.questions_sync_enabled||saved.drafts_enabled||saved.question_drafts_enabled||saved.publication_enabled));
  const canSelectAutonomy=assistantEnabled&&schedule.publication_runtime?.available!==false;
  const stages=[
@@ -32,7 +59,7 @@ export default function AutomationSettings({schedule,onSave,busy=false,assistant
   {label:'Проверка',icon:'shield',on:assistantEnabled},
   {label:'Отправка',icon:'send',on:values.publication_enabled},
  ];
- return <form className="automation-settings automation-compact" noValidate onSubmit={async event=>{event.preventDefault();setError('');setMessage('');setSaving(true);try{await onSave(schedulePayload(values));setDirty(false);setMessage('Расписание сохранено на сервере.')}catch(error){setError(error instanceof Error?error.message:'Не удалось сохранить расписание. Повторите попытку.')}finally{setSaving(false)}}}>
+ return <form className="automation-settings automation-compact" noValidate onSubmit={async event=>{event.preventDefault();if(locked||!dirty)return;setError('');setMessage('');setSaving(true);try{await onSave(schedulePayload(values));setDirty(false);setMessage('Расписание сохранено на сервере.')}catch(error){setError(error instanceof Error?error.message:'Не удалось сохранить расписание. Повторите попытку.')}finally{setSaving(false)}}}>
   <div className="automation-hero-grid">
    <section className="automation-hero">
     <div className="automation-heading"><div className="automation-title-group"><span className="automation-icon"><AppIcon name="bolt"/></span><div><h2>Автоматизация</h2><p>Все подключённые магазины</p></div></div><span className={'automation-status '+(enabled?'is-on':'')}><i/>{enabled?'Расписание включено':'На паузе'}</span></div>
@@ -50,6 +77,7 @@ export default function AutomationSettings({schedule,onSave,busy=false,assistant
     <p>Опасные ситуации остаются для личной проверки. Работа продолжается, даже если закрыть сайт.</p>
    </aside>
   </div>
+  <ComplaintAutomationControls items={schedule.complaint_automation} busy={locked} savingStore={complaintSaving} error={complaintError} onToggle={onComplaintToggle?(id,enabled)=>void toggleComplaint(id,enabled):undefined}/>
   <details className="automation-disclosure">
    <summary><span className="automation-title-group"><span className="automation-icon"><AppIcon name="История действий"/></span><span><b>Расписание и история</b><small>Обновление и генерация по отдельным интервалам</small></span></span><AppIcon name="chevron"/></summary>
    <div className="automation-disclosure-body">
