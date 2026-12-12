@@ -174,7 +174,8 @@ def save_question_evidence(db,question,product,body):
     if oe and oems and norm(oe) not in oems:raise ValueError('OEM не совпадает с номером в вопросе покупателя')
     if reuse and (len(vins)!=1 or not oe or not oe_brand or not (body.get('product_id') or body.get('wb_nm_id')) or not body.get('fit')):
         raise ValueError('Для повторного использования подтвердите VIN или Frame, оригинальный OEM и подходящий товар магазина')
-    row={'brand':body['brand'].strip(),'part_number':body['part_number'].strip(),'wb_nm_id':body.get('wb_nm_id',''),'category':product.category,'fit':body['fit']}
+    from .uniqom_api import part_scope
+    row={'brand':body['brand'].strip(),'part_number':body['part_number'].strip(),'wb_nm_id':body.get('wb_nm_id',''),'category':product.category,'fit':body['fit'],'part_scope':part_scope(product)}
     if body.get('product_id'):row['product_id']=body['product_id']
     if not row['brand'] or not row['part_number']:raise ValueError('Нужны бренд и артикул детали')
     if vins:row['vin_hash']=vin_key(db,question.wb_account_id,next(iter(vins)))
@@ -182,7 +183,7 @@ def save_question_evidence(db,question,product,body):
     if oe_brand:row['oe_brand']=oe_brand
     rows=[row]
     if reuse:
-        rows.append({'brand':oe_brand,'part_number':oe,'category':product.category,'fit':True,'vin_hash':row['vin_hash']})
+        rows.append({'brand':oe_brand,'part_number':oe,'category':product.category,'fit':True,'vin_hash':row['vin_hash'],'role':'vin_oem_anchor','part_scope':part_scope(product)})
         rows.append({k:v for k,v in row.items() if k!='vin_hash'})
     parsed=urlsplit(body['source'])
     # Full VINs belong only to the original question, never to source URLs.
@@ -201,7 +202,33 @@ def fitment_answer(db,question,product):
     vins=vehicle_identifiers(question.text)
     hashed=vin_key(db,store,vins[0]) if len(set(v.upper() for v in vins))==1 else ''
     catalogs=list(db.scalars(select(FitmentImport).where(FitmentImport.store_id==store,FitmentImport.active==True,FitmentImport.verified==True)))
-    rows=[(row,c) for c in catalogs for row in c.rows]
+    from .uniqom_api import current_row, vehicle_oem, part_scope, same_part, anchor_matches_part, brand_in_question
+    # A supplier OEM cross must still refer to the current card and an active
+    # original vehicle anchor. Removing a card, key or proof invalidates it.
+    auto_anchor = vehicle_oem(db, question, product) if any(
+        row.get('uniqom_auto') for c in catalogs for row in c.rows) and hashed else None
+    scope = part_scope(product)
+    def admissible(row, catalog):
+        if row.get('part_scope') is not None and row['part_scope'] != scope:
+            return False
+        if row.get('uniqom_auto') and norm(row.get('category')) != scope[0]:
+            return False
+        if row.get('uniqom_auto') and row.get('vin_hash') and row['vin_hash'] != hashed:
+            return False
+        if row.get('uniqom_auto') and not row.get('vin_hash') and not hashed:
+            if not row.get('oe_brand') or not brand_in_question(question.text, row['oe_brand']):
+                return False
+        if row.get('vin_hash') and not row_product_id(row) and (
+                row.get('role') == 'vin_oem_anchor' or catalog.source.startswith('https://partsouq.com/en/partcatalog/diagram/')):
+            if not anchor_matches_part(db, store, row, product):
+                return False
+        if not current_row(db, store, row):
+            return False
+        if row.get('uniqom_auto') and row.get('vin_hash'):
+            return bool(auto_anchor and norm(row.get('oe_brand')) == norm(auto_anchor[0])
+                        and norm(auto_anchor[1]) in oe_numbers(row))
+        return True
+    rows=[(row,c) for c in catalogs for row in c.rows if admissible(row,c)]
     category=norm(product.category)
     direct=lambda row: row_product_id(row)==product.id or (product.part_number and norm(row.get('brand'))==norm(product.brand) and norm(row.get('part_number'))==norm(product.part_number))
     direct_rows=[row for row,_ in rows if direct(row)]
@@ -209,7 +236,7 @@ def fitment_answer(db,question,product):
         categories={norm(row.get('category')) for row in direct_rows if row.get('category')}
         if len(categories)==1:category=categories.pop()
     matches=[(row,c) for row,c in rows if vehicle_match(question.text,row,hashed) and (direct(row) or (category and norm(row.get('category'))==category))]
-    anchors=[r for r,_ in matches if r['fit']]
+    anchors=[r for r,_ in matches if r['fit'] and not r.get('uniqom_auto')]
     for row,c in rows:
         if not unrestricted(row):continue
         if not category or norm(row.get('category'))!=category:continue
@@ -221,7 +248,7 @@ def fitment_answer(db,question,product):
         candidates=[(r,c) for r,c in rows if requested_oem & oe_numbers(r) and (direct(r) or (category and norm(r.get('category'))==category))]
         labels={r['oe_brand'] for r,_ in candidates if r.get('oe_brand')}
         brands={norm(brand) for brand in labels}
-        named={norm(brand) for brand in labels if contains(question.text,brand)}
+        named={norm(brand) for brand in labels if brand_in_question(question.text,brand)}
         if named:candidates=[(r,c) for r,c in candidates if norm(r.get('oe_brand','')) in named]
         oem_ambiguous=len(requested_oem)>1 or len(named or brands)>1
         # A supplied VIN or catalog restrictions cannot be overridden by an unscoped cross.
@@ -236,6 +263,11 @@ def fitment_answer(db,question,product):
     if oem_ambiguous:return result('CONFLICT','Уточните, пожалуйста, оригинальный OEM-номер и марку автомобиля или пришлите VIN либо Frame.')
     context='По данному Frame' if vins and '-' in vins[0] else 'По данному VIN' if vins else 'По указанному OEM' if requested_oem else 'Для указанного автомобиля'
     if current and {r['fit'] for r,_ in current}=={True}:
+        automatic = next((r for r,_ in current if r.get('uniqom_auto')), None)
+        if automatic:
+            label, url = product_reference(product)
+            return result('FIT','Добрый день! '+context+' Вам подойдет данный товар, '+label+'.',
+                          product_id=product.id, article_label=label, url=url, uniqom_api=True)
         return result('FIT','Добрый день! '+context+' Вам подойдет данный товар.')
     if current and len({r['fit'] for r,_ in current})>1:
         return result('CONFLICT','Уточняем совместимость детали по каталогу.')
@@ -246,13 +278,16 @@ def fitment_answer(db,question,product):
         candidate=resolve_listing(db,store,row_product_id(row))
         if candidate and not row.get('product_id') and candidate.marketplace!='wb':continue
         conflicting=any(row_product_id(other)==row_product_id(row) and not other['fit'] for other,_ in matches)
-        if candidate and not conflicting and row.get('stock',1)>0:
+        if candidate and not conflicting and row.get('stock',1)>0 and same_part(product, candidate):
             alternatives.append(row)
     if alternatives:
         candidate=sorted(alternatives,key=row_product_id)[0]
         linked=resolve_listing(db,store,row_product_id(candidate))
-        reference=product_reference(linked)[0]
-        return result('ALTERNATIVE','Добрый день! '+('Этот товар не подходит. ' if current else '')+context+' Вам подойдет деталь '+candidate['brand']+' '+candidate['part_number']+', '+reference+'.',product_id=linked.id)
+        reference,url=product_reference(linked)
+        extra={'product_id':linked.id}
+        if candidate.get('uniqom_auto'):
+            extra.update(article_label=reference,url=url,uniqom_api=True)
+        return result('ALTERNATIVE','Добрый день! '+('Этот товар не подходит. ' if current else '')+context+' Вам подойдет деталь '+candidate['brand']+' '+candidate['part_number']+', '+reference+'.',**extra)
     # Only an explicitly complete catalog can establish absence. Missing evidence is never no stock.
     if current and {r['fit'] for r,_ in current}=={False} and any(c.complete for _,c in current):
         return result('UNAVAILABLE','Для данного автомобиля нет товара в наличии.')
@@ -260,3 +295,23 @@ def fitment_answer(db,question,product):
     if not vins:return result('NEEDS_VIN','Пришлите, пожалуйста, VIN или Frame автомобиля для точного подбора детали.')
     return result('NEEDS_CATALOG','Добрый день! '+context+' пока нет подтверждённого подбора этой детали. Требуется проверка оригинального OEM-номера и ограничений применяемости по каталогу; повторно присылать номер автомобиля не нужно.')
 
+
+
+UNIQOM_STALE = 'Подбор Uniqom устарел или товар изменился. Ассистент должен повторно проверить OEM и артикул.'
+
+
+def uniqom_publication_issue(db, question, product, draft):
+    """Revalidate positive supplier evidence immediately before publication."""
+    saved = (draft.quality or {}).get('fitment') or {}
+    if not saved.get('uniqom_api'):
+        return ''
+    current = fitment_answer(db, question, product)
+    if (current.get('status') not in ('FIT', 'ALTERNATIVE')
+            or current.get('status') != saved.get('status')
+            or current.get('product_id') != saved.get('product_id')
+            or current.get('article_label') != saved.get('article_label')):
+        return UNIQOM_STALE
+    reference = current.get('article_label') or ''
+    if not reference or not re.search(r'(?<!\w)' + re.escape(reference) + r'(?!\w)', draft.text):
+        return UNIQOM_STALE
+    return ''

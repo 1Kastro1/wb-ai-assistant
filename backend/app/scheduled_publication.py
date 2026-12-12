@@ -192,8 +192,12 @@ def eligibility_reason(db, review, draft, schedule):
         return STALE
     if not saved_rule_quality(draft.text, rules, quality.get('owner_rules'), review=review)['passed']:
         return EVIDENCE_STALE if not question and enabled(schedule, review.marketplace) else 'Сначала проверьте ответ по актуальным правилам.'
-    if question and quality.get('fitment', {}).get('status') in ('NEEDS_CATALOG', 'CONFLICT'):
-        return 'Нужна проверка применяемости по каталогу.'
+    if question:
+        from .fitment_catalog import uniqom_publication_issue
+        if issue := uniqom_publication_issue(db, review, product, draft):
+            return issue
+        if quality.get('fitment', {}).get('status') in ('NEEDS_CATALOG', 'CONFLICT'):
+            return 'Нужна проверка применяемости по каталогу.'
     try:
         if validate_reply(draft.text) != draft.text or provider == 'yandex' and len(draft.text) > 4096:
             from .review_autonomy import CONTENT_STALE

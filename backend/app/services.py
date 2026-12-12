@@ -845,12 +845,12 @@ async def generate_question_draft(db, question, instruction='', *, catalog_only=
     from .simple_question_templates import question_template
     local_reply = (skills.run('verified_template', question_template, question, product, memories, verified_facts)
                    if not (instruction.strip() or catalog_only) else None)
-    if production_reply:
+    if production_reply or (intent == 'совместимость' and (vehicle_identifiers(question.text) or oem_numbers(question.text))):
         local_reply = None
     local_quality = assess(local_reply) if local_reply else None
     if local_quality and not local_quality['passed']:
         local_reply = None
-    assortment = assortment_question_answer(db,question,product,trusted_product_facts) if not (catalog_only or local_reply or production_reply or analysis['buyer_asks_about_money']) else None
+    assortment = assortment_question_answer(db,question,product,trusted_product_facts) if not (catalog_only or local_reply or production_reply or analysis['buyer_asks_about_money'] or (intent == 'совместимость' and (vehicle_identifiers(question.text) or oem_numbers(question.text)))) else None
     if assortment:
         sources.extend(assortment['sources']);intent=assortment['intent']
     if not (assortment or production_reply) and intent == 'применение' and not has_usage_instruction(verified_facts):
@@ -1007,7 +1007,7 @@ def recovery_protected(db, review, draft, recovery):
     return protected_draft(db, review, draft) or (isinstance(recovery, str) and review.wb_account_id != recovery)
 
 
-async def generate_draft(db, review_id, instruction='', *, fast_only=False, skip_existing=False, recovery=False, catalog_only=False):
+async def generate_draft(db, review_id, instruction='', *, fast_only=False, skip_existing=False, recovery=False, catalog_only=False, retry_fitment_revision=None):
     async def operation():
         # Re-read after acquiring the cross-process claim. Bulk work never overwrites edits.
         db.expire_all()
@@ -1016,6 +1016,12 @@ async def generate_draft(db, review_id, instruction='', *, fast_only=False, skip
             recovery_review = db.get(Review, review_id)
             if recovery_protected(db, recovery_review, db.scalar(select(Draft).where(Draft.review_id == review_id)), recovery):
                 raise ReviewSkipped('Ручные правки или начатая публикация сохранены')
+        if retry_fitment_revision is not None:
+            from .fitment_minion import retryable_draft
+            review = db.get(Review, review_id)
+            draft = db.scalar(select(Draft).where(Draft.review_id == review_id))
+            if not draft or draft.revision != retry_fitment_revision or not retryable_draft(db, review, draft):
+                raise ReviewSkipped('Черновик изменён, уже проверен или ожидает публикации')
         if skip_existing:
             review = db.get(Review, review_id)
             if (not review or review.is_answered or review.status == 'publishing'
@@ -1484,8 +1490,12 @@ def propose_publish(db, review_ids):
                 semantic_issues.extend(fact_issues(draft.text, review_verified_facts(db, review, product, rules), product))
             if semantic_issues:
                 raise ValueError('Ответ не соответствует отзыву: ' + '; '.join(semantic_issues))
-        if is_question and (draft.quality or {}).get('fitment',{}).get('status') in ('NEEDS_CATALOG','CONFLICT'):
-            raise ValueError('Сначала подтвердите подбор по каталогу в разделе Товары')
+        if is_question:
+            from .fitment_catalog import uniqom_publication_issue
+            if issue := uniqom_publication_issue(db, review, product, draft):
+                raise ValueError(issue)
+            if (draft.quality or {}).get('fitment',{}).get('status') in ('NEEDS_CATALOG','CONFLICT'):
+                raise ValueError('Сначала подтвердите подбор по каталогу в разделе Товары')
         if len(ids) > 1 and not is_question and (review.rating <= 3 or review.manual):
             excluded.append(rid)
             continue
@@ -1576,6 +1586,10 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
                 raise ValueError(reason)
         question = review.marketplace.endswith('_question')
         product = db.get(Product, review.product_id)
+        if question:
+            from .fitment_catalog import uniqom_publication_issue
+            if issue := uniqom_publication_issue(db, review, product, draft):
+                raise ValueError(issue)
         from .production_date import publication_issue
         if question and (date_issue := publication_issue(db, review, product, draft.text)):
             raise ValueError(date_issue)

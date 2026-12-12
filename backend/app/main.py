@@ -3177,10 +3177,11 @@ def fitment_pending_questions(auth: AUTH, db: DB):
 def internet_fitment_settings(auth: AUTH,db: DB):
     from .fitment_categories import CATALOG_SYSTEMS
     from .fitment_minion import KIND, enabled as minion_enabled
+    from .uniqom_api import configured
     store = active_store(db, auth)
     job = db.get(Job, f'{KIND}:{store}')
     state = job.result if job else {}
-    return {'enabled':internet_fitment_enabled(db, store),'providers':['Uniqom — оригинальные каталоги через вход в браузере','PartSouq — публичный каталог OEM','NHTSA vPIC — сведения об автомобиле'],'timeout_seconds':18,'all_categories':True,'uniqom_mode':'browser','systems':[{'id':key,'label':label} for key,label,_ in CATALOG_SYSTEMS],
+    return {'enabled':internet_fitment_enabled(db, store),'providers':['Uniqom API — поиск товаров и подтверждение OEM','Uniqom — оригинальные каталоги через браузер','PartSouq — публичный каталог OEM','NHTSA vPIC — сведения об автомобиле'],'timeout_seconds':30,'all_categories':True,'uniqom_mode':'api_crosses' if configured(db) else 'browser','uniqom_configured':configured(db),'systems':[{'id':key,'label':label} for key,label,_ in CATALOG_SYSTEMS],
             'minion': {'enabled': minion_enabled(db, setting(db, 'automation_schedule', {})), 'confirmed': state.get('confirmed', 0), 'pending_catalog': state.get('pending_catalog', 0)}}
 
 
@@ -3192,6 +3193,36 @@ class InternetFitmentSettings(Payload):
 def internet_fitment_settings_update(body: InternetFitmentSettings,auth: OWNER,db: DB):
     set_setting(db,'internet-fitment-enabled:shared',body.enabled);db.commit()
     return {'enabled':body.enabled}
+
+
+class UniqomSettings(Payload):
+    api_key: str = Field(default='', max_length=512, repr=False)
+    disconnect: bool = False
+
+
+@app.post('/fitment/uniqom/settings')
+async def uniqom_settings_update(body: UniqomSettings, auth: OWNER, db: DB):
+    from .uniqom_api import ACCOUNT_ID, catalog, configured
+    if body.disconnect:
+        if body.api_key:
+            raise HTTPException(422, 'Выберите сохранение или отключение ключа.')
+        row = db.get(Account, ACCOUNT_ID)
+        if row:
+            db.delete(row)
+        db.commit()
+        return {'configured': False}
+    key = body.api_key.strip()
+    if not key or any(c.isspace() or ord(c) < 33 for c in key):
+        raise HTTPException(422, 'Введите API-ключ Uniqom без пробелов.')
+    # The sample in Uniqom's own API documentation tests read access without
+    # sending a customer's VIN or changing carts, orders or marketplace data.
+    try:
+        await asyncio.wait_for(catalog.search(key, 'S-15'), timeout=8)
+    except (ValueError, TimeoutError):
+        raise HTTPException(400, 'Не удалось проверить API Uniqom. Уточните ключ и разрешённый IP сервера.') from None
+    db.merge(Account(id=ACCOUNT_ID, encrypted_token=encrypt_secret(key)))
+    db.commit()
+    return {'configured': configured(db)}
 
 
 def fitment_research_question(qid,auth,db):

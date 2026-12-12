@@ -75,6 +75,8 @@ class EgressGuard:
         ('ollama', 'health'): ('GET', 'http://127.0.0.1:11434/api/tags'),
         ('ollama', 'chat'): ('POST', 'http://127.0.0.1:11434/api/chat'),
         ('ollama', 'complaint_chat'): ('POST', 'http://127.0.0.1:11434/api/chat'),
+        ('uniqom', 'searchall'): ('GET', 'https://uniqom.ru/api/v2.1/searchall.json'),
+        ('uniqom', 'goodoems'): ('GET', 'https://uniqom.ru/api/v2.1/goodoems.json'),
         ('wb', 'reviews'): ('GET', 'https://feedbacks-api.wildberries.ru/api/v1/feedbacks'),
         ('wb', 'ping'): ('GET', 'https://feedbacks-api.wildberries.ru/ping'),
         ('wb', 'review'): ('GET', 'https://feedbacks-api.wildberries.ru/api/v1/feedback'),
@@ -134,6 +136,15 @@ class EgressGuard:
     async def request(self, provider, operation, *, token=None, params=None, body=None, headers=None, url=None, return_text=False, timeout_seconds=None):
         start = time.monotonic()
         status, host = 'BLOCKED', 'blocked'
+        if provider == 'uniqom':
+            from .uniqom_api import safe_code
+            field = 'term' if operation == 'searchall' else 'good_id'
+            if (operation not in ('searchall', 'goodoems') or token or body is not None or headers or url
+                    or return_text or not isinstance(params, dict) or set(params) != {field, 'api_key'}
+                    or not isinstance(params.get('api_key'), str) or not params['api_key']
+                    or (field == 'term' and not safe_code(params.get(field)))
+                    or (field == 'good_id' and (type(params.get(field)) is not int or params[field] <= 0))):
+                raise ValueError('Uniqom допускает только документированные GET-запросы по OEM или ID детали.')
         writing = operation in ('publish', 'question_publish')
         try:
             method, template = self.validate(provider, operation)
@@ -146,15 +157,26 @@ class EgressGuard:
                 raise ValueError('Соединение заблокировано: неверный адрес Telegram')
             host = urlsplit(url).hostname
             # Ignore environment proxies; never follow redirects with a secret.
-            timeout = min(600, timeout_seconds or 120) if provider == 'ollama' else httpx.Timeout(60, connect=10, write=30, pool=10)
+            timeout = (min(600, timeout_seconds or 120) if provider == 'ollama' else
+                       httpx.Timeout(min(6, timeout_seconds or 6), connect=4) if provider == 'uniqom' else
+                       httpx.Timeout(60, connect=10, write=30, pool=10))
             async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False, transport=self.transport) as client:
-                attempts = 1 if provider == 'ollama' or operation in ('publish', 'question_publish') else 3
+                attempts = 1 if provider in ('ollama', 'uniqom') or operation in ('publish', 'question_publish') else 3
                 for attempt in range(attempts):
                     safe_headers = dict(headers or {})
                     if token:
                         safe_headers['Authorization'] = token
                     try:
-                        response = await client.request(method, url, params=params, json=body, headers=safe_headers)
+                        if provider == 'uniqom':
+                            async with client.stream(method, url, params=params, headers=safe_headers) as incoming:
+                                raw = bytearray()
+                                async for chunk in incoming.aiter_bytes():
+                                    raw.extend(chunk)
+                                    if len(raw) > 2 * 1024 * 1024:
+                                        raise ValueError('Ответ Uniqom превышает допустимый размер.')
+                                response = httpx.Response(incoming.status_code, headers={'Retry-After': incoming.headers.get('Retry-After', '')}, content=bytes(raw))
+                        else:
+                            response = await client.request(method, url, params=params, json=body, headers=safe_headers)
                     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as error:
                         if attempt + 1 >= attempts:
                             raise
@@ -205,7 +227,7 @@ class EgressGuard:
             raise
         finally:
             with Session() as db:
-                db.add(Audit(provider=provider if provider in ('wb', 'ozon', 'yandex', 'telegram', 'ollama', 'web', 'tavily') else 'unknown', host=host, operation=operation if (provider, operation) in self.ENDPOINTS else 'blocked', status=status, duration_ms=int((time.monotonic() - start) * 1000)))
+                db.add(Audit(provider=provider if provider in ('wb', 'ozon', 'yandex', 'telegram', 'ollama', 'web', 'tavily', 'uniqom') else 'unknown', host=host, operation=operation if (provider, operation) in self.ENDPOINTS else 'blocked', status=status, duration_ms=int((time.monotonic() - start) * 1000)))
                 db.commit()
 
 
