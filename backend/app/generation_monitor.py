@@ -1,6 +1,7 @@
 """Bounded, store-scoped timing summaries without buyer text or model prompts."""
 from collections import Counter
 from statistics import median
+from math import ceil, isfinite
 from sqlalchemy import select, func, case
 from datetime import datetime, timedelta, timezone
 from .db import Draft, Review, Job, GenerationOutcome
@@ -20,24 +21,45 @@ def recent_generation(db, store_id, minutes=30):
 GENERATION_KINDS = ('drafts', 'question_drafts', 'single_draft', 'single_question_draft')
 
 
+def valid_seconds(value, positive=False):
+    return (type(value) in (int, float) and isfinite(value)
+            and (value > 0 if positive else value >= 0))
+
+
+def phase_stats(values):
+    values = sorted(values)
+    return {'samples': len(values),
+            'p50_seconds': round(median(values), 2) if values else None,
+            'p95_seconds': round(values[ceil(len(values) * .95) - 1], 2) if values else None}
+
+
 def timing_summary(qualities, jobs):
-    timings = [value.get('timing', {}) for value in qualities if isinstance(value, dict) and value.get('timing')]
-    routes = Counter(value.get('route', 'rules') for value in timings)
-    reasons = Counter(value['fallback_reason'] for value in timings if value.get('fallback_reason'))
-    job_timings = [(item.get('result') or {}).get('timing', {}) for item in jobs]
-    queues = [value['queue_seconds'] for value in job_timings if isinstance(value.get('queue_seconds'), (int, float))]
-    totals = [value['total_seconds'] for value in timings if isinstance(value.get('total_seconds'), (int, float))]
-    checks = [(value.get('owner_rules') or {}).get('verification_seconds') for value in qualities if isinstance(value, dict)]
-    checks = [value for value in checks if isinstance(value, (int,float))]
+    timings = [value['timing'] for value in qualities if isinstance(value, dict)
+               and isinstance(value.get('timing'), dict) and value['timing']]
+    routes = Counter(value.get('route', 'rules') for value in timings
+                     if isinstance(value.get('route', 'rules'), str))
+    reasons = Counter(value['fallback_reason'] for value in timings
+                      if isinstance(value.get('fallback_reason'), str) and value['fallback_reason'])
+    job_timings = [(item.get('result') or {}).get('timing', {}) for item in jobs
+                   if isinstance(item.get('result') or {}, dict)]
+    queues = [value['queue_seconds'] for value in job_timings if isinstance(value, dict)
+              and valid_seconds(value.get('queue_seconds'))]
+    totals = [value['total_seconds'] for value in timings if valid_seconds(value.get('total_seconds'))]
+    checks = [(value.get('owner_rules') or {}).get('verification_seconds') for value in qualities
+              if isinstance(value, dict) and isinstance(value.get('owner_rules') or {}, dict)]
+    checks = [value for value in checks if valid_seconds(value)]
     model_times = [value['model_seconds'] for value in timings
-                   if isinstance(value.get('model_seconds'), (int,float)) and value['model_seconds'] > 0]
+                   if valid_seconds(value.get('model_seconds'), positive=True)]
+    phases = {key: phase_stats(values) for key, values in
+              [('reply', totals), ('queue', queues), ('verification', checks), ('model', model_times)]}
     return {'measured_drafts': len(timings), 'sample_jobs': len(jobs),
-            'median_reply_seconds': round(median(totals), 2) if totals else None,
-            'median_queue_seconds': round(median(queues), 2) if queues else None,
-            'median_verification_seconds': round(median(checks), 2) if checks else None,
-            'verification_samples': len(checks),
-            'median_model_seconds': round(median(model_times), 2) if model_times else None,
-            'model_samples': len(model_times),
+            'median_reply_seconds': phases['reply']['p50_seconds'],
+            'median_queue_seconds': phases['queue']['p50_seconds'],
+            'median_verification_seconds': phases['verification']['p50_seconds'],
+            'verification_samples': phases['verification']['samples'],
+            'median_model_seconds': phases['model']['p50_seconds'],
+            'model_samples': phases['model']['samples'],
+            'phase_stats': phases,
             'failed_jobs': sum(item.get('status') == 'failed' for item in jobs),
             'routes': dict(routes), 'fallback_reasons': dict(reasons)}
 

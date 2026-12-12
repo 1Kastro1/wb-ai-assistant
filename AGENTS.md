@@ -9,3 +9,6 @@
 - Deployment is a separate verified step: inspect the running revision, create a recoverable backup, preserve Docker volumes, verify worker/model/API and never restore production data automatically without an explicit recovery decision.
 - For automotive technical claims use verified exact-identity evidence. If applicability, specifications or the official integration are not established, do not claim certainty. Complaint transport remains disabled until its official API contract is available.
 - Follow `docs/IMPROVEMENT_ROADMAP.md`; mark an item complete only after evidence exists.
+
+- For authentication changes, never return session hashes, CSRF values outside existing login/session contracts, or passwords. Test current-user isolation and reauthentication; do not activate 2FA without an enrollment, recovery and restore plan.
+- Resource and AI latency reports must disclose sampling and scope; synthetic validator acceptance is not customer-facing answer quality or consent to publish.
