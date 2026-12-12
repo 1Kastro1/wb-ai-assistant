@@ -12,6 +12,36 @@ from app.queue_policy import next_job
 
 @unittest.skipUnless(os.environ.get('WB_POSTGRES_TEST') == '1', 'Disposable PostgreSQL required')
 class PostgresOperations(unittest.TestCase):
+    def test_notification_incidents_deduplicate_across_postgres_connections(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from app.db import Notification
+        from app import notification_center as center
+        url = make_url(os.environ['DATABASE_URL']); self.assertEqual(url.database, 'wb_workbench_tests')
+        engine = create_engine(url); Base.metadata.create_all(engine); factory = sessionmaker(engine)
+        prefix = 'notification-test-' + uuid4().hex
+        def report(index):
+            with factory() as db:
+                center.report_incident(db, 'job:reviews', 'API', 'Ошибка '+str(index), 'error', prefix, prefix)
+                db.commit()
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                for future in [pool.submit(report, index) for index in range(2)]:
+                    future.result(timeout=10)
+            with factory() as db:
+                rows = list(db.scalars(select(Notification).where(Notification.store_id == prefix)))
+                self.assertEqual(len(rows), 1)
+                center.resolve_incident(db, 'job:reviews', prefix, prefix)
+                db.commit()
+            with factory() as db:
+                rows = list(db.scalars(select(Notification).where(Notification.store_id == prefix)))
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0].kind, 'resolved:job:reviews')
+                self.assertTrue(rows[0].telegram_sent)
+        finally:
+            with engine.begin() as connection:
+                connection.execute(delete(Notification).where(Notification.store_id == prefix))
+            engine.dispose()
+
     def test_memory_listing_reads_exact_metadata_without_n_plus_one(self):
         from app.db import Memory
         from app.memory_listing import list_rules

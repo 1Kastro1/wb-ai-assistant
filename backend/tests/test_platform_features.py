@@ -17,11 +17,22 @@ def test_notifications_and_team_dashboard(client):
     with Session() as db:
         db.add(Notification(id='notice-1', kind='job_failed', title='Ошибка', message='Проверьте API', severity='error'))
         db.commit()
+    # A legacy event does not establish a current incident. Preserve it in
+    # history; a new confirmed incident still supports acknowledgement.
     result = client.get('/notifications').json()
-    assert result['unread'] == 1
+    assert result['active_count'] == result['unread'] == 0
+    assert result['items'] == []
+    assert any(item['id'] == 'notice-1' for item in result['history'])
+    from app.notification_center import report_incident
+    with Session() as db:
+        report_incident(db, 'job:reviews', 'Ошибка', 'Проверьте API', 'error')
+        db.commit()
+    result = client.get('/notifications').json()
+    assert result['active_count'] == result['unread'] == 1
     assert result['items'][0]['title'] == 'Ошибка'
     assert client.post('/notifications/read-all').status_code == 200
-    assert client.get('/notifications').json()['unread'] == 0
+    acknowledged = client.get('/notifications').json()
+    assert acknowledged['unread'] == 0 and acknowledged['active_count'] == 1
     dashboard = client.get('/team/dashboard')
     assert dashboard.status_code == 200
     assert dashboard.json()['totals']['users'] >= 1
