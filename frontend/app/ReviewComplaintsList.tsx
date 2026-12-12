@@ -58,7 +58,7 @@ export function ComplaintAutomationPanel({data,busy,error,onToggle}:{data:Automa
   return <section className={'complaint-automation '+tone} aria-label="Автоподготовка жалоб">
     <span className="complaint-automation-icon"><AppIcon name="shield"/></span>
     <div className="complaint-automation-copy">
-      <h2>{label}</h2><p>Проверяет отзывы 1–3★: доставка или ПВЗ без оценки товара, явная реклама, прямые оскорбления. Дополнительные основания требуют согласия двух локальных моделей.</p>
+      <h2>{label}</h2><p>Проверяет отзывы 1–3★: доставка или ПВЗ без оценки товара, явная реклама, прямые оскорбления. Дополнительные формулировки проверяют две локальные модели; смысловые кандидаты требуют ручной сверки.</p>
       <p className="complaint-automation-note">Автоматическая отправка в WB недоступна через официальный API. Черновики не считаются отправленными.</p>
       {data?.last_checked_at&&<small>Проверено: {Number(data.checked||0).toLocaleString('ru-RU')} · Создано: {Number(data.prepared||0).toLocaleString('ru-RU')} · {dateTime(data.last_checked_at)} МСК{data.pass_complete?' · Проход завершён':''}</small>}
       {data?.last_checked_at&&<small>Проверено моделями: {Number(data.reviewed_ai||0).toLocaleString('ru-RU')} · Отложено: {Number(data.deferred_ai||0).toLocaleString('ru-RU')}</small>}
@@ -84,7 +84,7 @@ export function ComplaintTable({items,onOpen}:{items:Complaint[];onOpen:(item:Co
       <tbody>{items.map(item=><tr key={item.id} onClick={event=>{event.currentTarget.querySelector('button')?.focus({preventScroll:true});onOpen(item)}}>
         <td className="complaint-cell-product"><button className="complaint-open" type="button" aria-haspopup="dialog" aria-label={'Открыть жалобу: '+item.product+', артикул '+item.product_id} onClick={e=>{e.stopPropagation();onOpen(item)}}><Product name={item.product} article={item.product_id} image={item.image_url}/></button></td>
         <td className="complaint-cell-reason"><strong>{item.reason}</strong>{item.status!=='pending'&&<Status status={item.status}/>}
-          {item.source==='automatic'&&<span className="complaint-origin">{item.verification==='two_models'?'Две модели':'Автоматически'}</span>}{item.auto_stale&&<span className="complaint-origin stale">Отзыв изменился</span>}</td>
+          {item.source==='automatic'&&<span className="complaint-origin">{item.verification==='semantic_two_models'?'Две модели · проверить вручную':item.verification==='two_models'?'Две модели':'Автоматически'}</span>}{item.auto_stale&&<span className="complaint-origin stale">Отзыв изменился</span>}</td>
         <td className="complaint-cell-description"><p title={item.text||undefined}>{item.text||'—'}</p></td>
         <td className="complaint-cell-review"><Stars rating={item.rating}/><small>{dateTime(item.date)}</small></td>
       </tr>)}</tbody>
@@ -121,6 +121,7 @@ export function ComplaintDetails({item,detail}:{item:Complaint;detail:Detail}){
       <div className="complaint-detail-title"><h3>Жалоба</h3><Status status={status}/></div>
       <dl className="complaint-detail-meta"><div><dt>Причина</dt><dd>{reasons[draft.reason]||'Другое'}</dd></div>{draft.updated_at&&<div><dt>Обновлено</dt><dd>{dateTime(draft.updated_at)}</dd></div>}</dl>
       {draft.source==='automatic'&&<p className="complaint-origin">Подготовлено автоматически · {draft.verification==='two_models'?'проверено двумя моделями · ':draft.verification==='exact_rule'?'проверено строгим правилом · ':''}{status==='draft'?'не отправлено в WB':'локальный статус'}</p>}
+      {draft.verification==='semantic_two_models'&&<p className="orange" role="status">Смысловой кандидат, проверенный двумя моделями. Сверьте полный отзыв и основание вручную перед подачей; это не подтверждённое нарушение.</p>}
       {draft.auto_stale&&<p className="orange" role="status">Покупатель изменил отзыв после подготовки. Сверьте основание перед отправкой.</p>}
       <h4>Описание</h4><p className="complaint-detail-text">{draft.text||'Описание не указано'}</p>
       <p className="complaint-source-note"><AppIcon name="shield"/>Статус сохранён в ассистенте. Решение модератора — в кабинете WB.</p>

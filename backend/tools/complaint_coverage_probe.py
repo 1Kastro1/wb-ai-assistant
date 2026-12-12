@@ -13,6 +13,7 @@ from sqlalchemy import select, text
 from app.db import Session, Review, Setting
 from app.complaint_automation import candidate, cached_rejection
 from app.complaint_agent import proposal
+from app import complaint_semantic
 from app.complaint_language import context_available, MAX_MODEL_MESSAGE
 from app.review_context import buyer_message
 
@@ -36,7 +37,7 @@ def unmatched_reason(review):
 
 
 def report(db, store):
-    counts, reasons = Counter(), Counter()
+    counts, reasons, semantic = Counter(), Counter(), Counter()
     existing = set(db.scalars(select(Setting.key).where(Setting.key.startswith('review-complaint:'))))
     query = select(Review).where(
         Review.wb_account_id == store, Review.marketplace == 'wb',
@@ -50,9 +51,18 @@ def report(db, store):
         elif proposal(review):
             counts['previously_rejected' if cached_rejection(db, review) else 'needs_two_models'] += 1
         else:
-            counts['no_match'] += 1
-            reasons[unmatched_reason(review)] += 1
+            hint, decision = complaint_semantic.screening(review)
+            if hint:
+                if cached_rejection(db, review):
+                    counts['previously_rejected'] += 1
+                else:
+                    counts['semantic_candidates'] += 1
+                    semantic[hint] += 1
+            else:
+                counts['no_match'] += 1
+                reasons[unmatched_reason(review)] += 1
     return {'counts':dict(counts), 'no_match_breakdown':dict(reasons),
+            'semantic_by_reason':dict(semantic),
             'scope':'stored WB reviews with 1–3 stars; unmatched hints do not establish complaint grounds'}
 
 
