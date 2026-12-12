@@ -35,6 +35,7 @@ OPERATIONS = {
     'draft_audit': 'Исправление ответов', 'draft_recheck': 'Проверка ответов',
     'review_library_audit': 'Проверка библиотеки ответов', 'review_minion': 'Обработка отзывов',
     'fitment_minion': 'Проверка применяемости', 'knowledge_research': 'Поиск знаний',
+    'review_complaint_scan': 'Проверка оснований для жалоб',
 }
 IMPORTS = {'products', 'reviews', 'questions'}
 PUBLICATIONS = {'scheduled_publication', 'wb_publish_send', 'publication_reconcile'}

@@ -71,6 +71,29 @@ test('legacy schedules preserve both groups and payload contains no hidden servi
  const separate=schedulePayload({...values,reviews_sync_enabled:false,question_drafts_enabled:true,question_drafts_hours:2});
  assert.equal(separate.questions_sync_enabled,true);assert.equal(separate.question_drafts_hours,2);assert.equal(separate.drafts_hours,12);
 });
+
+test('complaints have independent, immediately saved per-WB-store switches in automation settings',()=>{
+ const Panel=component(path.resolve('app/AutomationSettings.tsx')).default;
+ const on={store_id:'wb-a',name:'Основной WB',enabled:true,active:true,can_configure:true,submission_supported:false};
+ const off={store_id:'wb-b',name:'Второй WB',enabled:false,active:false,can_configure:true,submission_supported:false};
+ const paused={...on,store_id:'wb-c',name:'Третий WB',active:false,pause_reason:'Ассистент выключен'};
+ const render=(items,busy=false)=>renderToStaticMarkup(React.createElement(Panel,{schedule:{enabled:true,complaint_automation:items},busy,onSave:async()=>{},onComplaintToggle:async()=>{}}));
+ const html=render([on,off,paused]);
+ assert.match(html,/Автоматические жалобы/);
+ assert.match(html,/Настройка сохраняется сразу/);
+ assert.match(html,/Отправка через публичный API WB пока недоступна/);
+ const cards=[...html.matchAll(/<div class="automation-complaint-store">([\s\S]*?)<\/label><\/div>/g)].map(match=>match[1]);
+ assert.equal(cards.length,3);
+ assert.match(cards[0],/Автоподготовка включена/);assert.match(cards[0],/checked=""/);assert.match(cards[0],/role="switch"/);
+ assert.match(cards[1],/Выключена/);assert.doesNotMatch(cards[1],/checked=""/);
+ assert.match(cards[2],/Ассистент выключен/);assert.match(cards[2],/checked=""/);assert.doesNotMatch(cards[2],/automation-complaint-state is-on/);
+ assert.match(render([on],true),/role="switch"[^>]*disabled=""/);
+ assert.match(render([]),/Добавьте магазин Wildberries/);
+ assert.match(render(undefined),/Настройки жалоб пока недоступны/);
+ assert.doesNotMatch(render(undefined),/role="switch"/);
+ assert(!('complaint_automation' in schedulePayload(scheduleValues({enabled:true,complaint_automation:[on]}))));
+});
+
 test('intervals reject empty values, fractions and values outside one week',()=>{
  const values=scheduleValues({enabled:false});
  for(const key of ['reviews_hours','questions_hours','drafts_hours','question_drafts_hours','publication_hours'])for(const value of ['',0,169,1.5,'abc'])assert.throws(()=>schedulePayload({...values,[key]:value}));
@@ -212,12 +235,12 @@ test('settings header, account forms and synchronization remain aligned in a bro
  const add=e(AddStore,{provider:'wb',name:'',busy:false,onProvider:noop,onName:noop,onAdd:noop});
  const queued={tone:'working',state:'queued',progress:0};
  const connection=e(Connection,{store,stores:{items:[store]},name:'Ozon',connected:true,owner:true,canManage:true,busy:false,token:'',config:{},setToken:noop,setConfig:noop,status:{state:'idle'},onSelect:noop,onSave:noop,onTest:noop,onSync:noop,productSync:{tone:'success',count:78472,title:'11.12.2026, 01:34:01'},reviewSync:queued,questionSync:queued,addStore:add});
- const schedule={enabled:true,autonomous_reviews:true,drafts_enabled:true,publication_enabled:true,publication_low_ratings:true,publication_all_low_ratings:true,publication_runtime:{available:true,stores:[{id:'a',provider:'wb',name:'Wildberries',connected:true},{id:'b',provider:'ozon',name:'Ozon',connected:true},{id:'c',provider:'yandex',name:'Яндекс Маркет',connected:true}]}};
+ const schedule={complaint_automation:[{store_id:'wb-main',name:'Основной магазин WB '+('Очень длинное название '.repeat(5)),enabled:true,active:true,can_configure:true,submission_supported:false},{store_id:'wb-second',name:'Второй магазин WB '+('X'.repeat(120)),enabled:true,active:false,pause_reason:'Расписание автоматизации на паузе',can_configure:true,submission_supported:false}],enabled:true,autonomous_reviews:true,drafts_enabled:true,publication_enabled:true,publication_low_ratings:true,publication_all_low_ratings:true,publication_runtime:{available:true,stores:[{id:'a',provider:'wb',name:'Wildberries',connected:true},{id:'b',provider:'ozon',name:'Ozon',connected:true},{id:'c',provider:'yandex',name:'Яндекс Маркет',connected:true}]}};
  const markup=[];
  for(const width of [1320,900,520,340]){
   for(const tab of ['connections','answers','automation','notifications','team','security']){
    const header=renderToStaticMarkup(e(Header,{active:tab,onChange:noop,owner:true,store:'Мой Ozon',dirty:false}));
-   const body=tab==='connections'?renderToStaticMarkup(connection):tab==='automation'?renderToStaticMarkup(e(Automation,{schedule,onSave:async()=>{}})):'';
+   const body=tab==='connections'?renderToStaticMarkup(connection):tab==='automation'?renderToStaticMarkup(e(Automation,{schedule,onSave:async()=>{},onComplaintToggle:async()=>{}})):'';
    markup.push('<div class="shell" style="display:block;width:'+width+'px;min-height:0;margin:0;padding:0"><main class="main" style="margin:0;width:100%;padding:0"><div class="body" data-settings-tab="'+tab+'" style="width:100%;margin:0;padding:0"><section class="settings-workspace" data-section="'+tab+'" data-width="'+width+'">'+header+body+'</section></div></main></div>');
   }
  }
@@ -247,6 +270,19 @@ test('settings header, account forms and synchronization remain aligned in a bro
     check(buttons.every(button=>close(button.width,buttons[0].width)&&close(button.height,buttons[0].height)),context+'equal tab sizes');
     check(buttons.every(button=>button.left>=nav.left-1&&button.right<=nav.right+1),context+'tabs contained');
     check(section.scrollWidth<=section.clientWidth+2,context+'no horizontal overflow');
+    if(tab==='automation'){
+     const complaints=section.querySelector('.automation-complaint-controls'),bounds=rect(complaints);
+     const stores=[...complaints.querySelectorAll('.automation-complaint-store')];
+     check(stores.length===2,context+' both WB complaint switches visible');
+     check(close(bounds.left,outer.left)&&close(bounds.right,outer.right),context+' complaint settings align with workspace');
+     check(complaints.scrollWidth<=complaints.clientWidth+2,context+' complaint settings fit');
+     for(const store of stores){
+      const card=rect(store),copy=rect(store.querySelector('.automation-complaint-store-copy')),toggle=rect(store.querySelector('.automation-toggle'));
+      check(card.left>=bounds.left-2&&card.right<=bounds.right+2,context+' store contained');
+      check(copy.right<=toggle.left+2&&toggle.right<=card.right+2,context+' complaint switch does not overlap name');
+      check(store.scrollWidth<=store.clientWidth+2,context+' long store name wraps');
+     }
+    }
     if(tab==='connections'){
      const grid=section.querySelector('.connection-grid'),panels=[...grid.querySelectorAll(':scope > .connection-panel')],p=panels.map(rect),sync=rect(section.querySelector('.marketplace-sync'));
      check(panels.length===2,context+'both connection cards');
@@ -300,7 +336,7 @@ test('redesigned workspace stays inside the viewport with real controls and long
  const controls={checked:false,toggle:noop,busy:false,assistantEnabled:true,canManage:true,generating:false,generationError:'',generate:noop,save:asyncNoop,feedback:noop,publish:asyncNoop,storageKey:'fixture'};
  const counts={reviews:78472,reviews_unanswered:1234,reviews_negative:901,reviews_answered:77238,reviews_drafts:438,questions:251,questions_unanswered:79,questions_answered:172,questions_drafts:32};
  const server={scope:'all',observed_at:stamp,running_jobs:1,automation_enabled:true,market_processes:stores.map(store=>({...store,counts:{unanswered:12345,ready:14829,published_today:102,personal:399,negative_published_today:17},queued_approvals:12})),tasks:[]};
- const schedule={enabled:true,autonomous_reviews:true,drafts_enabled:true,publication_enabled:true,publication_low_ratings:true,publication_all_low_ratings:true,publication_runtime:{available:true,stores}};
+ const schedule={complaint_automation:[{store_id:'wb-main',name:'Основной магазин WB '+('Очень длинное название '.repeat(5)),enabled:true,active:true,can_configure:true,submission_supported:false},{store_id:'wb-second',name:'Второй магазин WB '+('X'.repeat(120)),enabled:true,active:false,pause_reason:'Расписание автоматизации на паузе',can_configure:true,submission_supported:false}],enabled:true,autonomous_reviews:true,drafts_enabled:true,publication_enabled:true,publication_low_ratings:true,publication_all_low_ratings:true,publication_runtime:{available:true,stores}};
  const connection=render(Connection,{store:{...stores[1],config:{client_id:'12345'}},stores:{items:stores},name:'Ozon',connected:true,owner:true,canManage:true,busy:false,token:'',config:{},setToken:noop,setConfig:noop,status:{state:'idle'},onSelect:noop,onSave:noop,onTest:noop,onSync:noop,productSync:{tone:'success',count:78472,title:'11.12.2026, 01:34:01'},reviewSync:{tone:'working',state:'queued'},questionSync:{tone:'working',state:'queued'},addStore:e(AddStore,{provider:'wb',name:'',busy:false,onProvider:noop,onName:noop,onAdd:noop})});
  const settings=(tab,body='')=>'<section class="settings-workspace" data-section="'+tab+'">'+render(Header,{active:tab,onChange:noop,owner:true,store:'Мой Ozon',dirty:false})+body+'</section>';
  const activityStores=stores.map((store,index)=>({...store,name:store.name+' · '+long,reviews:123456*(index+1),questions:1234*(index+1)}));
@@ -329,7 +365,7 @@ test('redesigned workspace stays inside the viewport with real controls and long
   ['История действий',render(History,{owner:true})],['Уведомления',render(Notifications,{data:{active_count:2,unread:2,items:[{id:'n',store_id:'wb',title:'Ошибка синхронизации',message:long+' '+long,kind:'incident:job:reviews',severity:'error',created_at:stamp,read:false},{id:'n2',store_id:'ozon',title:'Проверка ответов не завершена',message:long,kind:'incident:job:drafts',severity:'warning',created_at:stamp,read:false}],history:[]},stores:stores.map(store=>({...store,name:store.name+' '+long})),busy:false,onConnections:noop,onAutomation:noop,onHome:noop})],
   ['Память',render(Rules,{items:[],products:[product],owner:true,onRefresh:asyncNoop,onPropose:asyncNoop,onDelete:noop})],
   ['Библиотека ответов',render(Library,{})],['AI Skills',render(Skills,{})],
-  ['Настройки',settings('connections',connection)],['Настройки',settings('automation',render(Automation,{schedule,onSave:asyncNoop}))],
+  ['Настройки',settings('connections',connection)],['Настройки',settings('automation',render(Automation,{schedule,onSave:asyncNoop,onComplaintToggle:asyncNoop}))],
   ['Настройки',settings('team',render(Team,{users:[{...user,id:'o',enabled:true},{id:'m',role:'member',username:'manager',display_name:'Менеджер с длинным именем',position:'Менеджер Яндекс Маркет',enabled:true}],requests:[],approver:true,busy:false,error:'',onRefresh:noop,onDecision:noop,onDelete:noop,onToggle:noop,onPosition:noop,onReset:noop,onAccess:noop}))]
  ];
  const shell=(page,body,collapsed=false)=>{
@@ -366,6 +402,20 @@ test('redesigned workspace stays inside the viewport with real controls and long
      check(inside(rect(sidebar),rect(shell)),label+' sidebar contained');
      check(width>900?rect(sidebar).right<=rect(main).left+2:rect(sidebar).bottom<=rect(main).top+2,label+' sidebar and main do not overlap');
      check(body.scrollWidth<=body.clientWidth+2,label+' body horizontal overflow '+body.scrollWidth+'/'+body.clientWidth);
+     const complaintSettings=body.querySelector('.automation-complaint-controls');
+     if(complaintSettings){
+      const bounds=rect(complaintSettings);
+      check(inside(bounds,rect(body)),label+' complaint settings contained');
+      check(complaintSettings.scrollWidth<=complaintSettings.clientWidth+2,label+' complaint settings no overflow');
+      const cards=[...complaintSettings.querySelectorAll('.automation-complaint-store')];
+      check(cards.length===2,label+' two independent WB complaint switches');
+      for(const card of cards){
+       const box=rect(card),copy=rect(card.querySelector('.automation-complaint-store-copy')),toggle=rect(card.querySelector('.automation-toggle'));
+       check(inside(box,bounds)&&inside(copy,box)&&inside(toggle,box),label+' complaint controls contained');
+       check(copy.right<=toggle.left+2,label+' complaint store name does not overlap switch');
+       check(card.scrollWidth<=card.clientWidth+2,label+' complaint card text wraps');
+      }
+     }
      const productTable=body.querySelector('.product-table');
      if(productTable){
       check(inside(rect(productTable),rect(body)),label+' table scroll region contained');

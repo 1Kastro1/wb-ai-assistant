@@ -40,6 +40,7 @@ services:
       WB_PUBLIC_ORIGIN: ${WB_PUBLIC_ORIGIN:-https://assistant.blackmindworks.com}
     volumes: ["wb_data:/data"]
     secrets: [wb_key]
+    networks: [default, complaint_models]
     depends_on:
       backend:
         condition: service_healthy

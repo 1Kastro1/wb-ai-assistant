@@ -87,11 +87,12 @@ async def lifespan(app):
     with Session() as db:
         for job in db.scalars(select(Job).where(Job.status.in_(['queued','running']))):
             resumable_import = job.kind in ('products', 'reviews', 'questions')
-            resumable_batch = job.kind in ('drafts', 'question_drafts', 'draft_audit', 'draft_recheck', 'review_library_audit', 'review_minion', 'fitment_minion', 'knowledge_research', 'wb_publish_prepare', 'wb_publish_send', 'wb_exclusions_audit', 'wb_excluded_recovery', 'scheduled_publication', 'publication_reconcile')
+            resumable_batch = job.kind in ('drafts', 'question_drafts', 'draft_audit', 'draft_recheck', 'review_library_audit', 'review_minion', 'fitment_minion', 'knowledge_research', 'wb_publish_prepare', 'wb_publish_send', 'wb_exclusions_audit', 'wb_excluded_recovery', 'scheduled_publication', 'publication_reconcile', 'review_complaint_scan')
             waiting_reply = job.status == 'queued' and job.kind in ('single_draft', 'single_question_draft')
             if (resumable_import or resumable_batch or waiting_reply) and not job.cancel_requested:
                 job.status = 'queued'
-                message = 'Продолжение синхронизации после перезапуска' if resumable_import else 'Подготовка ответов продолжится на сервере'
+                message = ('Проверка оснований для жалоб продолжится на сервере' if job.kind == 'review_complaint_scan' else
+                           'Продолжение синхронизации после перезапуска' if resumable_import else 'Подготовка ответов продолжится на сервере')
                 job.result = {**(job.result or {}), 'message': message}
             elif job.cancel_requested:
                 job.status, job.result = 'cancelled', {**(job.result or {}), 'message': 'Задание отменено', 'current_reviews': []}
@@ -1000,7 +1001,13 @@ def schedule_get(auth: AUTH, db: DB):
     schedule = normalize_schedule(setting(db, 'automation_schedule', {}))
     from .scheduled_publication import runtime
     visible = {key: value for key, value in schedule.items() if key not in ('publication_authorized_by', 'publication_authorization')}
-    return {**visible, 'runtime': schedule_status(db, schedule, active_store(db, auth), time.time()), 'publication_runtime': runtime(db, schedule) if auth['role'] == 'owner' else {}}
+    result = {**visible, 'runtime': schedule_status(db, schedule, active_store(db, auth), time.time()), 'publication_runtime': runtime(db, schedule) if auth['role'] == 'owner' else {}}
+    if auth['role'] == 'owner':
+        from .complaint_automation import status as complaint_status
+        stores = db.scalars(select(StoreProfile).where(StoreProfile.provider == 'wb')
+                            .order_by(StoreProfile.created_at, StoreProfile.id))
+        result['complaint_automation'] = [complaint_status(db, store, can_configure=True) for store in stores]
+    return result
 
 
 @app.patch('/settings/schedule')
@@ -1268,6 +1275,10 @@ async def execute_job(job_id):
                 from .scheduled_publication import run_step
                 await run_step(job_id)
                 db.refresh(job)
+            elif kind == 'review_complaint_scan':
+                from .complaint_automation import run_step_with_models
+                await run_step_with_models(job_id, Session)
+                db.refresh(job)
             elif kind == 'review_minion':
                 from .review_minions import run_step
                 await run_step(job_id, session_factory=Session)
@@ -1386,7 +1397,7 @@ async def execute_job(job_id):
             if asyncio.current_task().cancelling() and not job.cancel_requested:
                 # Preserve resumable imports when the worker shuts down. Manual
                 # cancellation is raised by cancelled(), without task.cancel().
-                job.status = 'queued' if kind in ('products', 'reviews', 'questions', 'drafts', 'question_drafts', 'draft_audit', 'draft_recheck', 'review_library_audit', 'review_minion', 'fitment_minion', 'knowledge_research', 'wb_publish_prepare', 'wb_publish_send', 'wb_exclusions_audit', 'wb_excluded_recovery', 'scheduled_publication', 'publication_reconcile') else 'interrupted'
+                job.status = 'queued' if kind in ('products', 'reviews', 'questions', 'drafts', 'question_drafts', 'draft_audit', 'draft_recheck', 'review_library_audit', 'review_minion', 'fitment_minion', 'knowledge_research', 'wb_publish_prepare', 'wb_publish_send', 'wb_exclusions_audit', 'wb_excluded_recovery', 'scheduled_publication', 'publication_reconcile', 'review_complaint_scan') else 'interrupted'
                 job.result = {**(job.result or {}), 'account_id': account_id,
                               'message': 'Работа прервана перезапуском приложения'}
                 db.commit()
@@ -1405,6 +1416,7 @@ async def execute_job(job_id):
             else:
                 default_message = 'Автоответы не завершены. Проверьте локальную модель и повторите задание.' if kind in ('drafts','question_drafts','single_draft','single_question_draft') else 'Синхронизация не завершена.'
                 if kind == 'scheduled_publication': default_message = 'Автоматическая выгрузка не завершена. Проверьте состояние магазинов.'
+                if kind == 'review_complaint_scan': default_message = 'Проверка оснований для жалоб не завершена.'
                 detail = (str(error) or type(error).__name__)[:500]
                 message = f'{default_message} {detail}'
                 job.status, job.result = 'failed', {**(job.result or {}), 'message':message, 'account_id': account_id, 'error_type': type(error).__name__, 'detail': detail, 'finished_at': now()}
@@ -2425,10 +2437,14 @@ def complaint_review(db, auth, review_id, *, lock=False):
 def get_review_complaint(review_id: str, auth: MARKET_OPERATOR, db: DB):
     from .review_complaints import REASONS, draft_key
     from .review_context import buyer_message
+    from .complaint_automation import stale
     review = complaint_review(db, auth, review_id)
     product = db.get(Product, review.product_id)
+    draft = setting(db, draft_key(review), None)
+    if stale(review, draft):
+        draft = {**draft, 'auto_stale': True}
     return {
-        'reasons': REASONS, 'draft': setting(db, draft_key(review), None),
+        'reasons': REASONS, 'draft': draft,
         'review': {
             'id': review.id, 'external_id': review.wb_review_id,
             'product_id': review.product_id, 'product': product.name if product else '',
@@ -2440,6 +2456,51 @@ def get_review_complaint(review_id: str, auth: MARKET_OPERATOR, db: DB):
     }
 
 
+class ComplaintAutomationInput(Payload):
+    enabled: bool
+    # The settings screen controls every WB store independently of the
+    # currently selected marketplace. Keep older single-store clients valid.
+    store_id: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+@app.get('/review-complaints/automation')
+def complaint_automation_status(auth: MARKET_OPERATOR, db: DB):
+    from .complaint_automation import status
+    store = db.get(StoreProfile, active_store(db, auth))
+    can_operate_store(auth, store)
+    return status(db, store, can_configure=auth['role'] == 'owner')
+
+
+@app.patch('/review-complaints/automation')
+def complaint_automation_set(body: ComplaintAutomationInput, auth: OWNER, db: DB):
+    from .complaint_automation import config_key, state_key, status
+    store = db.get(StoreProfile, body.store_id or active_store(db, auth))
+    can_operate_store(auth, store)
+    if store.provider != 'wb':
+        raise HTTPException(400, 'Автоподготовка жалоб доступна для Wildberries')
+    db.scalar(select(Setting).where(Setting.key == 'automation_schedule').with_for_update())
+    from .complaint_automation import KIND, desired, enqueue
+    schedule = setting(db, 'automation_schedule', {}) or {}
+    was_enabled = desired(db, store.id, schedule)
+    set_setting(db, config_key(store.id), {'enabled': body.enabled})
+    db.flush()
+    if body.enabled and not was_enabled:
+        state = setting(db, state_key(store.id), {}) or {}
+        set_setting(db, state_key(store.id), {**state, 'next_due': 0})
+        db.flush()
+        # The existing scheduler lock serializes this with other enqueues.
+        # Start only a local scan, never a marketplace write or reply task.
+        enqueue(db, store, schedule, time.time())
+    elif not body.enabled:
+        for job in db.scalars(select(Job).where(
+            Job.kind == KIND, Job.status == 'queued',
+            Job.result['account_id'].as_string() == store.id)):
+            job.status, job.cancel_requested = 'cancelled', True
+            job.result = {**(job.result or {}), 'message': 'Автоподготовка жалоб на паузе'}
+    db.commit()
+    return status(db, store, can_configure=True)
+
+
 @app.get('/review-complaints')
 def list_review_complaints(auth: MARKET_OPERATOR, db: DB,
                            status: Literal['all', 'draft', 'pending', 'resolved', 'approved', 'rejected'] = 'all',
@@ -2449,6 +2510,7 @@ def list_review_complaints(auth: MARKET_OPERATOR, db: DB,
                            reason: Literal['competitor', 'unrelated', 'spam', 'profanity', 'political', 'abuse', 'other'] | None = None,
                            rating: Annotated[int | None, Query(ge=1, le=5)] = None):
     from .review_complaints import REASONS, complaint_status
+    from .complaint_automation import status as automation_status, stale
     store = db.get(StoreProfile, active_store(db, auth))
     can_operate_store(auth, store)
     if store.provider != 'wb':
@@ -2471,11 +2533,17 @@ def list_review_complaints(auth: MARKET_OPERATOR, db: DB,
         query = query.where(Review.rating == rating)
     rows = db.execute(query.order_by(Setting.value['updated_at'].as_string().desc().nulls_last(), Review.id)
                       .offset(offset).limit(limit + 1)).all()
-    return {'has_more': len(rows) > limit, 'reasons': REASONS, 'items': [
+    from .complaint_automation import moderation_summary
+    automation = automation_status(db, store, can_configure=auth['role'] == 'owner')
+    automation['moderation'] = moderation_summary(db, store.id)
+    return {'has_more': len(rows) > limit, 'reasons': REASONS,
+            'automation': automation, 'items': [
         {'id': review.id, 'product_id': review.product_id, 'product': name,
          'image_url': image_url, 'rating': review.rating, 'date': review.created_at,
          'reason': REASONS.get(value.get('reason'), 'Другое'), 'text': value.get('text') or '',
-         'status': complaint_status(value), 'updated_at': value.get('updated_at')}
+         'status': complaint_status(value), 'updated_at': value.get('updated_at'),
+         'source': value.get('source', 'manual'), 'verification': value.get('verification'),
+         'auto_stale': stale(review, value)}
         for value, name, image_url, review in rows[:limit]
     ]}
 
@@ -2512,6 +2580,15 @@ def save_review_complaint(review_id: str, body: ReviewComplaintDraft, auth: MARK
         raise HTTPException(422, 'Описание жалобы должно содержать от 50 до 1000 символов.')
     draft = {'reason': body.reason, 'evidence': clean_text(body.evidence), 'text': text, 'revision': revision + 1,
              'status': status, 'submitted': status != 'draft', 'updated_at': now()}
+    # A status-only edit does not erase the agent's provenance. Any edited
+    # ground or evidence becomes manual and must not train the agent.
+    unchanged = all(draft.get(field) == previous.get(field) for field in ('reason', 'evidence', 'text'))
+    if unchanged and previous.get('source') == 'automatic':
+        draft.update({field: previous[field] for field in (
+            'source', 'review_proof', 'policy_version', 'policy_url',
+            'verification', 'verification_models') if field in previous})
+    if status != 'draft':
+        draft['status_source'] = 'manual'
     set_setting(db, key, draft)
     db.commit()
     return draft
