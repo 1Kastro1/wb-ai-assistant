@@ -21,7 +21,6 @@ import {emptyReviewFilters,normalizeReviewFilters,negativeProductFilters,reviewF
 import ActivityHistory from './ActivityHistory';
 import AutomationSettings from './AutomationSettings';
 import ApprovalDialog from './ApprovalDialog';
-import BulkWbPublish from './BulkWbPublish';
 import AuthScreen from './AuthScreen';
 import StartupScreen from './StartupScreen';
 import LogoutButton from './LogoutButton';
@@ -501,7 +500,7 @@ export default function App() {
           <button type="button" aria-pressed={showReviewComplaints} onClick={()=>setShowReviewComplaints(true)}>Мои жалобы</button>
         </div>}
         {activeStore.provider==='wb'&&canManageStore&&showReviewComplaints?<ReviewComplaintsList key={stores.active} assistantEnabled={assistantEnabled}/>:<>
-        <ReviewHeader publicationState={activeStore.publication_state} automation={autoReplies} count={reviews.length} total={reviewPage.total||0} actions={['wb','ozon','yandex'].includes(activeStore.provider)&&<BulkWbPublish key={stores.active} storeId={stores.active} provider={activeStore.provider} canManage={Boolean(canManageStore)} busy={busy} onChange={refresh}/>}/>
+        <ReviewHeader publicationState={activeStore.publication_state} automation={autoReplies} count={reviews.length} total={reviewPage.total||0}/>
         <p className="review-policy-note">{canManageStore?'Опасные ситуации и ответы, которые не прошли проверку, требуют внимания.':'Ваша должность разрешает просмотр. Операции выполняют владелец и назначенный менеджер.'}</p>
         {filter==='context'&&<p className="muted">Показаны отзывы из чата. <button className="link" onClick={()=>{setFilter('all');void run(()=>findReviews(0,false,'all'));}}>Показать все отзывы</button></p>}
         {filter==='attention'&&<div className="review-attention-filter" aria-label="Активный фильтр"><strong>Нужно решение</strong><span>{(reviewPage.total||0).toLocaleString('ru-RU')}</span><button type="button" onClick={()=>{setFilter('all');void run(()=>findReviews(0,false,'all'));}}>Снять фильтр</button></div>}

@@ -1,3 +1,5 @@
+import './wb-publication.css';
+
 export default function ReviewAnswerTabs({value,busy,onChange}:{value:string|null;busy:boolean;onChange:(value:'all'|'unanswered'|'answered')=>void}){
  return <div className="review-answer-tabs" role="group" aria-label="Ответы продавца">
   <button className={value==='all'?'selected':''} aria-pressed={value==='all'} disabled={busy} onClick={()=>onChange('all')}><span>Все</span></button>
