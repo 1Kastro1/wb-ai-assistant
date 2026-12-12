@@ -324,6 +324,8 @@ test('redesigned workspace stays inside the viewport with real controls and long
  const Sidebar=load('AppSidebar'),Topbar=load('WorkspaceTopbar'),Welcome=load('HomeWelcome'),Incoming=component(path.resolve('app/HomeIncoming.tsx')).IncomingActivityView,Server=load('OperationsCenter');
  const ReviewHeader=load('ReviewHeader'),Review=load('ReviewCard'),Question=load('QuestionCard'),ProductLibrary=load('ProductLibrary'),Overview=load('MarketplaceOverview');
  const AnalyticsSummary=load('AnalyticsStoreSummary'),Feedback=load('ProductFeedbackInsights');
+ const {QuestionFilters,FeedbackActions}=component(path.resolve('app/FeedbackControls.tsx'));
+ const Batch=load('BatchDraftPanel'),AnswerTabs=load('ReviewAnswerTabs'),Filters=load('ReviewFilters');
  const Header=load('SettingsHeader'),Automation=load('AutomationSettings'),Connection=load('MarketplaceConnection'),AddStore=load('AddStorePanel');
  const Notifications=load('NotificationInbox'),Rules=load('MemoryRules'),History=load('ActivityHistory'),Library=load('ReplyLibraryStatus'),Team=load('TeamAccess'),Skills=load('AiSkills');
  const render=(C,props={})=>renderToStaticMarkup(e(C,props));
@@ -355,12 +357,15 @@ test('redesigned workspace stays inside the viewport with real controls and long
  const home='<section class="home-dashboard">'+render(Welcome,{busy:false,onRefresh:async()=>true})+loadedActivity+render(Server,{initial:server,allMarkets:true,onConnections:noop,onAttention:noop})+'</section>';
  const homeLoading='<section class="home-dashboard">'+loadingActivity+'</section>';
  const homeError='<section class="home-dashboard">'+failedActivity+'</section>';
- const reviewPage='<section class="reviews-workspace">'+render(ReviewHeader,{automation:{enabled:true},count:2,total:78472,publicationState:'enabled'})+'<div class="review-list">'+render(Review,{...controls,review})+render(Review,{...controls,review:{...review,id:'r2',rating:5},generating:true})+'</div></section>';
+ const feedbackActions={count:0,eligible:2,canManage:true,busy:false,canGenerate:true,onSelect:noop,onClear:noop,onGenerate:noop};
+ const batch={id:'batch',status:'running',kind:'drafts',result:{account_id:'wb',total:123456,processed:34567,attention:23,current_reviews:[]}};
+ const reviewPage='<section class="reviews-workspace">'+render(ReviewHeader,{automation:{enabled:true,state:'running'},count:2,total:78472,publicationState:'enabled'})+'<div class="reviews-filter-bar">'+render(AnswerTabs,{value:'unanswered',busy:false,onChange:noop})+'<div class="toolbar review-search-toolbar"><input value="Длинный поисковый запрос"/>'+render(Filters,{value:{ratings:['1','2','3'],text:['with_text'],answers:['unanswered'],drafts:[],manual:false,technical:false,product:null,brands:[long],categories:[]},scope:'fixture',busy:false,onApply:noop})+'<button class="action-button">Найти</button></div></div>'+render(FeedbackActions,feedbackActions)+render(Batch,{job:batch,onCancel:noop,onReview:noop,publicationState:'enabled'})+'<div class="review-list">'+render(Review,{...controls,review,automatic:true})+render(Review,{...controls,review:{...review,id:'r2',rating:5},generating:true,automatic:true})+'</div></section>';
+ const questionPage='<section class="questions-workspace">'+render(ReviewHeader,{kind:'questions',automation:{enabled:true,state:'running'},count:1,total:123456,publicationState:'enabled'})+render(QuestionFilters,{stats:{total:123456,unanswered:98765,drafts:12345,answered:24691},value:'draft',query:'',topic:'',busy:false,onChange:noop,onQuery:noop,onTopic:noop,onSearch:async()=>true})+render(FeedbackActions,{...feedbackActions,count:1})+render(Batch,{kind:'questions',job:{...batch,kind:'question_drafts',result:{processed:1}},onCancel:noop,onReview:noop,publicationState:'enabled'})+'<div class="review-list">'+render(Question,{...controls,question:{...review,id:'q',marketplace:'ozon_question',question_type:'Совместимость'},generating:true,automatic:true})+'</div></section>';
  const analyticsStats={period_days:30,total:78472,unanswered:1234,negative:901,published:77238,average:4.89,rating_distribution:{1:321,2:280,3:300,4:4571,5:73000},negative_topics:{'запах':200,'упаков':157,'совместим':97},problem_products:[{id:product.id,name:long+' '+long,brand:long,negative:1234,average:2,total:74839}]};
  const analytics='<section class="home-analytics analytics-workspace">'+render(Overview,{overview:{days:30,totals:counts,stores:stores.map(store=>({...store,name:store.name+' '+long,...counts}))},activeId:'wb',days:30,busy:false,onPeriod:noop,onSelect:noop})+render(AnalyticsSummary,{name:long,stats:analyticsStats,quality:{period_days:30,store_id:'wb',scored:12345,passed:12000,average_score:97.8},days:30,storeId:'wb'})+render(Feedback,{stats:analyticsStats,storeId:'wb',onAttention:noop,onReviews:noop})+'</section>';
  const pages=[
   ['Главная',home],['Главная',homeLoading],['Главная',homeError],['Аналитика',analytics],
-  ['Отзывы',reviewPage],['Вопросы','<section class="questions-workspace"><h1>Вопросы</h1><div class="review-list">'+render(Question,{...controls,question:{...review,id:'q',marketplace:'ozon_question',question_type:'Совместимость'},generating:true})+'</div></section>'],
+  ['Отзывы',reviewPage],['Вопросы',questionPage],
   ['Товары','<section class="products-workspace"><h1>Товары</h1>'+render(ProductLibrary,{products:[product],renderCard:()=>null,onFilter:noop})+'</section>'],
   ['История действий',render(History,{owner:true})],['Уведомления',render(Notifications,{data:{active_count:2,unread:2,items:[{id:'n',store_id:'wb',title:'Ошибка синхронизации',message:long+' '+long,kind:'incident:job:reviews',severity:'error',created_at:stamp,read:false},{id:'n2',store_id:'ozon',title:'Проверка ответов не завершена',message:long,kind:'incident:job:drafts',severity:'warning',created_at:stamp,read:false}],history:[]},stores:stores.map(store=>({...store,name:store.name+' '+long})),busy:false,onConnections:noop,onAutomation:noop,onHome:noop})],
   ['Память',render(Rules,{items:[],products:[product],owner:true,onRefresh:asyncNoop,onPropose:asyncNoop,onDelete:noop})],
@@ -415,6 +420,21 @@ test('redesigned workspace stays inside the viewport with real controls and long
        check(copy.right<=toggle.left+2,label+' complaint store name does not overlap switch');
        check(card.scrollWidth<=card.clientWidth+2,label+' complaint card text wraps');
       }
+     }
+     const feedbackHeading=body.querySelector('.feedback-heading');
+     if(feedbackHeading){
+      const bounds=rect(feedbackHeading);
+      const parts=[...feedbackHeading.children].map(rect);
+      check(parts.every(p=>inside(p,bounds)&&p.top>=bounds.top-2&&p.bottom<=bounds.bottom+2),label+' feedback header contains children');
+      check(parts[0].right<=parts[1].left+2||parts[0].bottom<=parts[1].top+2,label+' feedback title and status do not overlap');
+      const filters=body.querySelector('.reviews-filter-bar,.feedback-filter-panel');
+      check(Boolean(filters)&&rect(filters).top>=bounds.bottom+4,label+' filter follows header');
+      for(const item of body.querySelectorAll('.question-view-tabs,.question-view-tabs>button,.question-search-row,.feedback-action-area,.feedback-selection,.feedback-filter-panel,.batch-workspace')){
+       check(inside(rect(item),rect(body)),label+' feedback element contained '+item.className);
+       check(item.scrollWidth<=item.clientWidth+2,label+' feedback element no overflow '+item.className);
+      }
+      const manual=body.querySelector('.feedback-manual');
+      if(label==='Отзывы')check(Boolean(manual)&&!manual.open&&!body.querySelector('.feedback-selection'),label+' idle bulk controls collapsed');
      }
      const productTable=body.querySelector('.product-table');
      if(productTable){

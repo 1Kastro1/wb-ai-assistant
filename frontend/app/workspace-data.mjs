@@ -7,7 +7,7 @@ export function workspaceResources({page='shell',settingsTab='connections',owner
   'Главная':[['system',owner?'/system/status?scope=all':'/system/status']],
   'Аналитика':[['stats','/analytics?days='+days],['quality','/quality-report?days='+days],['overview','/analytics/marketplaces?days='+days],...(owner?[['metrics','/generation/metrics']]:[])],
   'Отзывы':[['jobs','/jobs'],['auto','/auto-replies/status']],
-  'Вопросы':[['jobs','/jobs'],['questionStats','/questions/stats']],
+  'Вопросы':[['jobs','/jobs'],['auto','/auto-replies/status'],['questionStats','/questions/stats']],
   'Товары':[['products','/products/page?limit=60&knowledge='+encodeURIComponent(productKnowledge)+'&q='+encodeURIComponent(productQuery)]],
   'Память':[['memory','/memory'],['products','/products/page?limit=60&q=']],
   'Уведомления':[],
