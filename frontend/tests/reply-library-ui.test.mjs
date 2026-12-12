@@ -85,6 +85,15 @@ test('library metrics, populated progress and long cases fit all six workspace w
     check(rect(node).left>=rect(library).left-2&&rect(node).right<=rect(library).right+2,'contained '+node.className);
     check(node.scrollWidth<=node.clientWidth+2,'no overflow '+node.className);
    }
+   for(const header of library.querySelectorAll('header')){
+    const bounds=rect(header);
+    for(const child of header.querySelectorAll('h1,h2,h3,p,small,.library-state')){
+     const r=rect(child);
+     check(r.top>=bounds.top-2&&r.bottom<=bounds.bottom+2,'header contains text '+header.className);
+    }
+    const sibling=header.nextElementSibling;
+    if(sibling)check(rect(sibling).top>=bounds.bottom-2,'header does not overlap following content '+header.className);
+   }
    const extra=library.querySelector('.library-case-extra');extra.open=true;
    check(extra.scrollWidth<=extra.clientWidth+2,'long expanded answer wraps');
   }
