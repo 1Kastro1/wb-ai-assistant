@@ -62,7 +62,7 @@ test('complaints table and right drawer fit desktop and mobile screens in Chromi
  const long='Очень длинное название и подробное описание '.repeat(15)+'X'.repeat(160);
  const fixture={...item,product:long,text:long,source:'automatic',auto_stale:true};
  const Editor=component(path.resolve('app/ReviewComplaint.tsx')).default;
- const autoPanel=renderToStaticMarkup(e(ComplaintAutomationPanel,{data:{supported:true,submission_supported:false,enabled:true,active:true,can_configure:true,running:true,checked:123456,prepared:12345,last_checked_at:'2026-12-11T00:00:00Z'},busy:false,error:'',onToggle:noop}));
+ const autoPanel=renderToStaticMarkup(e(ComplaintAutomationPanel,{data:{supported:true,submission_supported:false,enabled:true,active:true,can_configure:true,running:true,checked:123456,prepared:12345,last_checked_at:'2026-12-11T00:00:00Z',reviewed_ai:123456,deferred_ai:17,model_note:'Дополнительная проверка отложена: локальная модель недоступна.',moderation:{approved:12345,rejected:999,source:'local'}},busy:false,error:'',onToggle:noop}));
  const body=autoPanel+renderToStaticMarkup(e(ComplaintTable,{items:[fixture],onOpen:noop}))+renderToStaticMarkup(e(ComplaintDrawerFrame,{onClose:noop},e(React.Fragment,null,e(ComplaintDetails,{item:fixture,detail:{...detail,review:{...detail.review,product:long,text:long},draft:{...detail.draft,text:long}}}),e(Editor,{reviewId:fixture.id,assistantEnabled:true,initial:detail}))));
  const escape=s=>s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
  const frames=[1600,1280,1024,760,390,340].map(width=>'<iframe style="width:'+width+'px;height:800px;border:0;display:block" srcdoc="'+escape('<!doctype html><html data-motion="off"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles+'</style></head><body><div class="shell experience-shell"><main class="main"><div class="body"><section class="review-complaints-list">'+body+'</section></div></main></div></body></html>')+'"></iframe>').join('');
@@ -135,4 +135,18 @@ test('automatic drafts visibly distinguish preparation from actual moderation',(
  assert.match(table,/Автоматически/);assert.match(table,/Отзыв изменился/);
  const drawer=renderToStaticMarkup(e(ComplaintDetails,{item:row,detail:{...detail,draft:{...detail.draft,status:'draft',source:'automatic',auto_stale:true}}}));
  assert.match(drawer,/не отправлено в WB/);assert.match(drawer,/Покупатель изменил отзыв/);
+});
+
+test('two-model provenance, deferred checks and local moderation counts are distinct from WB receipts',()=>{
+ const data={supported:true,submission_supported:false,enabled:true,active:true,can_configure:true,checked:400,prepared:3,reviewed_ai:5,deferred_ai:2,last_checked_at:'2026-12-11T00:00:00Z',model_note:'Локальная модель недоступна',moderation:{approved:7,rejected:2,source:'local'}};
+ const html=renderToStaticMarkup(e(ComplaintAutomationPanel,{data,busy:false,error:'',onToggle:noop}));
+ assert.match(html,/Проверено моделями: 5/);assert.match(html,/Отложено: 2/);
+ assert.match(html,/Локальная модель недоступна/);
+ assert.match(html,/Одобрено: <b>7<\/b>/);assert.match(html,/Отклонено: <b>2<\/b>/);
+ assert.match(html,/не сверены по API WB/);
+ const row={...item,source:'automatic',verification:'two_models',status:'draft'};
+ assert.match(renderToStaticMarkup(e(ComplaintTable,{items:[row],onOpen:noop})),/Две модели/);
+ const drawer=renderToStaticMarkup(e(ComplaintDetails,{item:row,detail:{...detail,draft:{...detail.draft,status:'draft',source:'automatic',verification:'two_models'}}}));
+ assert.match(drawer,/проверено двумя моделями/);
+ assert.match(drawer,/не отправлено в WB/);
 });

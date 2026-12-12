@@ -4,23 +4,26 @@ No remote submission, private seller endpoints, browser sessions or modification
 of buyer reviews. Conservative whole-message rules intentionally abstain from
 ambiguous cases; the ordinary answer pipeline is independent.
 """
+import asyncio
 import hashlib
 import json
 import re
 import time
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from .db import Account, Job, Review, Session, Setting, StoreProfile, now, setting, set_setting
 from .review_context import buyer_message
+from . import complaint_agent
 
 KIND = 'review_complaint_scan'
 BATCH_SIZE = 400
 SCAN_SECONDS = 60
 RESCAN_SECONDS = 30 * 60
+MODEL_BACKOFF_SECONDS = 10 * 60
 POLICY_VERSION = 'whole-message-v1'
 
 # Negative feedback about product quality, fitment, appearance, safety,
@@ -75,7 +78,8 @@ def proof(review):
 
 def stale(review, draft):
     return bool(draft and draft.get('source') == 'automatic'
-                and draft.get('review_proof') != proof(review))
+                and (draft.get('review_proof') != proof(review)
+                     or getattr(review, 'safety_critical', False)))
 
 
 def candidate(review):
@@ -90,7 +94,7 @@ def candidate(review):
         # The exact-match vocabulary above contains no identifiers or contact
         # details. Quote only the original matched message, not imagined facts.
         evidence = 'Текст отзыва: «' + original + '»'
-        text = ('Здравствуйте! Просим проверить, относится ли отзыв к товару. '
+        text = ('Здравствуйте! Просим проверить, должен ли отзыв учитываться в рейтинге товара. '
                 'Покупатель описывает только получение или доставку заказа. '
                 + evidence)
         reason = 'unrelated'
@@ -104,6 +108,7 @@ def candidate(review):
     return {'reason': reason, 'evidence': evidence, 'text': text, 'revision': 1,
             'status': 'draft', 'submitted': False, 'updated_at': now(),
             'source': 'automatic', 'policy_version': POLICY_VERSION,
+            'verification': 'exact_rule', 'policy_url': complaint_agent.POLICY_URL,
             'review_proof': proof(review)}
 
 
@@ -140,7 +145,72 @@ def _insert_draft(db, review, draft):
     return result.scalar_one_or_none() is not None
 
 
-def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_SIZE):
+def verdict_key(review_id):
+    return 'complaint-auto-verdict:' + review_id
+
+
+def model_signature():
+    return [complaint_agent.COMPLAINT_MODEL, complaint_agent.verifier_model()]
+
+
+def cached_rejection(db, review):
+    value = setting(db, verdict_key(review.id), {}) or {}
+    return (value.get('state') == 'rejected' and value.get('review_proof') == proof(review)
+            and value.get('policy_version') == complaint_agent.POLICY_VERSION
+            and value.get('model_signature') == model_signature())
+
+
+def scan_query(store_id, cursor, limit):
+    return select(Review).where(
+        Review.wb_account_id == store_id, Review.marketplace == 'wb',
+        Review.rating.between(1, 3), Review.id > cursor
+    ).order_by(Review.id).limit(limit)
+
+
+def _model_work(job_id, session_factory, current, batch_size):
+    # No transaction or review/settings lock survives the model awaits.
+    with session_factory() as db:
+        job = db.get(Job, job_id)
+        if not job or job.kind != KIND or job.status != 'running' or job.cancel_requested:
+            return batch_size, None
+        store_id = (job.result or {}).get('account_id')
+        store = db.get(StoreProfile, store_id) if store_id else None
+        if not enabled(db, store, setting(db, 'automation_schedule', {}) or {}):
+            return batch_size, None
+        state = setting(db, state_key(store_id), {}) or {}
+        if current < float(state.get('model_retry_at', 0)):
+            return batch_size, None
+        cursor = state.get('cursor') or ''
+        for index, review in enumerate(db.scalars(scan_query(store_id, cursor, batch_size))):
+            if candidate(review):
+                continue
+            draft = complaint_agent.proposal(review)
+            if not draft or setting(db, 'review-complaint:' + review.id) is not None or cached_rejection(db, review):
+                continue
+            # One additional candidate per turn. Later records remain behind
+            # the cursor for the next turn. No flood of expensive model calls.
+            return index + 1, {
+                'id': review.id, 'store_id': store_id, 'review_proof': proof(review),
+                'reason': draft['reason'], 'message': buyer_message(review).strip(),
+                'model_signature': model_signature(),
+            }
+    return batch_size, None
+
+
+async def run_step_with_models(job_id, session_factory=Session, *, current=None, batch_size=BATCH_SIZE):
+    current = time.time() if current is None else current
+    limit, work = await asyncio.to_thread(_model_work, job_id, session_factory, current, batch_size)
+    outcome = None
+    if work:
+        verdict = await complaint_agent.verify(work)
+        # Bind the verdict to the immutable snapshot, not arbitrary fields
+        # returned by either model. Do not retain the raw message in the job.
+        outcome = {**{k: v for k, v in work.items() if k != 'message'}, **verdict}
+    await asyncio.to_thread(run_step, job_id, session_factory, current=current, batch_size=limit,
+                            model_outcome=outcome)
+
+
+def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_SIZE, model_outcome=None):
     """Scan one bounded page; cursor, drafts and outcome commit atomically."""
     current = time.time() if current is None else current
     with session_factory() as db:
@@ -161,31 +231,66 @@ def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_
         key = state_key(store_id)
         state = setting(db, key, {}) or {}
         cursor = state.get('cursor') or ''
-        query = select(Review).where(
-            Review.wb_account_id == store_id, Review.marketplace == 'wb',
-            Review.rating.between(1, 3), Review.id > cursor
-        ).order_by(Review.id).limit(batch_size + 1)
-        rows = list(db.scalars(query))
+        rows = list(db.scalars(scan_query(store_id, cursor, batch_size + 1)))
         page = rows[:batch_size]
         more = len(rows) > batch_size
-        prepared = 0
+        prepared = reviewed_ai = deferred_ai = 0
         for review in page:
-            if not candidate(review):
+            if not (candidate(review) or complaint_agent.proposal(review)):
                 continue
-            # Re-read complete text and store under lock, in case the import
-            # or a manual editor modified it since the page was selected.
+            if setting(db, 'review-complaint:' + review.id) is not None:
+                continue
+            # Re-read complete text and store under lock after any model call.
             latest = db.scalar(select(Review).where(
                 Review.id == review.id, Review.wb_account_id == store_id,
                 Review.marketplace == 'wb').with_for_update().execution_options(populate_existing=True))
-            if not latest or not (draft := candidate(latest)):
+            if not latest:
                 continue
+            draft = candidate(latest)
+            if not draft:
+                proposal = complaint_agent.proposal(latest)
+                if not proposal or cached_rejection(db, latest):
+                    continue
+                outcome = model_outcome or {}
+                matching = (outcome.get('id') == latest.id and outcome.get('store_id') == store_id
+                            and outcome.get('review_proof') == proof(latest)
+                            and outcome.get('reason') == proposal['reason']
+                            and outcome.get('model_signature') == model_signature())
+                if not matching or outcome.get('state') == 'deferred':
+                    deferred_ai += 1
+                    if matching:
+                        state['model_retry_at'] = current + MODEL_BACKOFF_SECONDS
+                        state['model_note'] = 'Дополнительная проверка отложена: локальная модель недоступна или вернула некорректный результат.'
+                    continue
+                # A complete rejection is reusable only for the exact text
+                # and current policy/model version. Unavailability never is.
+                reviewed_ai += 1
+                state.update(model_retry_at=0, model_note='')
+                if outcome.get('state') == 'rejected':
+                    set_setting(db, verdict_key(latest.id), {
+                        'state': 'rejected', 'review_proof': proof(latest),
+                        'policy_version': complaint_agent.POLICY_VERSION,
+                        'model_signature': model_signature(), 'models': outcome.get('models', []),
+                        'checked_at': now(),
+                    })
+                    continue
+                signature = model_signature()
+                if outcome.get('state') != 'accepted' or not signature[1] or outcome.get('models') != signature:
+                    deferred_ai += 1
+                    continue
+                draft = {**proposal, 'revision': 1, 'status': 'draft', 'submitted': False,
+                         'updated_at': now(), 'source': 'automatic', 'review_proof': proof(latest),
+                         'verification': 'two_models', 'verification_models': signature}
             prepared += int(_insert_draft(db, latest, draft))
         previous_checked = state.get('checked', 0) if cursor else 0
         previous_prepared = state.get('prepared', 0) if cursor else 0
         checked = previous_checked + len(page)
         created = previous_prepared + prepared
         state = {**state, 'cursor': page[-1].id if more else '',
-                 'checked': checked, 'prepared': created, 'last_checked_at': now(),
+                 'checked': checked, 'prepared': created,
+                 'reviewed_ai': (state.get('reviewed_ai', 0) if cursor else 0) + reviewed_ai,
+                 'deferred_ai': (state.get('deferred_ai', 0) if cursor else 0) + deferred_ai,
+                 'last_checked_at': now(),
                  'pass_complete': not more, 'next_due': current + (SCAN_SECONDS if more else RESCAN_SECONDS)}
         if not more:
             state['last_pass_at'] = now()
@@ -200,7 +305,26 @@ def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_
         db.commit()
 
 
+def moderation_summary(db, store_id):
+    """Only locally recorded decisions on unchanged agent-authored drafts."""
+    decision = func.coalesce(Setting.value['status'].as_string(), case(
+        (Setting.value['submitted'].as_boolean().is_(True), 'pending'), else_='draft'))
+    reason = Setting.value['reason'].as_string()
+    rows = db.execute(select(decision, reason, func.count()).select_from(Setting)
+        .join(Review, Setting.key == ('review-complaint:' + Review.id))
+        .where(Setting.key.startswith('review-complaint:'), Review.wb_account_id == store_id,
+               Review.marketplace == 'wb', Setting.value['source'].as_string() == 'automatic',
+               decision.in_(('approved', 'rejected'))).group_by(decision, reason)).all()
+    result = {'approved': 0, 'rejected': 0, 'source': 'local', 'by_reason': {}}
+    for state, ground, count in rows:
+        result[state] += count
+        group = result['by_reason'].setdefault(ground or 'other', {'approved': 0, 'rejected': 0})
+        group[state] += count
+    return result
+
+
 def status(db, store, *, can_configure=False):
+    from .complaint_submission import PUBLIC_API_SUPPORTED, UNAVAILABLE_REASON
     schedule = setting(db, 'automation_schedule', {}) or {}
     if not store or store.provider != 'wb':
         return {'supported': False, 'submission_supported': False}
@@ -210,11 +334,14 @@ def status(db, store, *, can_configure=False):
              else 'Ассистент выключен' if not setting(db, 'assistant_enabled', True)
              else 'Расписание автоматизации на паузе' if not schedule.get('enabled')
              else 'Магазин не подключён')
-    return {'supported': True, 'submission_supported': False,
+    return {'supported': True, 'submission_supported': PUBLIC_API_SUPPORTED,
+            'submission_reason': UNAVAILABLE_REASON,
             'store_id': store.id, 'name': store.name,
             'enabled': desired(db, store.id, schedule), 'active': active, 'pause_reason': reason,
             'can_configure': can_configure, 'running': bool(pending(db, store.id)) if active else False,
             'checked': state.get('checked', 0), 'prepared': state.get('prepared', 0),
+            'reviewed_ai': state.get('reviewed_ai', 0), 'deferred_ai': state.get('deferred_ai', 0),
+            'model_note': state.get('model_note', ''),
             'last_checked_at': state.get('last_checked_at'), 'last_pass_at': state.get('last_pass_at'),
             'pass_complete': bool(state.get('pass_complete')),
             'next_due': state.get('next_due') if active else None}

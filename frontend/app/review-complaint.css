@@ -178,3 +178,11 @@ html[data-motion=off] .shell dialog.complaint-drawer[open] {animation:none!impor
  .shell .complaint-automation{grid-template-columns:minmax(0,1fr)}
  .shell .complaint-automation>button{grid-column:1}
 }
+
+/* Local moderation outcomes are not marketplace-confirmed receipts. */
+.complaint-outcome-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;min-width:0}
+.complaint-outcome-summary>span{padding:5px 8px;border-radius:7px;line-height:1.45;font-size:11px;max-width:100%;overflow-wrap:anywhere}
+.complaint-outcome-approved{background:#e8f5ed;color:#26714f}
+.complaint-outcome-rejected{background:#f3eef0;color:#875765}
+.complaint-outcome-summary>small{flex:1 1 100%;min-width:0;overflow-wrap:anywhere;margin-top:0}
+.complaint-automation-copy .complaint-model-note{color:#956424}

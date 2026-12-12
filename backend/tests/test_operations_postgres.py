@@ -570,3 +570,34 @@ class PostgresOperations(unittest.TestCase):
             with engine.begin() as connection:
                 connection.execute(delete(Setting).where(Setting.key == key))
             engine.dispose()
+
+
+    def test_complaint_moderation_summary_scopes_and_groups_real_postgres_json(self):
+        from app.complaint_automation import moderation_summary
+        url = make_url(os.environ['DATABASE_URL']); self.assertEqual(url.database, 'wb_workbench_tests')
+        engine = create_engine(url); Base.metadata.create_all(engine); factory = sessionmaker(engine)
+        prefix = 'complaint-moderation-' + uuid4().hex
+        try:
+            with factory() as db:
+                db.add(Product(id=prefix+'p', name='Test product', brand=prefix, part_number='A17'))
+                db.flush()
+                for index, (store, source, status, reason) in enumerate((
+                        (prefix, 'automatic', 'approved', 'unrelated'),
+                        (prefix, 'automatic', 'rejected', 'unrelated'),
+                        (prefix, 'automatic', 'approved', 'abuse'),
+                        (prefix, 'manual', 'approved', 'unrelated'),
+                        (prefix+'other', 'automatic', 'approved', 'unrelated'),
+                        (prefix, 'automatic', 'draft', 'unrelated'))):
+                    rid = prefix + str(index)
+                    db.add(Review(id=rid, wb_review_id=rid, wb_account_id=store,
+                                  product_id=prefix+'p', marketplace='wb', rating=1, text='Synthetic feedback'))
+                    set_setting(db, 'review-complaint:'+rid,
+                                {'source': source, 'status': status, 'reason': reason})
+                db.flush()
+                self.assertEqual(moderation_summary(db, prefix), {
+                    'approved': 2, 'rejected': 1, 'source': 'local',
+                    'by_reason': {'unrelated': {'approved': 1, 'rejected': 1},
+                                  'abuse': {'approved': 1, 'rejected': 0}}})
+                db.rollback()
+        finally:
+            engine.dispose()

@@ -1276,8 +1276,8 @@ async def execute_job(job_id):
                 await run_step(job_id)
                 db.refresh(job)
             elif kind == 'review_complaint_scan':
-                from .complaint_automation import run_step
-                await asyncio.to_thread(run_step, job_id, Session)
+                from .complaint_automation import run_step_with_models
+                await run_step_with_models(job_id, Session)
                 db.refresh(job)
             elif kind == 'review_minion':
                 from .review_minions import run_step
@@ -2533,13 +2533,17 @@ def list_review_complaints(auth: MARKET_OPERATOR, db: DB,
         query = query.where(Review.rating == rating)
     rows = db.execute(query.order_by(Setting.value['updated_at'].as_string().desc().nulls_last(), Review.id)
                       .offset(offset).limit(limit + 1)).all()
+    from .complaint_automation import moderation_summary
+    automation = automation_status(db, store, can_configure=auth['role'] == 'owner')
+    automation['moderation'] = moderation_summary(db, store.id)
     return {'has_more': len(rows) > limit, 'reasons': REASONS,
-            'automation': automation_status(db, store, can_configure=auth['role'] == 'owner'), 'items': [
+            'automation': automation, 'items': [
         {'id': review.id, 'product_id': review.product_id, 'product': name,
          'image_url': image_url, 'rating': review.rating, 'date': review.created_at,
          'reason': REASONS.get(value.get('reason'), 'Другое'), 'text': value.get('text') or '',
          'status': complaint_status(value), 'updated_at': value.get('updated_at'),
-         'source': value.get('source', 'manual'), 'auto_stale': stale(review, value)}
+         'source': value.get('source', 'manual'), 'verification': value.get('verification'),
+         'auto_stale': stale(review, value)}
         for value, name, image_url, review in rows[:limit]
     ]}
 
@@ -2576,6 +2580,15 @@ def save_review_complaint(review_id: str, body: ReviewComplaintDraft, auth: MARK
         raise HTTPException(422, 'Описание жалобы должно содержать от 50 до 1000 символов.')
     draft = {'reason': body.reason, 'evidence': clean_text(body.evidence), 'text': text, 'revision': revision + 1,
              'status': status, 'submitted': status != 'draft', 'updated_at': now()}
+    # A status-only edit does not erase the agent's provenance. Any edited
+    # ground or evidence becomes manual and must not train the agent.
+    unchanged = all(draft.get(field) == previous.get(field) for field in ('reason', 'evidence', 'text'))
+    if unchanged and previous.get('source') == 'automatic':
+        draft.update({field: previous[field] for field in (
+            'source', 'review_proof', 'policy_version', 'policy_url',
+            'verification', 'verification_models') if field in previous})
+    if status != 'draft':
+        draft['status_source'] = 'manual'
     set_setting(db, key, draft)
     db.commit()
     return draft

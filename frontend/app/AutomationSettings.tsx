@@ -19,7 +19,7 @@ const tasks=[
 type ComplaintStore={store_id:string;name:string;enabled:boolean;active:boolean;pause_reason?:string;running?:boolean;can_configure?:boolean;submission_supported:boolean};
 export function ComplaintAutomationControls({items,busy,savingStore,error,onToggle}:{items?:ComplaintStore[];busy:boolean;savingStore:string;error:string;onToggle?:(id:string,enabled:boolean)=>void}){
  return <section className="automation-complaint-controls" aria-labelledby="automation-complaints-title">
-  <div className="automation-title-group"><span className="automation-icon"><AppIcon name="shield"/></span><div><h3 id="automation-complaints-title">Автоматические жалобы</h3><p>Wildberries · поиск оснований и подготовка черновиков</p></div></div>
+  <div className="automation-title-group"><span className="automation-icon"><AppIcon name="shield"/></span><div><h3 id="automation-complaints-title">Автоматические жалобы</h3><p>Wildberries · проверка оснований и подготовка черновиков</p></div></div>
   <div className="automation-complaint-stores">
    {!Array.isArray(items)?<p className="automation-complaint-note" role="status">Настройки жалоб пока недоступны.</p>:items.length===0?<p className="automation-complaint-note">Добавьте магазин Wildberries, чтобы настроить автоподготовку.</p>:items.map(store=>{
     const active=store.enabled&&store.active;
