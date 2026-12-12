@@ -392,6 +392,22 @@ test('redesigned workspace stays inside the viewport with real controls and long
      }
      const analytics=body.querySelector('.analytics-workspace');
      if(analytics){
+       for(const [selector,next] of [['.analytics-heading','.analytics-kpis'],['.analytics-store-heading','.analytics-store-grid']]){
+        const heading=analytics.querySelector(selector),grid=analytics.querySelector(next),bounds=rect(heading),gridBounds=rect(grid);
+        const style=doc.defaultView.getComputedStyle(heading);
+        check(style.backgroundColor==='rgba(0, 0, 0, 0)'&&parseFloat(style.paddingLeft)===0,label+' content heading is not a toolbar '+selector);
+        check(Math.abs(bounds.left-gridBounds.left)<=2&&Math.abs(bounds.right-gridBounds.right)<=2,label+' heading aligns with card grid '+selector);
+        check(gridBounds.top>=bounds.bottom+8,label+' heading is separated from cards '+selector);
+        for(const child of heading.querySelectorAll('h1,h2,p,button,.analytics-period,.analytics-meta')){
+         const r=rect(child);
+         check(inside(r,bounds)&&r.top>=bounds.top-2&&r.bottom<=bounds.bottom+2,label+' heading contains '+child.className+' '+child.textContent.slice(0,40)+' '+selector);
+        }
+        const text=heading.firstElementChild,control=heading.lastElementChild,t=rect(text),c=rect(control);
+        check(t.right<=c.left+2||t.bottom<=c.top+2,label+' heading text and controls do not overlap '+selector);
+        check(Math.abs(t.left-gridBounds.left)<=2,label+' heading text starts on card edge '+selector);
+        const lines=[...text.children].map(rect);
+        for(let i=1;i<lines.length;i++)check(lines[i].top>=lines[i-1].bottom-2,label+' heading text lines do not overlap '+selector);
+       }
       for(const item of analytics.querySelectorAll('.analytics-kpi,.analytics-panel,.analytics-market-row,.problem-product')){
        check(inside(rect(item),rect(analytics)),label+' analytics item contained '+item.className);
        check(item.scrollWidth<=item.clientWidth+2,label+' analytics item overflow '+item.className);

@@ -2,8 +2,16 @@
 .shell .analytics-workspace {display:grid;gap:22px;min-width:0}
 .shell .analytics-overview,.analytics-store-summary,.analytics-feedback {display:grid;gap:15px;min-width:0;margin:0}
 .analytics-heading,.analytics-store-heading,.analytics-panel-heading {display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;min-width:0}
-.analytics-heading h1,.analytics-store-heading h2 {margin:3px 0 5px;line-height:1.25;overflow-wrap:anywhere}
-.analytics-heading p,.analytics-store-heading p {margin:0}
+/* Section headers are content, not the fixed-height application toolbar. */
+.shell .analytics-workspace .analytics-heading,.shell .analytics-workspace .analytics-store-heading {
+ display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;
+ width:100%;height:auto;min-height:0;min-width:0;padding:0;border:0;background:transparent;
+}
+.analytics-heading>div:first-child,.analytics-store-heading>div:first-child {display:grid;gap:4px;flex:1 1 240px;min-width:0}
+.shell.experience-shell .analytics-workspace .analytics-heading h1,.shell.experience-shell .analytics-workspace .analytics-store-heading h2 {margin:0;line-height:1.25;overflow-wrap:anywhere}
+.analytics-heading p,.analytics-store-heading p {margin:0;overflow-wrap:anywhere}
+.analytics-heading .muted {font-size:13px;line-height:1.5}
+.shell .analytics-workspace .analytics-period {flex:0 1 auto;max-width:100%;min-width:0}
 .shell .analytics-period {display:flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:12px;background:#ececf3;border:1px solid #e5e3ed}
 .shell .analytics-period button {padding:8px 13px;border:1px solid transparent;border-radius:9px;background:transparent;color:#62677d;box-shadow:none;white-space:nowrap;font-size:12px;font-weight:650;min-height:36px}
 .shell .analytics-period button[aria-pressed=true] {background:#fff;border-color:#e4dcef;color:#5d38a4;box-shadow:0 2px 6px #30204c0b}
