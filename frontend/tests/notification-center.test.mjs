@@ -1,0 +1,44 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import ts from 'typescript';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+function component(file){
+ const compiled=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const module={exports:{}};
+ const localRequire=name=>name.endsWith('.css')?{}:!name.startsWith('.')?require(name):component([name,name+'.tsx',name+'.ts',name+'.mjs'].map(value=>path.resolve(path.dirname(file),value)).find(value=>fs.existsSync(value)));
+ new Function('require','module','exports',compiled)(localRequire,module,module.exports);return module.exports;
+}
+const {NotificationInboxView:View}=component(path.resolve('app/NotificationInbox.tsx'));
+const stores=[{id:'wb',provider:'wb',name:'Основной магазин'}],noop=()=>{};
+const critical={id:'a',kind:'incident:job:reviews',severity:'error',title:'API недоступен',message:'Проверьте подключение',store_id:'wb',created_at:'2026-12-11T00:00:00Z',read:true};
+const warning={id:'b',kind:'incident:job:drafts',severity:'warning',title:'Подготовка не завершена',message:'Исчерпаны попытки',created_at:'2026-12-12T00:00:00Z',read:false};
+const legacy={id:'old',kind:'negative_reviews',severity:'warning',title:'Негативные отзывы требуют внимания',message:'Без ответа 5000',created_at:'2026-12-12T00:00:00Z',read:false};
+const closed={...critical,id:'c',kind:'resolved:job:reviews',title:'Прежний сбой API'};
+const render=(data,tab='active')=>renderToStaticMarkup(React.createElement(View,{data,stores,busy:false,onConnections:noop,onAutomation:noop,onHome:noop,tab,onTab:noop}));
+test('notification page prioritizes current problems rather than unread repetitions',()=>{
+ const html=render({active_count:2,unread:1,items:[warning,critical],history:[legacy,closed]});
+ assert.match(html,/Есть критические сбои/);
+ assert(html.indexOf('API недоступен')<html.indexOf('Подготовка не завершена'));
+ assert.match(html,/Подключения/);assert.match(html,/Wildberries/);assert.match(html,/Основной магазин/);
+ assert.doesNotMatch(html,/Прочитать все|Только непрочитанные|Без ответа 5000|Прежний сбой API/);
+ assert.equal((html.match(/class="notification-incident /g)||[]).length,2);
+});
+test('healthy state shows zero active problems without hiding history',()=>{
+ const data={active_count:0,unread:0,items:[],history:[legacy,closed]};
+ assert.match(render(data),/Нет проблем, требующих внимания/);
+ assert.doesNotMatch(render(data),/Без ответа 5000/);
+ const history=render(data,'history');
+ assert.match(history,/Прежний сбой API/);assert.match(history,/Закрыто/);
+ assert.match(history,/Без ответа 5000/);assert.match(history,/В истории/);
+});
+test('legacy API response is not mistaken for verified healthy or critical state',()=>{
+ const data={unread:227,items:[legacy]};
+ assert.match(render(data),/Проверяем состояние/);
+ assert.doesNotMatch(render(data),/Нет проблем, требующих внимания|Есть критические сбои|Без ответа 5000/);
+ assert.match(render(data,'history'),/Без ответа 5000/);
+});

@@ -61,7 +61,7 @@ test('workspace header omits animation control and preserves account actions',()
   assert.doesNotMatch(markup,/experience-motion-toggle|motion-label|Анимации интерфейса|Анимации вкл\.|Анимации выкл\./);
   assert.match(markup,/class="account-logout"/);
   assert.match(markup,/Ассистент включён/);
-  assert.match(markup,/Непрочитанные уведомления: 1/);
+  assert.match(markup,/Активные проблемы: 1/);
  }
 });
 test('legacy schedules preserve both groups and payload contains no hidden service settings',()=>{
@@ -326,7 +326,7 @@ test('redesigned workspace stays inside the viewport with real controls and long
   ['Главная',home],['Главная',homeLoading],['Главная',homeError],['Аналитика',analytics],
   ['Отзывы',reviewPage],['Вопросы','<section class="questions-workspace"><h1>Вопросы</h1><div class="review-list">'+render(Question,{...controls,question:{...review,id:'q',marketplace:'ozon_question',question_type:'Совместимость'},generating:true})+'</div></section>'],
   ['Товары','<section class="products-workspace"><h1>Товары</h1>'+render(ProductLibrary,{products:[product],renderCard:()=>null,onFilter:noop})+'</section>'],
-  ['История действий',render(History,{owner:true})],['Уведомления',render(Notifications,{data:{unread:1,items:[{id:'n',store_id:'wb',title:'Ошибка синхронизации',message:long+' '+long,kind:'job_failed',severity:'error',created_at:stamp,read:false}]},stores,busy:false,onRead:noop,onConnections:noop})],
+  ['История действий',render(History,{owner:true})],['Уведомления',render(Notifications,{data:{active_count:2,unread:2,items:[{id:'n',store_id:'wb',title:'Ошибка синхронизации',message:long+' '+long,kind:'incident:job:reviews',severity:'error',created_at:stamp,read:false},{id:'n2',store_id:'ozon',title:'Проверка ответов не завершена',message:long,kind:'incident:job:drafts',severity:'warning',created_at:stamp,read:false}],history:[]},stores:stores.map(store=>({...store,name:store.name+' '+long})),busy:false,onConnections:noop,onAutomation:noop,onHome:noop})],
   ['Память',render(Rules,{items:[],products:[product],owner:true,onRefresh:asyncNoop,onPropose:asyncNoop,onDelete:noop})],
   ['Библиотека ответов',render(Library,{})],['AI Skills',render(Skills,{})],
   ['Настройки',settings('connections',connection)],['Настройки',settings('automation',render(Automation,{schedule,onSave:asyncNoop}))],
@@ -399,6 +399,22 @@ test('redesigned workspace stays inside the viewport with real controls and long
       check(analytics.querySelectorAll('.analytics-kpi').length===4,label+' four overview metrics');
       check(analytics.querySelectorAll('.analytics-market-row').length===3,label+' all marketplace rows');
       check(analytics.querySelector('.feedback-panel-anchor')?.hidden,label+' no empty product panel');
+     }
+     const notifications=body.querySelector('.notification-center');
+     if(notifications){
+      const overview=notifications.querySelector('.notification-overview');
+      check(Boolean(overview),label+' notification status exists');
+      for(const node of notifications.querySelectorAll('.notification-overview,.notification-toolbar,.notification-incident')){
+       const bounds=rect(node);
+       check(inside(bounds,rect(notifications)),label+' notification block contained '+node.className);
+       check(node.scrollWidth<=node.clientWidth+2,label+' notification block horizontal overflow '+node.className);
+       for(const child of node.children){
+        const r=rect(child);
+        check(inside(r,bounds)&&r.top>=bounds.top-2&&r.bottom<=bounds.bottom+2,label+' notification child contained '+child.className);
+       }
+      }
+      check(notifications.querySelectorAll('.notification-incident').length===2,label+' two active incidents');
+      check(notifications.querySelector('.notification-active-list').firstElementChild.classList.contains('critical'),label+' critical incident first');
      }
      const activity=body.querySelector('.home-incoming');
      if(activity){

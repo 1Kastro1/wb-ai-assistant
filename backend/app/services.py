@@ -1632,6 +1632,7 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
         else:
             job = db.scalar(select(Publication).where(Publication.review_id == review.id))
             from .publication_reconciliation import record_outcome
+            publication_error = None
             try:
                 store = db.get(StoreProfile, review.wb_account_id)
                 provider = provider_for(store) if store else None
@@ -1640,11 +1641,16 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
                 status = record_outcome(db, job, review, evidence)
                 results.append({'review_id': review.id, 'status': status})
             except ValueError as error:
+                publication_error = error
                 status = record_outcome(db, job, review, error=error)
                 results.append({'review_id': review.id, 'status': status,
                     'message': 'Отправка ожидает безопасного повтора.' if status == 'retryable' else
                     'Маркетплейс отклонил отправку.' if status == 'rejected' else
                     'Сверяем результат с маркетплейсом; повторная отправка исключена.'})
+            if scheduled_job_id:
+                from . import notification_center
+                notification_center.safely(db, notification_center.publication_access_outcome,
+                                           review.wb_account_id, status, publication_error)
         db.commit()
     action.status = 'completed' if all(x['status'] in ('SIMULATED', 'published') for x in results) else 'needs_review'
     action.result = {'items': results, 'test_mode': test, 'confirmed_by': actor_id, 'confirmed_at': now()}
