@@ -28,6 +28,15 @@ test('review heading shows automation status without a manual publication action
 test('reviews workspace does not mount manual bulk publication, and answer tabs retain their styles',()=>{
  const page=fs.readFileSync('app/page.tsx','utf8');
  assert.doesNotMatch(page,/BulkWbPublish|<ReviewHeader[^\n]*actions=/);
- assert.match(page,/<ReviewHeader[^\n]*automation=\{autoReplies\}/);
+ assert.match(page,/<ReviewHeader[^\n]*automation=\{reviewAutomation\}/);
  assert.match(fs.readFileSync('app/ReviewAnswerTabs.tsx','utf8'),/import ['"]\.\/wb-publication\.css['"]/);
+});
+
+test('question schedule is distinct from review schedule; unknown and disabled are not green',()=>{
+ const render=props=>renderToStaticMarkup(React.createElement(Header,{kind:'questions',count:0,total:null,...props}));
+ assert.match(render({automation:{enabled:true,state:'running'},publicationState:'enabled'}),/Автоответы: обрабатывают вопросы/);
+ assert.match(render({automation:{},loading:true}),/Автоответы: проверяем состояние/);
+ assert.doesNotMatch(render({automation:{}}),/feedback-status on/);
+ assert.match(render({automation:{enabled:true,state:'running'},assistantEnabled:false}),/Автоответы: ассистент выключен/);
+ assert.match(render({automation:{enabled:false,state:'running'}}),/Автоответы: на паузе/);
 });

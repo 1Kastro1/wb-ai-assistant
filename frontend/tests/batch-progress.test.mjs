@@ -77,3 +77,11 @@ test('full counters do not announce completion before server completes the job',
  assert.equal(batchStage(job('one','interrupted')), 'Подготовка прервана');
  assert.equal(batchStage(job('one','cancelled')), 'Подготовка остановлена');
 });
+
+test('question progress is independent from review jobs and other stores',()=>{
+ const review=job('review','running');
+ const question={...job('question','running'),kind:'question_drafts'};
+ const other={...question,id:'other',result:{account_id:'other'}};
+ assert.equal(batchProgressJob([review,other,question],'shop',null,'question_drafts'),question);
+ assert.equal(batchProgressJob([review,other],'shop',null,'question_drafts'),null);
+});

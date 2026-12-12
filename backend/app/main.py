@@ -1103,13 +1103,29 @@ def auto_replies_status(db,auth=None):
     if enabled:
         last_run = float(schedule.get(f'last_drafts:{account_id}', schedule.get('last_drafts', time.time())))
         next_run_at = int((last_run + max(1, int(schedule.get('drafts_hours', 6))) * 3600) * 1000)
+    # Both inboxes already poll this endpoint. Include the independent question
+    # schedule without adding another network request or changing any settings.
+    question_enabled = bool(schedule.get('enabled') and schedule.get('question_drafts_enabled'))
+    question_hours = max(1, int(schedule.get('question_drafts_hours', 6)))
+    question_last = float(schedule.get(f'last_question_drafts:{account_id}',
+                          schedule.get('last_question_drafts', 0) if account_id == 'owner' else 0))
     return {
+        'account_id': account_id,
         'enabled': enabled,
         'state': current_job.status if enabled and current_job else ('active' if enabled else 'paused'),
         'interval_hours': max(1, int(schedule.get('drafts_hours', 6))),
         'next_run_at': next_run_at,
         'current_job': public(current_job) if current_job else None,
         'last_job': public(last_job) if last_job else None,
+        'questions': {
+            'enabled': question_enabled,
+            'interval_hours': question_hours,
+            'next_run_at': int(max(time.time(), question_last + question_hours * 3600) * 1000) if question_enabled else None,
+        },
+        'publication_scope': {
+            'questions': bool(schedule.get('publication_questions', True)),
+            'reviews': bool(schedule.get('publication_reviews', True) or schedule.get('publication_low_ratings')),
+        },
     }
 
 
