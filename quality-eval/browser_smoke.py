@@ -29,7 +29,8 @@ def main():
         nav=page.get_by_role('navigation',name='Разделы приложения')
         expect(nav).to_be_visible(timeout=90000)
         nav.get_by_role('button',name='Библиотека ответов',exact=True).click()
-        page.get_by_role('tab',name='Шаблоны',exact=True).click()
+        # Library navigation uses pressed buttons, not ARIA tabs.
+        page.get_by_role('group',name='Разделы библиотеки').get_by_role('button',name='Шаблоны',exact=True).click()
         page.get_by_text('Похожие шаблоны ответов',exact=True).click()
         with page.expect_response(lambda r:'/api/review-library/similarity?kind=templates' in r.url) as reply:
             page.get_by_role('button',name='Найти похожие',exact=True).click()
