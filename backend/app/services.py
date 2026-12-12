@@ -850,10 +850,21 @@ async def generate_question_draft(db, question, instruction='', *, catalog_only=
     local_quality = assess(local_reply) if local_reply else None
     if local_quality and not local_quality['passed']:
         local_reply = None
-    assortment = assortment_question_answer(db,question,product,trusted_product_facts) if not (catalog_only or local_reply or production_reply or analysis['buyer_asks_about_money'] or (intent == 'совместимость' and (vehicle_identifiers(question.text) or oem_numbers(question.text)))) else None
+    from . import question_research as official
+    researched = None
+    research_context = None
+    topic = official.kind(question, product) if not (production_reply or local_reply or analysis['buyer_asks_about_money']) else ''
+    if topic:
+        started = time.monotonic()
+        research_context = official.proof_key(question,product)
+        researched = await official.prepare(db, question, product, topic)
+        web_seconds = time.monotonic() - started
+        sources.extend(researched['facts'])
+        verified_facts += researched['facts']
+    assortment = assortment_question_answer(db,question,product,trusted_product_facts) if not (researched or catalog_only or local_reply or production_reply or analysis['buyer_asks_about_money'] or (intent == 'совместимость' and (vehicle_identifiers(question.text) or oem_numbers(question.text)))) else None
     if assortment:
         sources.extend(assortment['sources']);intent=assortment['intent']
-    if not (assortment or production_reply) and intent == 'применение' and not has_usage_instruction(verified_facts):
+    if not (researched or assortment or production_reply or local_reply) and intent == 'применение' and not has_usage_instruction(verified_facts):
         web_started = time.monotonic()
         try:
             found = cached_web_instruction_sources(product) or await asyncio.wait_for(web_research.search_instructions(product, db), timeout=8)
@@ -872,7 +883,7 @@ async def generate_question_draft(db, question, instruction='', *, catalog_only=
         if item.existing_answer:
             examples.append({'question': item.text, 'answer': item.existing_answer})
     candidates = []
-    fitment = fitment_answer(db, question, product) if not (assortment or production_reply) and intent == 'совместимость' and (re.search(r'фильтр|колодк|свеч|диск|амортиз|ремень|подшип|рычаг|радиатор|автомоб|стартер|генератор|суппорт|сцеплен|катушк|сошк|рулев|наконечник|шаров', product.name, re.I) or vehicle_identifiers(question.text) or oem_numbers(question.text)) else None
+    fitment = fitment_answer(db, question, product) if not (researched or assortment or production_reply or local_reply) and intent == 'совместимость' and (re.search(r'фильтр|колодк|свеч|диск|амортиз|ремень|подшип|рычаг|радиатор|автомоб|стартер|генератор|суппорт|сцеплен|катушк|сошк|рулев|наконечник|шаров', product.name, re.I) or vehicle_identifiers(question.text) or oem_numbers(question.text)) else None
     if fitment and fitment['status']=='NEEDS_CATALOG' and internet_fitment_enabled(db, question.wb_account_id):
         from .internet_fitment import research_question
         web_started=time.monotonic()
@@ -886,7 +897,7 @@ async def generate_question_draft(db, question, instruction='', *, catalog_only=
     voltage = battery_voltage_answer(question, product)
     if voltage:
         sources.append(voltage['source'])
-    uses_model = not (local_reply or production_reply or analysis['buyer_asks_about_money'] or voltage or fitment or assortment)
+    uses_model = not (researched or local_reply or production_reply or analysis['buyer_asks_about_money'] or voltage or fitment or assortment)
     model_started = time.monotonic()
     try:
         if uses_model:
@@ -899,7 +910,7 @@ async def generate_question_draft(db, question, instruction='', *, catalog_only=
                 'previous_answer': existing.text[:600] if existing else '', 'owner_instruction': instruction,
             }, context_memories, [{'text': fact.get('text', ''), 'kind': fact.get('kind', '')} for fact in verified_facts])
             seconds = cpu_request_seconds(messages, minimum=QUESTION_GENERATION_SECONDS)
-        candidates = [] if (local_reply or production_reply) else [official_support_reply()] if analysis['buyer_asks_about_money'] else [fitment['text']] if fitment else [voltage['answer']] if voltage else [assortment['answer']] if assortment else await skills.run_async(
+        candidates = [] if (researched or local_reply or production_reply) else [official_support_reply()] if analysis['buyer_asks_about_money'] else [fitment['text']] if fitment else [voltage['answer']] if voltage else [assortment['answer']] if assortment else await skills.run_async(
             'model_generation', GenerationBudget(seconds).run, lambda: ollama.reply_variants(messages, 1, timeout_seconds=seconds))
     except Exception as error:
         fallback_reason = 'timeout' if isinstance(error, TimeoutError) else 'unavailable'
@@ -919,6 +930,9 @@ async def generate_question_draft(db, question, instruction='', *, catalog_only=
     elif local_reply:
         reply, quality, model = local_reply, local_quality, 'question-template-1.0'
         quality['selection_note'] = 'Использован проверенный шаблон для простого вопроса'
+    elif researched:
+        reply, quality, model = validate_reply(researched['answer']), assess(researched['answer']), official.MODEL
+        quality['selection_note'] = 'Подбор ответа по официальным источникам'
     elif fitment and not analysis['buyer_asks_about_money']:
         reply = validate_reply(fitment['text'])
         quality = {'score':100 if fitment['status'] in ('FIT','ALTERNATIVE','UNAVAILABLE','NEEDS_VIN') else 0,'passed':fitment['status'] in ('FIT','ALTERNATIVE','UNAVAILABLE','NEEDS_VIN'),'issues':[] if fitment['status'] in ('FIT','ALTERNATIVE','UNAVAILABLE','NEEDS_VIN') else ['Нужна проверка по каталогу'],'sources':fitment['sources'],'intent_label':intent,'fitment':fitment}
@@ -949,8 +963,8 @@ async def generate_question_draft(db, question, instruction='', *, catalog_only=
     adjusted, rule_quality = await skills.run_async('policy_checker', enforce_owner_rules,
         reply, question, product, memories, verified_facts,
         assess,
-        protected=bool(fitment), instruction=instruction, local_only=bool(local_reply),
-        background_heavy=bool(uses_model or production_reply), defer_semantic=fallback_reason in ('timeout', 'unavailable'))
+        protected=bool(fitment or researched), instruction=instruction, local_only=bool(local_reply),
+        background_heavy=bool(uses_model or production_reply or researched), defer_semantic=fallback_reason in ('timeout', 'unavailable'))
     if adjusted != reply:
         reply = validate_reply(mask_vin(adjusted))
         if not fitment:
@@ -958,17 +972,42 @@ async def generate_question_draft(db, question, instruction='', *, catalog_only=
             rechecked['passed'] = bool(quality['passed'] and rechecked['passed'])
             quality.update(rechecked)
     attach_rule_quality(quality, rule_quality)
-    route = 'fallback' if model.startswith('question-safety') else 'model' if uses_model else 'rules'
+    route = 'fallback' if model.startswith('question-safety') else 'model' if uses_model or researched else 'rules'
     from .confirmed_reply_repair import repair as repair_confirmed
     reply, quality = await repair_confirmed(
-        question, product, reply, quality, memories, verified_facts, assess, protected=bool(fitment))
-    from .reply_supervisor import observe
-    await observe(skills, question, reply, verified_facts, quality)
+        question, product, reply, quality, memories, verified_facts, assess, protected=bool(fitment or researched))
+    if researched:
+        check_started = time.monotonic()
+        grounded = await official.verify(question, product, reply, researched, memories)
+        db.refresh(question);db.refresh(product)
+        grounded = grounded and research_context == official.proof_key(question,product)
+        model_seconds += time.monotonic() - check_started
+        if grounded and 'ответить именно на заданный вопрос' in quality.get('issues', []):
+            # The evidence-specific verifier checks relevance even when Russian
+            # word inflections and translated manufacturer terminology differ.
+            quality['issues'].remove('ответить именно на заданный вопрос')
+            relevance=quality.get('breakdown', {}).get('relevance', {})
+            quality['score']=min(100,quality['score']+25-relevance.get('score',0))
+            relevance['score']=25
+        quality['passed'] = bool(grounded and not quality.get('issues') and quality.get('score',0)>=90
+                                 and (quality.get('owner_rules') or {}).get('passed',True))
+        if not grounded:
+            if researched['status']=='candidate':
+                reply=validate_reply(official.safe_result(topic,{},'verification_failed')['answer'])
+            quality['score'] = min(quality.get('score',0), 89)
+            quality.setdefault('issues',[]).append('Требуется подтверждение ответа по официальным источникам')
+        quality['question_research'] = official.record(question,product,reply,researched,grounded)
+        quality['analysis_summary'] = 'Официальные источники сопоставлены с вопросом; проверен итоговый текст.'
+    else:
+        from .reply_supervisor import observe
+        await observe(skills, question, reply, verified_facts, quality)
     skills.save(quality, model, route)
     quality['timing'] = {'total_seconds': round(time.monotonic() - question_started, 3), 'web_seconds': round(web_seconds, 3), 'model_seconds': round(model_seconds, 3), 'route': route, 'fallback_reason': (fallback_reason or 'quality') if route == 'fallback' else ''}
     quality['candidates_evaluated'] = len(checked)
     quality['policy_version'] = POLICY_VERSION
-    quality['analysis_summary'] = f'Определён тип вопроса: {intent}. Ответ проверен на соответствие вопросу, подтверждённым фактам и правилам безопасности.'
+    quality['analysis_summary'] = (('Проверено по официальным источникам.' if quality['question_research']['status']=='verified'
+                                    else 'Не удалось подтвердить ответ по официальным источникам; запланирована повторная проверка.')
+                                   if researched else f'Определён тип вопроса: {intent}. Ответ проверен на соответствие вопросу, подтверждённым фактам и правилам безопасности.')
     db.refresh(question)
     if question.is_answered:
         raise ValueError('Вопрос изменился во время генерации')
@@ -987,7 +1026,7 @@ async def generate_question_draft(db, question, instruction='', *, catalog_only=
     from .confirmed_reply_repair import repair_pending
     from .rule_retry import enqueue, technical_check
     from .feedback_repair import findings
-    needs_repair = repair_pending(quality) or bool(not quality.get('fitment') and findings(
+    needs_repair = repair_pending(quality) or bool(not quality.get('fitment') and not researched and findings(
         quality, {'issues': quality.get('text_issues')}))
     if needs_repair or technical_check(quality):
         db.flush()
@@ -1491,6 +1530,9 @@ def propose_publish(db, review_ids):
             if semantic_issues:
                 raise ValueError('Ответ не соответствует отзыву: ' + '; '.join(semantic_issues))
         if is_question:
+            from .question_research import publication_issue as official_publication_issue
+            if issue := official_publication_issue(review, product, draft):
+                raise ValueError(issue)
             from .fitment_catalog import uniqom_publication_issue
             if issue := uniqom_publication_issue(db, review, product, draft):
                 raise ValueError(issue)
@@ -1587,6 +1629,9 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
         question = review.marketplace.endswith('_question')
         product = db.get(Product, review.product_id)
         if question:
+            from .question_research import publication_issue as official_publication_issue
+            if issue := official_publication_issue(review, product, draft):
+                raise ValueError(issue)
             from .fitment_catalog import uniqom_publication_issue
             if issue := uniqom_publication_issue(db, review, product, draft):
                 raise ValueError(issue)
