@@ -217,7 +217,7 @@ class WorkbenchTests(unittest.TestCase):
 
     def test_question_generation_records_timing_and_model_unavailability(self):
         with self.factory() as db:
-            with patch('app.services.ollama.reply_variants',new=AsyncMock(side_effect=ValueError('Offline'))),patch('app.services.web_research.search_instructions',new=AsyncMock(return_value=[])):
+            with patch('app.question_research.kind', return_value=''), patch('app.services.ollama.reply_variants',new=AsyncMock(side_effect=ValueError('Offline'))),patch('app.services.web_research.search_instructions',new=AsyncMock(return_value=[])):
                 result=asyncio.run(main.generate_draft(db,'question'))
             self.assertEqual(result['quality']['timing']['route'],'fallback')
             self.assertEqual(result['quality']['timing']['fallback_reason'],'unavailable')
