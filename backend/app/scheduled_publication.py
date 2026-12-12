@@ -193,6 +193,9 @@ def eligibility_reason(db, review, draft, schedule):
     if not saved_rule_quality(draft.text, rules, quality.get('owner_rules'), review=review)['passed']:
         return EVIDENCE_STALE if not question and enabled(schedule, review.marketplace) else 'Сначала проверьте ответ по актуальным правилам.'
     if question:
+        from .question_research import publication_issue as official_publication_issue
+        if issue := official_publication_issue(review, product, draft):
+            return issue
         from .fitment_catalog import uniqom_publication_issue
         if issue := uniqom_publication_issue(db, review, product, draft):
             return issue
