@@ -134,7 +134,10 @@ def _insert_draft(db, review, draft):
     # The manual editor locks this same review. The unique setting key also
     # guards concurrent inserts and never replaces an existing complaint.
     stmt = insert(table).values(key='review-complaint:' + review.id, value=draft)
-    return bool(db.execute(stmt.on_conflict_do_nothing(index_elements=[table.c.key])).rowcount)
+    # psycopg may report rowcount=-1 for INSERT; only a returned key
+    # proves that this transaction actually inserted the record.
+    result = db.execute(stmt.on_conflict_do_nothing(index_elements=[table.c.key]).returning(table.c.key))
+    return result.scalar_one_or_none() is not None
 
 
 def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_SIZE):
