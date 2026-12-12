@@ -86,7 +86,7 @@ def recovery_store(db, store_id):
     return None
 
 
-def enqueue_missing_review_recovery(db, schedule, store, current):
+def enqueue_missing_review_recovery(db, schedule, store, current, *, during_refresh=False):
     """Bounded extra draft batch between the normal generation intervals.
 
     Called under the existing schedule transaction. The per-store probe is
@@ -101,7 +101,10 @@ def enqueue_missing_review_recovery(db, schedule, store, current):
         return False
     if pending(db, 'drafts', store.id, archive=False):
         return False
-    key = f'last_autonomy_draft_probe:{store.id}'
+    # A full history refresh has a separate cursor/cadence. It can take days,
+    # and must not suppress the recovery of missing complaint drafts.
+    key = (f'last_autonomy_negative_refresh_probe:{store.id}' if during_refresh
+           else f'last_autonomy_draft_probe:{store.id}')
     if current - float(schedule.get(key, 0)) < AUTONOMOUS_RECOVERY_SECONDS:
         return False
     schedule[key] = current
@@ -110,11 +113,17 @@ def enqueue_missing_review_recovery(db, schedule, store, current):
     # old-dated reviews imported late. Do not retry an already answered,
     # reserved, or unsupported marketplace item.
     query = (select(Review.id, Review.created_at).outerjoin(Draft, Draft.review_id == Review.id)
-        .where(*missing_review_conditions(store.id, store.provider),
-               or_(Review.created_at >= since, Review.received_at >= received_since)))
+        .where(*missing_review_conditions(store.id, store.provider)))
+    all_negative_history = bool(during_refresh and schedule.get('drafts_all_history'))
+    if during_refresh:
+        from .negative_review_priority import textual_negative
+        query = query.where(textual_negative())
+    if not all_negative_history:
+        query = query.where(or_(Review.created_at >= since, Review.received_at >= received_since))
     # Rotate through the eligible backlog so persistent failures in one
     # batch cannot prevent the remaining reviews from receiving a turn.
-    cursor_key = f'autonomy_draft_probe_cursor:{store.id}'
+    cursor_key = (f'autonomy_negative_refresh_cursor:{store.id}' if during_refresh
+                  else f'autonomy_draft_probe_cursor:{store.id}')
     cursor = schedule.get(cursor_key)
     bounded = query.order_by(Review.created_at.asc(), Review.id.asc()).limit(AUTONOMOUS_RECOVERY_LIMIT)
     if isinstance(cursor, list) and len(cursor) == 2 and all(isinstance(value, str) for value in cursor):
@@ -131,8 +140,10 @@ def enqueue_missing_review_recovery(db, schedule, store, current):
     db.add(Job(id=str(uuid4()), kind='drafts', priority=250, result={
         'account_id':store.id, 'scheduled':True, 'fresh_reviews':True,
         'autonomy_missing_draft_recovery':True, 'selected_ids':[row.id for row in rows],
-        'since':since, 'received_since':received_since,
-        'message':'Автономный повтор подготовки отсутствующих черновиков'}))
+        'since':'' if all_negative_history else since, 'received_since':received_since,
+        'negative_refresh_recovery':during_refresh,
+        'message':('Подготовка отсутствующих ответов на отзывы 1–3★ с текстом'
+                   if during_refresh else 'Автономный повтор подготовки отсутствующих черновиков')}))
     return True
 
 
@@ -150,8 +161,9 @@ def enqueue_generation(db, schedule, store, kind, current):
     if pending(db, kind, store.id, archive=False):
         return False
     if current - last < max(1, int(hours)) * 3600:
-        if kind == 'drafts' and not refreshing:
-            return enqueue_missing_review_recovery(db, schedule, store, current)
+        if kind == 'drafts':
+            return enqueue_missing_review_recovery(db, schedule, store, current,
+                                                   during_refresh=bool(refreshing))
         return False
     result = {'account_id': store.id, 'scheduled': True,
               'message': 'Плановая подготовка ответов на вопросы' if kind == 'question_drafts' else 'Плановая подготовка ответов на отзывы'}

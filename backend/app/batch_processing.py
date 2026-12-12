@@ -4,9 +4,10 @@ import inspect
 import re
 import time
 import httpx
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, func, or_, case
 from sqlalchemy.exc import OperationalError
-from .db import Session, Job, Review, Draft, GenerationOutcome, Memory, now, IS_SQLITE
+from .db import Session, Job, Review, Draft, GenerationOutcome, Memory, StoreProfile, now, IS_SQLITE
+from .negative_review_priority import NEGATIVE_BURST, textual_negative
 from . import rule_execution
 from .generation_control import FastPathUnavailable, GenerationBusy, ReviewSkipped, batch_context
 
@@ -101,6 +102,12 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
     last_draft = None
     support = inspect.signature(generate).parameters
     fast_supported = not single and not questions and 'fast_only' in support
+    with session_factory() as db:
+        from .review_autonomy import active as autonomous_active
+        store = db.get(StoreProfile, account)
+        prioritize_negative = bool(not single and not questions and not initial.get('manual_batch')
+                                   and store and autonomous_active(db, store.provider))
+    negative_streak = min(NEGATIVE_BURST, max(0, int(initial.get('negative_text_streak', 0))))
 
     # Older workers counted reviews answered elsewhere as failures. Reclassify
     # only IDs whose current state proves that work is no longer needed.
@@ -154,6 +161,7 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
                           'retries': retries, 'retrying': len(retries), 'current_reviews': running,
                           'remaining': remaining, 'updated_at': now(), 'queue_version': 2,
                           'accounted_outcomes': accounted_outcomes, 'accounted_attention': accounted_attention,
+                          'negative_text_streak': negative_streak,
                           'message': 'Подготовка ответов продолжается на сервере'}
             job.progress = min(99, round(done / max(1, total) * 100))
             db.commit()
@@ -167,11 +175,20 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
                 candidate = candidate.where(Review.id.not_in(busy + waiting))
             if fast_supported:
                 candidate = candidate.where(fast_condition(), Review.id.not_in(slow_ids)) if lane == 'fast' else candidate.where(or_(~fast_condition(), Review.id.in_(slow_ids)))
-            review = db.scalar(candidate.order_by(Review.created_at.desc(), Review.id).limit(1))
+            order = []
+            if prioritize_negative and lane == 'model':
+                # Reserve three turns for textual complaints, then one for
+                # other work. Persist across cooperative queue yields.
+                negative = textual_negative()
+                ordinary_turn = negative_streak >= NEGATIVE_BURST
+                order.append(case((negative, int(ordinary_turn)), else_=int(not ordinary_turn)))
+            review = db.scalar(candidate.order_by(*order, Review.created_at.desc(), Review.id).limit(1))
             if not review:
                 return None
+            from .review_context import buyer_message
             return {'review_id': review.id, 'rating': review.rating, 'created_at': review.created_at,
-                    'started_at': now(), 'lane': lane}
+                    'started_at': now(), 'lane': lane,
+                    'textual_negative': bool(1 <= review.rating <= 3 and buyer_message(review).strip())}
 
     async def generate_one(info):
         token = batch_context.set({'job_id': job_id, 'requested_by': initial.get('requested_by', ''), 'interactive':single})
@@ -291,6 +308,8 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
                     # must not stop either generation lane while it awaits I/O.
                     info = next_review(lane)
                     if info:
+                        if prioritize_negative and lane == 'model':
+                            negative_streak = min(NEGATIVE_BURST, negative_streak + 1) if info['textual_negative'] else 0
                         active[lane] = (asyncio.create_task(generate_one(info)), info)
                         started_any = True
             if started_any:
