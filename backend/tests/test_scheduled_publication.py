@@ -419,13 +419,16 @@ def test_all_markets_can_be_paused_and_unknown_provider_is_rejected(client,ready
 
 
 @pytest.mark.parametrize('store', ['owner', 'oz', 'ya'])
-def test_recheck_delivers_exact_low_rating_revision_without_waiting_for_schedule(client, ready, store, monkeypatch):
+@pytest.mark.parametrize('autonomous', [False, True])
+def test_recheck_delivers_exact_low_rating_revision_without_waiting_for_schedule(client, ready, store, monkeypatch, autonomous):
     from app.draft_audit import recheck_step
     from app.owner_reply_policy import fingerprint
     from app.pipeline_metrics import approval_delivery_latency
 
+    monkeypatch.setattr('app.model_router.SUPERVISOR_MODEL', '')
     enable(client, publication_reviews=False, publication_questions=False,
-           publication_low_ratings=True, publication_all_low_ratings=True)
+           publication_low_ratings=True, publication_all_low_ratings=True,
+           enabled=True, drafts_enabled=True, autonomous_reviews=autonomous)
     rid = store + 'review'
     with Session() as db:
         for job in db.scalars(select(Job)):
@@ -448,6 +451,12 @@ def test_recheck_delivers_exact_low_rating_revision_without_waiting_for_schedule
     monkeypatch.setattr(services, 'assess_reply', lambda *_a, **_k: {'passed': True, 'issues': []})
     asyncio.run(recheck_step('check-low'))
     with Session() as db:
+        review, draft = db.get(Review, rid), db.get(Draft, rid)
+        from app.review_autonomy import evidence_key
+        product = db.get(Product, review.product_id)
+        rules = services.matching_owner_rules(db, product)
+        facts = services.review_verified_facts(db, review, product, rules)
+        assert draft.quality['delivery_evidence_key'] == evidence_key(review, product, rules, facts, draft.text)
         job = db.scalar(select(Job).where(Job.kind == automatic.KIND, Job.status == 'queued'))
         assert job is not None and job.result['priority_reviews'] == {rid: 9}
         assert job.result['priority_only']
@@ -502,3 +511,56 @@ def test_minion_retains_delivery_recheck_instead_of_marking_verified(client,read
         assert db.get(Job,job_id).result.get('verified',0)==0
         assert db.get(Draft,'ownerreview').revision==9
     assert not ready
+
+
+@pytest.mark.parametrize('case', ['stale_context', 'partial', 'independent_required'])
+def test_autonomous_recheck_does_not_bypass_remaining_gates(client, ready, monkeypatch, case):
+    from app.draft_audit import recheck_step
+    from app.owner_reply_policy import fingerprint
+    from app.review_context import context_proof, STALE_CONTEXT
+    from app.review_autonomy import INDEPENDENT_REQUIRED
+    monkeypatch.setattr('app.model_router.SUPERVISOR_MODEL',
+                        'gemma3:4b' if case == 'independent_required' else '')
+    enable(client, enabled=True, drafts_enabled=True, autonomous_reviews=True,
+           publication_reviews=False, publication_questions=False,
+           publication_low_ratings=True, publication_all_low_ratings=True)
+    with Session() as db:
+        for job in db.scalars(select(Job)):
+            job.status = 'completed'
+        review, draft = db.get(Review, 'ownerreview'), db.get(Draft, 'ownerreview')
+        review.rating, review.status = 2, 'manual_review'
+        review.text = 'Не оправдало ожиданий'
+        draft.text = draft.original = 'Добрый день! Спасибо за отзыв. Сожалеем, что покупка не оправдала Ваших ожиданий.'
+        draft.quality = {'passed': False, 'delivery_evidence_key': 'obsolete'}
+        db.add(Job(id='check-gate', kind='draft_recheck', result={
+            'account_id': 'owner', 'draft_ids': [draft.id], 'check_only': True}))
+        db.commit()
+
+    async def verify(answer, review, product, rules, facts, assess, **kwargs):
+        proof = {'fingerprint': fingerprint(rules), 'checked': True,
+                 'passed': True, 'issues': [],
+                 'review_context_proof': context_proof(review, answer)}
+        if case == 'stale_context':
+            proof['review_context_proof'] = 'obsolete'
+        elif case == 'partial':
+            proof.update(checked=False, passed=False, continuation=True,
+                         issues=['Проверка продолжается'])
+        return answer, proof
+
+    monkeypatch.setattr('app.owner_reply_policy.enforce_owner_rules', verify)
+    monkeypatch.setattr(services, 'assess_reply', lambda *_a, **_k: {'passed': True, 'issues': []})
+    asyncio.run(recheck_step('check-gate'))
+    with Session() as db:
+        review, draft = db.get(Review, 'ownerreview'), db.get(Draft, 'ownerreview')
+        schedule = setting(db, 'automation_schedule')
+        if case == 'independent_required':
+            assert draft.quality.get('delivery_evidence_key')
+            assert automatic.eligibility_reason(db, review, draft, schedule) == INDEPENDENT_REQUIRED
+        else:
+            assert not draft.quality.get('delivery_evidence_key')
+            if case == 'stale_context':
+                assert automatic.eligibility_reason(db, review, draft, schedule) == STALE_CONTEXT
+            else:
+                assert not draft.quality['passed']
+        assert not db.scalar(select(Job.id).where(Job.kind == automatic.KIND, Job.status == 'queued'))
+    assert ready == []
