@@ -25,6 +25,7 @@ function MarketProcess({group,onAttention}:{group:Row;onAttention?:(id:string)=>
    <button type="button" onClick={()=>onAttention?.(group.id)} disabled={!onAttention} title="Открыть отзывы, требующие внимания"><strong>{n(c.personal)}</strong><span>Внимание ↗</span></button>
   </div>}
   {activeStages.length>0&&<div className="process-current"><i aria-hidden="true"/>Сейчас: {activeStages.join(', ')}</div>}
+  <div className="process-speed" title="Медиана времени от получения отзыва до подтверждённой публикации. Только измеренные ответы."><span>От получения до публикации</span><strong>{group.delivery_latency?.samples>0?duration(group.delivery_latency.p50_seconds):'—'}</strong><small>{group.delivery_latency?.samples>0?'Медиана · '+n(group.delivery_latency.samples)+' измерений':'Пока нет измерений'}</small></div>
   <p className={'process-movement '+(slow?'slow':'')} title={movement?time(movement):undefined}>{movement?<>Последний результат: <b>{relativeTime(movement)}</b></>:'Пока нет результата'}{slow&&<small>Давно нет нового результата.</small>}</p>
   {c&&<details className="process-details"><summary>Подробнее <span aria-hidden="true">⌄</span></summary>
    <div className="process-stages" aria-label="Этапы обработки">{workStages.map(([key,label]:string[])=>{const s=stageStatus(group,key);return <div className={'is-'+s.tone} key={key}><span className="process-stage-dot"/><b>{label}</b><small>{s.label}</small></div>})}</div>

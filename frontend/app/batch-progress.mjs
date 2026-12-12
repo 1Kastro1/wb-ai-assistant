@@ -1,7 +1,7 @@
 /** Restore server-owned progress independently of browser storage or page selection. */
 /** @param {any[]} items @param {string} storeId @param {any} current */
-export function batchProgressJob(items, storeId, current = null) {
- const scoped = items.filter(job => job.kind === 'drafts' && job.result?.account_id === storeId);
+export function batchProgressJob(items, storeId, current = null, kind = 'drafts') {
+ const scoped = items.filter(job => job.kind === kind && job.result?.account_id === storeId);
  const active = job => ['queued', 'running'].includes(job.status);
  const allReviews = job => !job.result?.selected_ids?.length && !job.result?.since;
  const full = scoped.filter(job => active(job) && allReviews(job));

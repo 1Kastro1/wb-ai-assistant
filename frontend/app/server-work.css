@@ -90,3 +90,9 @@
   .server-work .work-overview-totals>div:nth-child(n+3) {border-top:1px solid #e8e5f1}
 }
 @media(max-width:360px){.server-work .market-process{padding:12px}.server-work .process-mini-stats{gap:4px}}
+
+/* Measured delivery time is a result, not a technical detail. */
+.server-work .process-speed{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;padding:11px 12px;margin:6px 0 11px;background:#f6f7fb;border:1px solid #e8eaf2;border-radius:11px;min-width:0}
+.server-work .process-speed>span{font-size:11px;line-height:1.4;color:#687387;overflow-wrap:anywhere}
+.server-work .process-speed strong{font-size:14px;color:#40385e;font-variant-numeric:tabular-nums;white-space:nowrap}
+.server-work .process-speed small{grid-column:1 / -1;font-size:10px;color:#788196;overflow-wrap:anywhere}
