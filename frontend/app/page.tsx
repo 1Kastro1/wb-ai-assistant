@@ -1,6 +1,5 @@
 'use client';
-import ProductFeedbackInsights from './ProductFeedbackInsights';
-import InternetFitment from './InternetFitment';
+import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState, FormEvent } from 'react';
 import {api,apiAudio,apiDownload,setCsrf} from './client';
 import {createAudioCapture,speechChunks,wavFromAudio} from './voice-utils';
@@ -8,7 +7,6 @@ import CrossCatalog from './CrossCatalog';
 import MarketplaceConnection from './MarketplaceConnection';
 import AddStorePanel from './AddStorePanel';
 import AppSidebar from './AppSidebar';
-import AiSkills from './AiSkills';
 import AppIcon from './AppIcon';
 import OperationsCenter from './OperationsCenter';
 import NotificationInbox from './NotificationInbox';
@@ -34,7 +32,6 @@ import ProductThumbnail from './ProductThumbnail';
 import MarketplaceOverview from './MarketplaceOverview';
 import AnalyticsStoreSummary from './AnalyticsStoreSummary';
 import ReviewCard,{GenerationProgress} from './ReviewCard';
-import ReviewComplaintsList from './ReviewComplaintsList';
 import {waitForDraftJob} from './draft-job.mjs';
 import './review-ui.css';
 import './design.css';
@@ -74,6 +71,12 @@ import './experience.css';
 import ScopeField from './ScopeField';
 import AccessEditor from './AccessEditor';
 import {publicationModeText,permissionLabel,scopeLabel} from './presentation.mjs';
+
+// Heavy, infrequently visited panels are loaded on demand, not in the initial workspace bundle.
+const ProductFeedbackInsights=dynamic(()=>import('./ProductFeedbackInsights'),{loading:()=> <SectionSkeleton title="Аналитика товаров"/>});
+const InternetFitment=dynamic(()=>import('./InternetFitment'),{loading:()=> <SectionSkeleton title="Подбор деталей"/>});
+const AiSkills=dynamic(()=>import('./AiSkills'),{loading:()=> <SectionSkeleton title="AI Skills"/>});
+const ReviewComplaintsList=dynamic(()=>import('./ReviewComplaintsList'),{loading:()=> <SectionSkeleton title="Жалобы"/>});
 
 type Row = Record<string, any>;
 async function syncJob(kind:string, onUpdate?: (job:Row)=>void, initialJob?:Row) {
@@ -502,7 +505,7 @@ export default function App() {
 
   return <div className="shell experience-shell"><WorkspaceBackdrop/><WorkspaceTransition section={page} store={stores.active||''} loading={sectionLoading}/>
     <AppSidebar user={currentUser} stores={stores} page={page} nav={nav} pending={pending} unread={notifications.active_count??0} busy={busy} onPage={(name)=>{setPage(name);setError('')}} onStore={(id)=>run(async()=>{if(!leaveSettings())return;await selectStore(id)})} onLogout={()=>void logoutAccount()}/>
-    <main className={"main "+(sectionLoading?"is-section-loading":"")}><WorkspaceTopbar page={page} approver={isRegistrationApprover} requestCount={registrationRequests.length} registrationError={registrationError} pending={pending} assistantEnabled={assistantEnabled} owner={currentUser.role==='owner'} busy={busy} unread={notifications.active_count??0} testMode={Boolean(security.test_mode)} safeMode={Boolean(security.safe_mode)} loggingOut={loggingOut} onTeam={()=>{setPage('Настройки');setSettingsTab('team')}} onApproval={()=>setApprovalOpen(true)} onAssistant={()=>run(toggleAssistant)} onNotifications={()=>{setPage('Уведомления');void run(async()=>setNotifications(await api('/notifications')))}} onLogout={()=>void logoutAccount()}/>
+    <main className={"main "+(sectionLoading?"is-section-loading":"")}><WorkspaceTopbar page={page} approver={isRegistrationApprover} requestCount={registrationRequests.length} registrationError={registrationError} pending={pending} assistantEnabled={assistantEnabled} owner={currentUser.role==='owner'} busy={busy} unread={notifications.active_count??0} testMode={security.test_mode===true} safeMode={security.safe_mode===true} modeKnown={currentUser.role==='owner'&&resourceTimes.security?.stale===false} realPublishEnabled={security.real_publish_enabled===true} loggingOut={loggingOut} onTeam={()=>{setPage('Настройки');setSettingsTab('team')}} onApproval={()=>setApprovalOpen(true)} onAssistant={()=>run(toggleAssistant)} onNotifications={()=>{setPage('Уведомления');void run(async()=>setNotifications(await api('/notifications')))}} onLogout={()=>void logoutAccount()}/>
       {busy && <div className="progress" role="status">Выполняем действие…</div>}{error && <div className="error alert" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}{notice && <div className="workspace-toast" role="status">{notice}<button aria-label="Закрыть уведомление" onClick={()=>setNotice('')}>×</button></div>}
       <div className="body" data-section={page} data-settings-tab={page==='Настройки'?settingsTab:undefined}>{sectionLoading&&<SectionSkeleton title={page==='Память'?'Правила ответов':page}/>}{sectionError&&<div className="generation-notice" role="status">{sectionError}<button onClick={()=>run(()=>refresh())}>Повторить загрузку</button></div>}
       {!assistantEnabled && ['Ассистент','Отзывы','Вопросы'].includes(page) && <section className="card" role="status"><h3>Подготовка ответов выключена</h3><p>Ассистент отключён владельцем. Генерация сейчас не выполняется.</p>{currentUser.role==='owner'?<button className="primary" disabled={busy} aria-busy={busy} onClick={()=>run(toggleAssistant)}>Включить ассистента</button>:<p className="muted">Владелец может включить его переключателем в верхней части страницы.</p>}</section>}
@@ -511,8 +514,8 @@ export default function App() {
 
       {page === 'Главная' && <section className="home-dashboard">
         <HomeWelcome busy={busy} onRefresh={()=>runWithResult(async()=>{setHomeChartRefresh(value=>value+1);await refresh()})}/>
-        <HomeIncoming refreshToken={homeChartRefresh} busy={busy} onOpenStore={(id,kind,answered)=>openHomeList(id,kind,answered?'answered':'all')}/>
         <OperationsCenter key={currentUser.role==='owner'?'all':stores.active} onAttention={busy?undefined:(id)=>openHomeList(id,'reviews','attention')} initial={system} allMarkets={currentUser.role==='owner'} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
+        <HomeIncoming refreshToken={homeChartRefresh} busy={busy} onOpenStore={(id,kind,answered)=>openHomeList(id,kind,answered?'answered':'all')}/>
       </section>}
 
       {page === 'Аналитика' && <section className="home-analytics analytics-workspace" id="store-analytics">

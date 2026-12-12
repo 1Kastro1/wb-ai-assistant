@@ -430,3 +430,16 @@ html[data-motion=off] .experience-shell *::after {animation:none!important;trans
 @container workspace-content (max-width:620px) {
  .shell.experience-shell .home-dashboard .experience-hero .home-welcome-actions {align-items:flex-start}
 }
+
+/* Use the existing final theme instead of another competing stylesheet. */
+.workspace-mobile-navigation {display:none}
+@media(max-width:900px) {
+  .shell.experience-shell .sidebar nav {display:block;overflow:visible;padding:0}
+  .shell.experience-shell .sidebar nav>button {display:none}
+  .shell.experience-shell .sidebar nav>.workspace-mobile-navigation {display:flex;align-items:center;gap:12px;width:100%;color:#fff;font-size:13px;font-weight:600}
+  .workspace-mobile-navigation select {flex:1;min-width:0;min-height:44px;padding:8px 12px;border:1px solid var(--exp-border);border-radius:10px;background:var(--exp-surface);color:var(--exp-text);font-size:16px}
+}
+.experience-topbar .publication-mode {display:inline-flex!important;align-items:center;white-space:normal;min-height:30px}
+.experience-topbar .publication-mode.is-blocked {color:#92400e;background:#fff2dc;border-color:#e9c48b}
+.experience-topbar .publication-mode.is-live {color:var(--exp-green);background:#e8f6ef;border-color:#b9dfcd}
+.experience-topbar .publication-mode.is-unknown {color:var(--exp-muted);background:var(--exp-bg);border-color:var(--exp-border)}

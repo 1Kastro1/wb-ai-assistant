@@ -1,13 +1,15 @@
 'use client';
 import AppIcon from './AppIcon';
 import LogoutButton from './LogoutButton';
+import {publicationBadge} from './presentation.mjs';
 
 type Props={
  page:string;approver:boolean;requestCount:number;registrationError:string;pending:number;
- assistantEnabled:boolean;owner:boolean;busy:boolean;unread:number;testMode:boolean;safeMode:boolean;loggingOut:boolean;
+ assistantEnabled:boolean;owner:boolean;busy:boolean;unread:number;testMode:boolean;safeMode:boolean;modeKnown:boolean;realPublishEnabled:boolean;loggingOut:boolean;
  onTeam:()=>void;onApproval:()=>void;onAssistant:()=>void;onNotifications:()=>void;onLogout:()=>void;
 };
-export default function WorkspaceTopbar({page,approver,requestCount,registrationError,pending,assistantEnabled,owner,busy,unread,testMode,safeMode,loggingOut,onTeam,onApproval,onAssistant,onNotifications,onLogout}:Props){
+export default function WorkspaceTopbar({page,approver,requestCount,registrationError,pending,assistantEnabled,owner,busy,unread,testMode,safeMode,modeKnown,realPublishEnabled,loggingOut,onTeam,onApproval,onAssistant,onNotifications,onLogout}:Props){
+ const mode=publicationBadge({known:modeKnown,testMode,safeMode,realPublishEnabled});
  return <header className="workspace-header experience-topbar">
   <div className="workspace-breadcrumb"><span className="muted">Рабочее пространство</span><span className="crumb">/</span><b>{page==='Память'?'Правила ответов':page}</b></div>
   <div className="header-status">
@@ -16,8 +18,7 @@ export default function WorkspaceTopbar({page,approver,requestCount,registration
    <button type="button" className={'assistant-status '+(assistantEnabled?'enabled':'disabled')} disabled={busy||!owner} onClick={onAssistant} title={owner?'Включить или отключить ассистента':'Управляет владелец'}>{assistantEnabled?'● Ассистент включён':'○ Ассистент выключен'}</button>
    {unread>0&&<button type="button" className="notification-button" onClick={onNotifications} aria-label={'Активные проблемы: '+unread}><AppIcon name="Уведомления"/><span>{unread}</span></button>}
    <span className="pill green">● СВОЙ СЕРВЕР</span>
-   <span className="pill amber">{testMode?'Тестовый режим':'Рабочий режим'}</span>
-   {safeMode&&<span className="pill">Отправка заблокирована</span>}
+   <span className={'pill publication-mode is-'+mode.tone} role="status">{mode.label}</span>
   </div>
   <div className="header-account"><LogoutButton pending={loggingOut} onLogout={onLogout}/></div>
  </header>;

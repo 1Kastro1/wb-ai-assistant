@@ -17,3 +17,12 @@ export function scopeLabel(value='global'){
 }
 export function ruleTitle(text='') {const line=String(text).trim().split(/\n|(?<=[.!?])\s+/)[0]||'Правило ответа';return line.length>90?line.slice(0,87)+'…':line;}
 export function notificationReadState(group){return group.unread>0?'Есть непрочитанные':'Прочитано';}
+
+/** The header reports permission, not an assertion that automatic publishing is active. */
+export function publicationBadge({known=false,testMode=false,safeMode=false,realPublishEnabled=false}={}){
+ if(!known)return {tone:'unknown',label:'Режим отправки: уточняется'};
+ if(safeMode)return {tone:'blocked',label:'Отправка заблокирована'};
+ if(testMode)return {tone:'blocked',label:'Тестовый режим'};
+ if(!realPublishEnabled)return {tone:'blocked',label:'Реальная отправка запрещена'};
+ return {tone:'live',label:'Рабочий режим · по настройкам'};
+}

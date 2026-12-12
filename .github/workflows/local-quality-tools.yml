@@ -4,6 +4,10 @@ on:
     paths:
       - 'quality-eval/**'
       - '.github/workflows/local-quality-tools.yml'
+      - 'frontend/app/page.tsx'
+      - 'frontend/app/AppSidebar.tsx'
+      - 'frontend/app/WorkspaceTopbar.tsx'
+      - 'frontend/app/experience.css'
       - 'frontend/app/SimilarityAudit.tsx'
       - 'frontend/app/ReplyTemplates.tsx'
       - 'frontend/app/MemoryRules.tsx'
@@ -22,7 +26,7 @@ concurrency:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       WB_ENABLE_REAL_PUBLISH: '0'
       WB_BROWSER_SMOKE_ISOLATED: '1'
@@ -82,3 +86,12 @@ jobs:
             tail -n 80 "$RUNNER_TEMP/quality-frontend.log"
             exit 1
           fi
+
+      - name: Save synthetic viewport screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-viewport-screenshots
+          path: artifacts/browser/*.png
+          if-no-files-found: ignore
+          retention-days: 7
