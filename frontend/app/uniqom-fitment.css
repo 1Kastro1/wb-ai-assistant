@@ -10,3 +10,17 @@
 @media(max-width:640px){.uniqom-fitment{padding:15px}.uniqom-fitment-heading{align-items:flex-start}.uniqom-fitment-actions>*{flex:1 1 100%}}
 @media(prefers-reduced-motion:reduce){.uniqom-fitment-actions a{transition:none}.uniqom-fitment-actions a:hover{transform:none}}
 
+
+/* Read-only official supplier integration, with no credential echo. */
+.uniqom-api-settings{display:grid;gap:12px;padding:14px;border:1px solid #e4e6ed;border-radius:14px;background:#fafbfe;min-width:0;margin:12px 0}
+.uniqom-api-settings-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;min-width:0}
+.uniqom-api-settings-heading>div{min-width:0}
+.uniqom-api-settings h3,.uniqom-api-settings p{margin:0;overflow-wrap:anywhere}
+.uniqom-api-settings-heading p{margin-top:5px;color:#6b748a;font-size:12px}
+.uniqom-api-badge{background:#eeedf4;color:#746e86;padding:5px 9px;border-radius:8px;font-size:12px}
+.uniqom-api-badge.connected{background:#e8f5ed;color:#327654}
+.uniqom-api-actions{display:flex;align-items:end;gap:9px;flex-wrap:wrap;min-width:0}
+.uniqom-api-actions>label{flex:1 1 200px;min-width:0;display:grid;gap:5px;margin:0}
+.uniqom-api-actions>label input{width:100%;min-width:0;box-sizing:border-box}
+.uniqom-api-actions>button{max-width:100%;overflow-wrap:anywhere;white-space:normal;margin:0}
+.uniqom-api-settings>a{width:fit-content;max-width:100%;overflow-wrap:anywhere;font-size:12px}

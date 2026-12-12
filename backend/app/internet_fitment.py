@@ -12,6 +12,7 @@ from .vehicle_identifiers import mask_frames
 from .shared_marketplaces import row_product_id, resolve_listing, product_reference
 from .fitment_catalog import VIN, vehicle_identifiers, norm, vin_key, fitment_answer, oe_numbers
 from .fitment_categories import EXTRA_PARTS, category_plan
+from . import uniqom_api
 
 PARTS = {
     'pitman_arm': (r'сошк|pitman', ('Steering', 'Steering system', 'Steering gear'), ('arm, pitman','pitman arm','arm, steering pitman','steering pitman arm','arm sub-assy, pitman','arm assy, pitman')),
@@ -186,10 +187,15 @@ catalog = PublicCatalog()
 def cache_key(db,question,product):
     vins=set(vehicle_identifiers(question.text))
     fingerprint=vin_key(db,question.wb_account_id,next(iter(vins))) if len(vins)==1 else hashlib.sha256(question.text.encode()).hexdigest()
-    return 'internet-fitment:'+question.wb_account_id+':'+hashlib.sha256((fingerprint+product.id+norm(product.category)+(target_part(product) or 'all-categories')+'v3').encode()).hexdigest()
+    return 'internet-fitment:'+question.wb_account_id+':'+hashlib.sha256((fingerprint+product.id+str(uniqom_api.part_scope(product))+'v4').encode()).hexdigest()
 
 
 def last_research(db,question,product):
+    from .uniqom_api import configured, retry_key
+    if configured(db):
+        value = setting(db, retry_key(db, question, product), {}).get('result', {})
+        if value:
+            return value
     return setting(db,cache_key(db,question,product),{}).get('result',{})
 
 
@@ -207,7 +213,7 @@ def own_candidates(db,product,oems):
     return list(choices.values())[:10]
 
 
-async def research_question(db,question,product,force=False):
+async def _vehicle_research(db,question,product,force=False):
     original=(question.text,question.product_id)
     vins=set(vehicle_identifiers(question.text));part=target_part(product)
     if len(vins)!=1:return {'status':'NEEDS_VIN','message':STATUSES['NEEDS_VIN'],'checked_at':now()}
@@ -235,7 +241,7 @@ async def research_question(db,question,product,force=False):
     if result['status']=='FOUND':
         candidate=result['oem_candidates'][0]
         # Only an unambiguous structured VIN catalog result creates an exact VIN anchor.
-        row={'brand':candidate['oe_brand'],'part_number':candidate['oe_number'],'category':product.category,'fit':True,'vin_hash':vin_key(db,question.wb_account_id,vin)}
+        row={'brand':candidate['oe_brand'],'part_number':candidate['oe_number'],'category':product.category,'fit':True,'vin_hash':vin_key(db,question.wb_account_id,vin),'role':'vin_oem_anchor','part_scope':uniqom_api.part_scope(product)}
         digest=hashlib.sha256((key+norm(row['brand'])+norm(row['part_number'])).encode()).hexdigest()
         old=db.scalar(select(FitmentImport).where(FitmentImport.store_id==question.wb_account_id,FitmentImport.digest==digest))
         if not old:
@@ -251,3 +257,94 @@ async def research_question(db,question,product,force=False):
     set_setting(db,key,{'at':time.time(),'result':result});db.commit()
     return result
 
+
+UNIQOM_MESSAGES = {
+    'UNIQOM_MATCHED': 'Uniqom подтвердил OEM и точный артикул товара этого магазина.',
+    'UNIQOM_KEY_REQUIRED': 'Для автоматического поиска аналогов подключите API Uniqom в разделе «Товары».',
+    'UNIQOM_ACCESS_REQUIRED': 'Uniqom не разрешил API-запрос. Проверьте ключ и разрешённый IP сервера.',
+    'UNIQOM_UNAVAILABLE': 'Uniqom временно недоступен. Повторим проверку автоматически.',
+    'UNIQOM_NO_VERIFIED_MATCH': 'Uniqom пока не подтвердил точный аналог среди товаров магазина. Это не означает, что товара нет.',
+    'UNIQOM_TOO_MANY': 'Слишком много совпадений; нужен точный OEM и модификация.',
+    'UNIQOM_INVALID_OEM': 'Нужен корректный оригинальный номер детали.',
+    'UNIQOM_AMBIGUOUS_OEM': 'Оригинальный номер неоднозначен. Нужно уточнить марку или VIN / Frame.',
+    'UNIQOM_CONTEXT_CHANGED': 'Вопрос или настройки изменились во время проверки. Повторим подбор.',
+    'UNIQOM_NEEDS_OEM': 'Сначала необходимо определить оригинальный OEM по автомобилю; поиск аналогов без этого не подтверждает совместимость.',
+}
+
+
+async def research_question(db, question, product, force=False):
+    """Complete the VIN/Frame -> OEM -> Uniqom -> own marketplace chain."""
+    from .fitment_catalog import oem_numbers
+    if not uniqom_api.configured(db):
+        result = await _vehicle_research(db, question, product, force)
+        if result.get('status') == 'FOUND' and (result.get('answer') or {}).get('status') not in ('FIT', 'ALTERNATIVE'):
+            result = {**result, 'uniqom_status': 'UNIQOM_KEY_REQUIRED',
+                      'message': UNIQOM_MESSAGES['UNIQOM_KEY_REQUIRED']}
+        return result
+    vins = set(vehicle_identifiers(question.text))
+    requested = oem_numbers(question.text)
+    if len(vins) > 1 or len(requested) > 1 or not (vins or requested):
+        return await _vehicle_research(db, question, product, force)
+    key = uniqom_api.retry_key(db, question, product)
+    previous = setting(db, key, {})
+    ttl = 60 if force else uniqom_api.FAILURE_TTL
+    # Positive rows are validated independently against the active listing and
+    # credential version. Cache the attempt, not an irrevocable fitment claim.
+    if previous and time.time() - previous.get('at', 0) < ttl:
+        return {**previous['result'], 'cached': True}
+    snapshot = (question.text, question.product_id, question.wb_account_id)
+    part = target_part(product)
+    result = {'provider': 'uniqom_api', 'status': 'UNIQOM_NEEDS_OEM', 'coverage': category_plan(product, part),
+              'sources': [], 'vehicles': [], 'oem_candidates': [], 'our_candidates': []}
+    anchor = None
+    if vins:
+        anchor = uniqom_api.vehicle_oem(db, question, product)
+        if not anchor:
+            original = await _vehicle_research(db, question, product, force)
+            result.update(original)
+            if original.get('status') == 'FOUND':
+                anchor = uniqom_api.vehicle_oem(db, question, product)
+        if anchor:
+            brand, number, source = anchor
+            result['oem_candidates'] = [{'oe_brand': brand, 'oe_number': number, 'source': source,
+                                         'description': 'Подтверждённый оригинальный номер'}]
+            if requested and norm(number) not in requested:
+                anchor = None
+    else:
+        number = next(iter(requested))
+        brand, source = '', ''
+        anchor = ('', number, '')
+    if anchor:
+        brand, number, source = anchor
+        saved = fitment_answer(db, question, product)
+        if saved['status'] in ('FIT', 'ALTERNATIVE'):
+            result.update(status='FOUND', answer=saved, uniqom_status='LOCAL_VERIFIED')
+        elif saved['status'] != 'CONFLICT':
+            lookup = await uniqom_api.resolve(db, question, product, number, brand, original_source=source)
+            result['uniqom_status'] = lookup['status']
+            result['our_candidates'] = lookup.get('our_candidates', [])
+            result['sources'] = [*result.get('sources', []), *lookup.get('sources', [])]
+            saved = fitment_answer(db, question, product)
+            result['answer'] = saved
+            result['provider'] = 'uniqom_api'
+            result['status'] = ('FOUND' if saved['status'] in ('FIT', 'ALTERNATIVE')
+                                else 'NEEDS_REVIEW' if lookup['status'] == 'UNIQOM_MATCHED' else lookup['status'])
+    else:
+        result['uniqom_status'] = 'UNIQOM_NEEDS_OEM'
+    db.refresh(question)
+    if snapshot != (question.text, question.product_id, question.wb_account_id):
+        db.rollback()
+        return {'status': 'NEEDS_REVIEW', 'message': 'Вопрос изменился во время поиска. Повторим проверку.', 'checked_at': now()}
+    result['message'] = (UNIQOM_MESSAGES.get(result.get('uniqom_status')) or
+                         UNIQOM_MESSAGES.get(result['status']) or STATUSES.get(result['status'], STATUSES['NEEDS_REVIEW']))
+    if result['status'] == 'FOUND':
+        result['message'] = 'Подбор подтверждён: оригинальный номер и товар магазина.'
+    result.update(checked_at=now(), cached=False)
+    import json
+    raw = json.dumps(result, ensure_ascii=False)
+    for vin in vins:
+        raw = raw.replace(vin, '[VIN / Frame скрыт]')
+    result = json.loads(mask_frames(raw))
+    set_setting(db, key, {'at': time.time(), 'result': result})
+    db.commit()
+    return result

@@ -2,13 +2,16 @@
 import time
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import and_, or_, select
-from .db import Account, Draft, Job, Review, Session, StoreProfile, setting
+from .db import Account, Draft, Job, Review, Session, StoreProfile, Product, Publication, setting
 from .generation_control import GenerationBusy, ReviewSkipped
 from .vehicle_identifiers import vehicle_identifiers
+from .fitment_catalog import oem_numbers, uniqom_publication_issue
+from .shared_marketplaces import internet_fitment_enabled
 
 KIND = 'fitment_minion'
 MARKETS = ('wb', 'ozon', 'yandex')
 PAGE_SIZE = 40
+RETRY_SECONDS = 300
 
 
 def enabled(db, schedule):
@@ -24,6 +27,32 @@ def enqueue(db, store, schedule):
         db.add(Job(id=job_id, kind=KIND, priority=235, max_attempts=1000000,
             result={'account_id': store.id, 'processed': 0, 'confirmed': 0, 'pending_catalog': 0,
                     'message': 'Миньон подбора деталей ожидает вопросы с VIN или FRAME'}))
+
+
+def retryable_draft(db, question, draft):
+    from .draft_audit import manually_edited
+    if (not question or not draft or question.is_answered or question.manual
+            or not question.marketplace.endswith('_question')
+            or question.status in ('publishing', 'pending_confirmation', 'published')
+            or not str(draft.model or '').startswith('catalog-fitment-')
+            or manually_edited(draft)
+            or db.scalar(select(Publication.id).where(Publication.review_id == question.id))):
+        return False
+    if not internet_fitment_enabled(db, question.wb_account_id):
+        return False
+    fit = (draft.quality or {}).get('fitment') or {}
+    pending = fit.get('status') in ('NEEDS_CATALOG', 'CONFLICT')
+    if not pending and not (fit.get('uniqom_api') and uniqom_publication_issue(
+            db, question, db.get(Product, question.product_id), draft)):
+        return False
+    stamp = fit.get('checked_at') or (fit.get('internet') or {}).get('checked_at')
+    if stamp:
+        try:
+            if time.time() - datetime.fromisoformat(stamp).timestamp() < RETRY_SECONDS:
+                return False
+        except (ValueError, TypeError):
+            pass
+    return True
 
 
 async def run_step(job_id, session_factory=Session):
@@ -43,21 +72,31 @@ async def run_step(job_id, session_factory=Session):
             db.commit()
             return
         recent = (datetime.now(timezone.utc) - timedelta(days=max(1, int(schedule.get('drafts_days', 7))))).isoformat()
-        query = select(Review).outerjoin(Draft, Draft.review_id == Review.id).where(
+        retry = and_(Draft.model.startswith('catalog-fitment-'),
+                     or_(Draft.quality['fitment']['status'].as_string().in_(('NEEDS_CATALOG', 'CONFLICT')),
+                         Draft.quality['fitment']['uniqom_api'].as_boolean().is_(True)))
+        query = select(Review, Draft).outerjoin(Draft, Draft.review_id == Review.id).where(
             Review.wb_account_id == store.id, Review.marketplace == store.provider + '_question',
-            Review.is_answered == False, Review.status != 'publishing', Review.manual == False,
-            or_(Review.created_at >= recent, Review.received_at >= recent), Draft.id.is_(None))
+            Review.is_answered == False, Review.status.not_in(('publishing', 'pending_confirmation', 'published')),
+            Review.manual == False,
+            or_(and_(Draft.id.is_(None), or_(Review.created_at >= recent, Review.received_at >= recent)),
+                retry))
         if cursor := state.get('cursor'):
             query = query.where(or_(Review.created_at < cursor[0],
                 and_(Review.created_at == cursor[0], Review.id > cursor[1])))
-        rows = list(db.scalars(query.order_by(Review.created_at.desc(), Review.id).limit(PAGE_SIZE)))
+        rows = list(db.execute(query.order_by(Review.created_at.desc(), Review.id).limit(PAGE_SIZE)))
         cursor = None
-        for question in rows:
+        for question, existing in rows:
             cursor = [question.created_at, question.id]
-            if not vehicle_identifiers(question.text) or single_request(question):
+            if not (vehicle_identifiers(question.text) or oem_numbers(question.text)) or single_request(question):
+                continue
+            if existing and not retryable_draft(db, question, existing):
                 continue
             try:
-                draft = await generate_draft(db, question.id, skip_existing=True, catalog_only=True)
+                if existing:
+                    draft = await generate_draft(db, question.id, catalog_only=True, retry_fitment_revision=existing.revision)
+                else:
+                    draft = await generate_draft(db, question.id, skip_existing=True, catalog_only=True)
             except ReviewSkipped:
                 continue
             except GenerationBusy:
