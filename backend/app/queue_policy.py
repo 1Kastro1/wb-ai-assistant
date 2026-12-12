@@ -91,7 +91,17 @@ def queue_ordering():
     # remain unchanged.
     fresh_review_batch = (Job.kind == 'drafts') & Job.result['fresh_reviews'].as_boolean().is_(True)
     peer_review_turn = or_(Job.kind == 'review_minion', fresh_review_batch) & overdue_generation & handoff_waiting
-    interactive = case((priority_aged, -8), (direct_delivery, -7),
+    # The complaint scanner is not an unlimited archive recheck. Its
+    # bounded page must receive a turn even when continuous minion handoffs
+    # or thousands of older policy checks fill the ordinary aged band.
+    # After a slice execute_job refreshes last_served_at, so the reserved
+    # band cannot monopolize the queue. Keep direct user requests and aged
+    # confirmed sends/reconciliation ahead. Ordinary publication can still
+    # run in the existing parallel I/O lane during a complaint scan.
+    complaint_due = (Job.kind == 'review_complaint_scan') & (served < generation_cutoff) & ~direct_waiting
+    interactive = case((priority_aged & (approved_send | direct_request), -10),
+                       (complaint_due, -9),
+                       (priority_aged, -8), (direct_delivery, -7),
                        (or_(minion_handoff_pending(), peer_review_turn), -6), (background_turn, -5),
                        (fresh_due, -4), (aged, -3), (urgent_positive, -1),
                        (Job.kind.in_(('single_draft', 'single_question_draft')), 0),
