@@ -17,18 +17,28 @@ export function workspaceResources({page='shell',settingsTab='connections',owner
 }
 
 /** Coalesces concurrent reads, applies each result immediately, and never caches errors. */
-export function createWorkspaceLoader(api,{ttl=15000,now=()=>Date.now()}={}){
+export function createWorkspaceLoader(api,{ttl=15000,now=()=>Date.now(),maxEntries=128}={}){
  let cache=new Map(),snapshots=new Map(),generation=0;
+ const limit=Math.max(1,Math.floor(maxEntries)||128);
+ function trim(map,protectedEntry=()=>false){
+  for(const [key,value] of map){
+   if(map.size<=limit)break;
+   if(!protectedEntry(value))map.delete(key);
+  }
+ }
+ function remember(map,key,value,protectedEntry){
+  map.delete(key);map.set(key,value);trim(map,protectedEntry);
+ }
  return {clear(){generation++;cache=new Map();snapshots=new Map()},async load(resources,onValue,{force=false}={}){
   const epoch=generation;
   const results=await Promise.allSettled(resources.map(async([key,path])=>{
    let entry=cache.get(path);
    const previous=snapshots.get(path);
    if(!entry?.promise&&(force||!entry||now()-entry.at>ttl))entry=undefined;
-   if(!entry){entry={promise:null,at:0,value:null};const record=entry;record.promise=api(path,'GET',undefined,workspaceResourceTimeout(path)).then(value=>{record.value=value;record.at=now();record.promise=null;return value}).catch(error=>{if(cache.get(path)===record)cache.delete(path);throw error});cache.set(path,record)}
+   if(!entry){entry={promise:null,at:0,value:null};const record=entry;record.promise=api(path,'GET',undefined,workspaceResourceTimeout(path)).then(value=>{record.value=value;record.at=now();record.promise=null;return value}).catch(error=>{if(cache.get(path)===record)cache.delete(path);throw error});remember(cache,path,record,entry=>Boolean(entry.promise))}else{remember(cache,path,entry,entry=>Boolean(entry.promise))}
    let value;
    try{value=entry.promise?await entry.promise:entry.value}catch(error){if(previous&&epoch===generation)onValue(key,previous.value,{at:previous.at,stale:true});throw error}
-   if(epoch===generation){snapshots.set(path,{value,at:entry.at});onValue(key,value,{at:entry.at,stale:false})}
+   if(epoch===generation){remember(snapshots,path,{value,at:entry.at});trim(cache,entry=>Boolean(entry.promise));onValue(key,value,{at:entry.at,stale:false})}
    return value;
   }));
   return results;

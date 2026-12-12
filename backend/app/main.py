@@ -6,6 +6,7 @@ import csv
 import secrets
 import time
 import hashlib
+from .auth_throttle import login_blocked, record_failure
 import asyncio
 import inspect
 import shutil
@@ -131,7 +132,13 @@ async def boundary(request, call_next):
     if origin and not allowed_origin(origin):
         return JSONResponse({'detail': 'Недопустимый Origin'}, 403)
     upload_limit = 1024 * 1024 * 1024 if request.url.path == '/portable/restore' else 12 * 1024 * 1024
-    if int(request.headers.get('content-length', '0')) > upload_limit:
+    try:
+        length = int(request.headers.get('content-length', '0'))
+    except ValueError:
+        return JSONResponse({'detail': 'Некорректный размер запроса'}, 400)
+    if length < 0:
+        return JSONResponse({'detail': 'Некорректный размер запроса'}, 400)
+    if length > upload_limit:
         return JSONResponse({'detail': 'Слишком большой запрос'}, 413)
     if request.method in ('POST', 'PATCH', 'DELETE') and not allowed_origin(origin):
         return JSONResponse({'detail': 'Нужен локальный Origin'}, 403)
@@ -147,8 +154,9 @@ async def boundary(request, call_next):
                 entity_id = parts[1] if len(parts) > 1 and len(parts[1]) < 100 else ''
                 audit_db.add(Activity(user_id=actor['user_id'], username=actor['username'], method=request.method, path=request.url.path[:300], status=response.status_code, entity_type=entity_type, entity_id=entity_id, details={'query_keys':sorted(request.query_params.keys()), **getattr(request.state,'activity_details',{})}))
                 audit_db.commit()
-        except Exception:
-            pass
+        except Exception as error:
+            import logging
+            logging.getLogger(__name__).error('Activity audit write failed: %s', type(error).__name__)
     response.headers['Cache-Control'] = 'no-store'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy'] = 'no-referrer'
@@ -291,7 +299,9 @@ def set_session_cookie(response, request, token):
 @app.get('/health')
 def health(db: DB):
     db.execute(text('SELECT 1'))
-    return {'status': 'ok', 'database': 'ok'}
+    revision = os.environ.get('WB_RELEASE_SHA', '')
+    release = {'revision': revision} if re.fullmatch(r'[0-9a-f]{40}', revision) else {}
+    return {'status': 'ok', 'database': 'ok', **release}
 
 
 @app.get('/health/background')
@@ -305,9 +315,7 @@ async def login(body: Password, response: Response, request: Request, db: DB):
     async with login_lock:
         current = time.time()
         username = normalized_username(body.username)
-        attempts = [t for t in login_attempts.get(username, []) if current - t < 300]
-        login_attempts[username] = attempts
-        if len(attempts) >= 5:
+        if login_blocked(login_attempts, username, current):
             raise HTTPException(429, 'Слишком много попыток. Повторите через 5 минут')
         user = db.scalar(select(User).where(User.username == username))
         if not user:
@@ -319,7 +327,7 @@ async def login(body: Password, response: Response, request: Request, db: DB):
                     pass
                 else:
                     raise HTTPException(403, 'Ваша заявка ожидает одобрения владельцем')
-            attempts.append(current)
+            record_failure(login_attempts, username, current)
             if not db.scalar(select(func.count()).select_from(User)):
                 raise HTTPException(409, 'Сначала создайте аккаунт владельца')
             raise HTTPException(401, 'Неверный логин или пароль')
@@ -328,7 +336,7 @@ async def login(body: Password, response: Response, request: Request, db: DB):
         try:
             PasswordHasher().verify(user.password_hash, body.password)
         except (VerificationError, InvalidHashError):
-            attempts.append(current)
+            record_failure(login_attempts, username, current)
             raise HTTPException(401, 'Неверный пароль') from None
         login_attempts.pop(username, None)
         token, csrf = secrets.token_urlsafe(48), secrets.token_urlsafe(32)

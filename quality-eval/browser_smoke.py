@@ -5,6 +5,7 @@ processes with a fresh temporary data directory and real publishing disabled.
 """
 import os
 import re
+from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
 ORIGIN = 'http://127.0.0.1:3000'
@@ -53,6 +54,25 @@ def main():
         assert reply.value.ok, reply.value.status
         assert reply.value.json()['advisory_only'] is True
         expect(page.get_by_text(re.compile(r'^Проверено \d+ из \d+\. Найдено пар:'))).to_be_visible(timeout=30000)
+        # Synthetic data only. Review all core workspaces at desktop and mobile
+        # widths; keep screenshots as CI artifacts, never of the live shop.
+        output = Path(os.environ.get('WB_BROWSER_SCREENSHOTS', 'artifacts/browser'))
+        output.mkdir(parents=True, exist_ok=True)
+        sections = [('Главная','home'),('Отзывы','reviews'),('Вопросы','questions'),
+                    ('Товары','products'),('Аналитика','analytics'),('Настройки','settings')]
+        for width, height in ((390,844),(768,1024),(1366,768),(1920,1080)):
+            page.set_viewport_size({'width':width,'height':height})
+            for label, slug in sections:
+                if width <= 900:
+                    nav.get_by_role('combobox', name='Выбрать раздел приложения').select_option(label)
+                else:
+                    nav.get_by_role('button',name=label,exact=True).click()
+                expect(page.locator('.body')).to_have_attribute('data-section',label,timeout=30000)
+                page.locator('.is-section-loading').wait_for(state='hidden',timeout=90000)
+                page.screenshot(path=str(output / f'{slug}-{width}x{height}.png'), animations='disabled')
+                # A nested table may scroll. The document itself must fit.
+                overflow = page.evaluate('document.documentElement.scrollWidth - window.innerWidth')
+                assert overflow <= 2, f'{label} at {width}px overflows the document by {overflow}px'
         context.close()
         browser.close()
     print('Browser smoke: isolated account creation, library and rule similarity views passed')
