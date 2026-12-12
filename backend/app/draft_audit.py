@@ -347,6 +347,25 @@ async def _recheck_one(job_id, session_factory=Session):
                         quality['confirmed_repair'] = {**audit, 'status': 'rechecked'}
                     elif not technical_check(quality):
                         quality['confirmed_repair'] = {**audit, 'input_key': final_key, 'status': 'blocked'}
+            # A completed check of this exact revision must retain the current
+            # evidence, just as ordinary generation and the review minion do.
+            # Otherwise the publisher sends the same successful recheck back
+            # to the minion as stale. Never certify a pending repair here;
+            # independent/protected delivery still has its own separate gates.
+            if not question and repaired_quality is None:
+                from .owner_reply_policy import fingerprint, saved_rule_quality
+                from .review_context import context_current
+                from .review_autonomy import record_evidence
+                proof = quality.get('owner_rules') or {}
+                quality.pop('delivery_evidence_key', None)
+                if (proof.get('input_key') == final_key
+                        and proof.get('fingerprint') == fingerprint(rules)
+                        and proof.get('status') == 'verified'
+                        and not proof.get('continuation')
+                        and not quality.get('text_issues')
+                        and context_current(review, answer, proof)
+                        and saved_rule_quality(answer, rules, proof, review=review).get('passed') is True):
+                    record_evidence(quality, review, product, rules, facts, answer)
             quality['repair_audit'] = {**(draft.quality or {}).get('repair_audit', {}), 'rules_rechecked_at': now()}
             draft.quality = quality
             review.status = 'manual_review' if review.manual or not quality['passed'] else 'draft_ready'
