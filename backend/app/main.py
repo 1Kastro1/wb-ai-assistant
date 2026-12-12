@@ -7,6 +7,8 @@ import secrets
 import time
 import hashlib
 from .auth_throttle import login_blocked, record_failure
+from .account_routes import account_router
+from .server_diagnostics import diagnostics_router
 import asyncio
 import inspect
 import shutil
@@ -523,6 +525,10 @@ def logout(request: Request, response: Response, auth: AUTH, db: DB):
     db.commit()
     response.delete_cookie('wb_session')
     return {'ok': True}
+
+
+app.include_router(account_router(authorize, database, login_lock, login_attempts))
+app.include_router(diagnostics_router(owner, database))
 
 
 class TeamUserInput(Payload):
@@ -1599,6 +1605,9 @@ async def scheduler_loop():
             with Session() as db:
                 previous = setting(db, 'worker_heartbeat', {}) or {}
                 heartbeat = {'at': now(), 'scheduler': scheduler_state, 'model': model_state}
+                release = os.environ.get('WB_RELEASE_SHA', '')
+                if re.fullmatch(r'[0-9a-f]{40}', release):
+                    heartbeat['revision'] = release
                 notification_center.safely(db, notification_center.observe_runtime, heartbeat, previous)
                 set_setting(db, 'worker_heartbeat', heartbeat)
                 db.commit()

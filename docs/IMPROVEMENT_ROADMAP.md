@@ -36,3 +36,9 @@ Baseline: main at 4d08131 (2026-12-12). The existing application is a working pr
 - [ ] Preserve draft-only complaints until a documented official submission/reconciliation method exists. Never invent endpoints or bypass the marketplace's access controls.
 
 Acceptance: no real publication during testing, no data loss, no accidental changes to store settings, and measured improvements rather than unsupported performance claims.
+
+## Second implementation slice (pending CI)
+- [ ] Accept personal session summary/revoke-other-sessions with current-password confirmation, store/user isolation and CSRF regression. 2FA and durable distributed rate limiting remain separate tasks.
+- [ ] Accept revision-bound worker heartbeat, owner-only data-volume/API-container metrics, due-queue age and p50/p95 per-phase generation measurements. API container resource data must not be presented as Ollama or VPS-wide usage.
+- [ ] Run the synthetic direct-Ollama benchmark on a dedicated model instance, manually inspect generated answers and compare repeatable latency before changing production model settings. Full pipeline generation evaluation remains a separate requirement.
+- [ ] Merge this slice only after its foundation PR passes review; validate both together before installing the updater on VPS.

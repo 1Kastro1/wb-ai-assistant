@@ -23,6 +23,8 @@ def check(origin, expected_revision='', *, read=read_json, open_url=urlopen):
     background = read(origin, '/api/health/background')
     if any(background.get(key) != 'ok' for key in ('status', 'worker', 'model', 'queue')):
         raise RuntimeError('Worker, model or queue is not ready')
+    if expected_revision and background.get('revision') != expected_revision:
+        raise RuntimeError('Worker heartbeat does not match expected release')
     with open_url(Request(origin.rstrip('/') + '/', headers={'Cache-Control': 'no-cache'}), timeout=5) as response:
         if response.status != 200:
             raise RuntimeError('Frontend is not ready')

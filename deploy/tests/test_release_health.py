@@ -21,6 +21,7 @@ class ReleaseGateTests(unittest.TestCase):
     def setUp(self):
         self.api = {'status': 'ok', 'database': 'ok', 'revision': 'a' * 40}
         self.background = dict.fromkeys(('status', 'worker', 'model', 'queue'), 'ok')
+        self.background['revision'] = 'a' * 40
 
     def check(self, revision='a' * 40):
         health.check('http://127.0.0.1:3100', revision,
@@ -43,5 +44,13 @@ class ReleaseGateTests(unittest.TestCase):
 
     def test_database_failure_prevents_success(self):
         self.api['database'] = 'failed'
+        with self.assertRaises(RuntimeError):
+            self.check()
+
+    def test_old_worker_heartbeat_cannot_approve_new_release(self):
+        self.background['revision'] = 'b' * 40
+        with self.assertRaises(RuntimeError):
+            self.check()
+        self.background.pop('revision')
         with self.assertRaises(RuntimeError):
             self.check()
