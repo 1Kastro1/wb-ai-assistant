@@ -508,3 +508,35 @@ class PostgresOperations(unittest.TestCase):
                 db.execute(delete(Setting).where(Setting.key.startswith('official_domain:'+prefix)))
                 db.execute(delete(Job).where(Job.id==prefix));db.commit()
             engine.dispose()
+
+
+    def test_complaint_draft_insert_never_overwrites_concurrent_manual_record(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from types import SimpleNamespace
+        from app.complaint_automation import _insert_draft
+        url = make_url(os.environ['DATABASE_URL']); self.assertEqual(url.database, 'wb_workbench_tests')
+        engine = create_engine(url); Base.metadata.create_all(engine); factory = sessionmaker(engine)
+        review = SimpleNamespace(id='complaint-race-' + uuid4().hex)
+        key = 'review-complaint:' + review.id
+        def create(index):
+            with factory() as db:
+                inserted = _insert_draft(db, review, {'revision': 1, 'source': 'automatic', 'status': 'draft', 'text': str(index)})
+                db.commit()
+                return inserted
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = [pool.submit(create, index) for index in range(2)]
+                self.assertEqual(sorted(future.result(timeout=10) for future in results), [False, True])
+            with factory() as db:
+                row = db.get(Setting, key)
+                self.assertEqual(row.value['status'], 'draft')
+                manual = {'revision': 7, 'status': 'pending', 'text': 'Manual complaint'}
+                row.value = manual
+                db.commit()
+            self.assertFalse(create(3))
+            with factory() as db:
+                self.assertEqual(db.get(Setting, key).value, manual)
+        finally:
+            with engine.begin() as connection:
+                connection.execute(delete(Setting).where(Setting.key == key))
+            engine.dispose()

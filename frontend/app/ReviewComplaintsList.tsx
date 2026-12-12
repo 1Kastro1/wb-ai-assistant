@@ -2,6 +2,7 @@
 
 import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {api} from './client';
+import {createBackgroundPoller} from './background-work.mjs';
 import AppIcon from './AppIcon';
 import ProductThumbnail from './ProductThumbnail';
 import ReviewComplaint,{complaintStatuses,type ComplaintStatus,type ComplaintInitial} from './ReviewComplaint';
@@ -9,7 +10,7 @@ import './review-complaint.css';
 
 export type Complaint = {
   id:string; product_id:string; product:string; image_url:string; rating:number; date:string;
-  reason:string; text:string; status:ComplaintStatus; updated_at?:string|null;
+  reason:string; text:string; status:ComplaintStatus; updated_at?:string|null; source?:string; auto_stale?:boolean;
 };
 type Review = {
   id:string; external_id:string; product_id:string; product:string; image_url:string;
@@ -18,7 +19,8 @@ type Review = {
 type Detail = ComplaintInitial & {review:Review};
 type View = 'pending'|'resolved'|'draft';
 type Filters = {reason:string;rating:string};
-type Result = {key:string;items:Complaint[];has_more:boolean;error?:string};
+type Result = {key:string;items:Complaint[];has_more:boolean;error?:string;stale?:boolean};
+type Automation = {supported:boolean;submission_supported:boolean;enabled?:boolean;active?:boolean;can_configure?:boolean;running?:boolean;pause_reason?:string;checked?:number;prepared?:number;last_checked_at?:string|null;last_pass_at?:string|null;pass_complete?:boolean;next_due?:number|null};
 const emptyFilters=():Filters=>({reason:'',rating:''});
 const pageSize=20;
 const views = [['pending','Ждут ответа'],['resolved','Есть ответ']] as const;
@@ -49,6 +51,22 @@ function Product({name,article,image}:{name:string;article:string;image:string})
   return <span className="complaint-product"><ProductThumbnail product={{name,image_url:image}}/><span className="complaint-product-copy"><strong title={name}>{name||'Товар'}</strong><small>Арт. WB: {article||'—'}</small></span></span>;
 }
 
+export function ComplaintAutomationPanel({data,busy,error,onToggle}:{data:Automation|null;busy:boolean;error:string;onToggle:()=>void}){
+  const tone=data?.active?'active':'paused';
+  const label=!data?'Проверяем настройки':data.active?'Автоподготовка включена':data.pause_reason||'Автоподготовка на паузе';
+  return <section className={'complaint-automation '+tone} aria-label="Автоподготовка жалоб">
+    <span className="complaint-automation-icon"><AppIcon name="shield"/></span>
+    <div className="complaint-automation-copy">
+      <h2>{label}</h2><p>Проверяет отзывы 1–3★ и сохраняет обоснованные черновики: только доставка или ПВЗ без оценки товара, явная реклама.</p>
+      <p className="complaint-automation-note">Автоматическая отправка в WB недоступна через официальный API. Черновики не считаются отправленными.</p>
+      {data?.last_checked_at&&<small>Проверено: {Number(data.checked||0).toLocaleString('ru-RU')} · Создано: {Number(data.prepared||0).toLocaleString('ru-RU')} · {dateTime(data.last_checked_at)} МСК{data.pass_complete?' · Проход завершён':''}</small>}
+      {data?.active&&data.running&&<small role="status">Фоновая проверка запланирована</small>}
+      {error&&<p role="alert" className="orange">{error}</p>}
+    </div>
+    {data?.can_configure&&<button type="button" disabled={busy} onClick={onToggle}>{busy?'Сохраняем…':data.enabled?'Приостановить':'Включить'}</button>}
+  </section>;
+}
+
 export function ComplaintTable({items,onOpen}:{items:Complaint[];onOpen:(item:Complaint)=>void}){
   return <div className="review-complaints-scroll" role="region" aria-label="Список жалоб">
     <table className="review-complaints-table">
@@ -56,7 +74,8 @@ export function ComplaintTable({items,onOpen}:{items:Complaint[];onOpen:(item:Co
       <thead><tr><th scope="col">Товар</th><th scope="col">Причина</th><th scope="col">Описание</th><th scope="col">Отзыв</th></tr></thead>
       <tbody>{items.map(item=><tr key={item.id} onClick={event=>{event.currentTarget.querySelector('button')?.focus({preventScroll:true});onOpen(item)}}>
         <td className="complaint-cell-product"><button className="complaint-open" type="button" aria-haspopup="dialog" aria-label={'Открыть жалобу: '+item.product+', артикул '+item.product_id} onClick={e=>{e.stopPropagation();onOpen(item)}}><Product name={item.product} article={item.product_id} image={item.image_url}/></button></td>
-        <td className="complaint-cell-reason"><strong>{item.reason}</strong>{item.status!=='pending'&&<Status status={item.status}/>}</td>
+        <td className="complaint-cell-reason"><strong>{item.reason}</strong>{item.status!=='pending'&&<Status status={item.status}/>}
+          {item.source==='automatic'&&<span className="complaint-origin">Автоматически</span>}{item.auto_stale&&<span className="complaint-origin stale">Отзыв изменился</span>}</td>
         <td className="complaint-cell-description"><p title={item.text||undefined}>{item.text||'—'}</p></td>
         <td className="complaint-cell-review"><Stars rating={item.rating}/><small>{dateTime(item.date)}</small></td>
       </tr>)}</tbody>
@@ -92,6 +111,8 @@ export function ComplaintDetails({item,detail}:{item:Complaint;detail:Detail}){
     <section className="complaint-detail-card">
       <div className="complaint-detail-title"><h3>Жалоба</h3><Status status={status}/></div>
       <dl className="complaint-detail-meta"><div><dt>Причина</dt><dd>{reasons[draft.reason]||'Другое'}</dd></div>{draft.updated_at&&<div><dt>Обновлено</dt><dd>{dateTime(draft.updated_at)}</dd></div>}</dl>
+      {draft.source==='automatic'&&<p className="complaint-origin">Подготовлено автоматически · {status==='draft'?'не отправлено в WB':'локальный статус'}</p>}
+      {draft.auto_stale&&<p className="orange" role="status">Покупатель изменил отзыв после подготовки. Сверьте основание перед отправкой.</p>}
       <h4>Описание</h4><p className="complaint-detail-text">{draft.text||'Описание не указано'}</p>
       <p className="complaint-source-note"><AppIcon name="shield"/>Статус сохранён в ассистенте. Решение модератора — в кабинете WB.</p>
     </section>
@@ -124,25 +145,38 @@ function ComplaintDrawer({item,assistantEnabled,onClose,onSaved}:{item:Complaint
 }
 
 export default function ReviewComplaintsList({assistantEnabled}:{assistantEnabled:boolean}) {
-  const [view,setView]=useState<View>('pending'),[offset,setOffset]=useState(0),[refresh,setRefresh]=useState(0);
+  const [view,setView]=useState<View>('draft'),[offset,setOffset]=useState(0),[refresh,setRefresh]=useState(0);
   const [input,setInput]=useState(''),[article,setArticle]=useState('');
   const [filters,setFilters]=useState<Filters>(emptyFilters),[draft,setDraft]=useState<Filters>(emptyFilters),[filterOpen,setFilterOpen]=useState(false);
+  const [automation,setAutomation]=useState<Automation|null>(null),[configBusy,setConfigBusy]=useState(false),[configError,setConfigError]=useState('');
   const [reasons,setReasons]=useState<Record<string,string>>({}),[result,setResult]=useState<Result|null>(null),[selected,setSelected]=useState<Complaint|null>(null);
   const query=complaintQuery(view,article,filters,offset),key=query+'#'+refresh;
   const current=result?.key===key?result:null;
   const filterId=useId(),filterCount=Number(Boolean(filters.reason))+Number(Boolean(filters.rating));
   useEffect(()=>{
-    let active=true;
-    void api('/review-complaints?'+query)
-      .then(data=>{if(active){setReasons(data.reasons||{});setResult({key,items:data.items,has_more:data.has_more})}})
-      .catch(e=>{if(active)setResult({key,items:[],has_more:false,error:e instanceof Error?e.message:'Не удалось загрузить жалобы'})});
-    return()=>{active=false};
-  },[query,key]);
+    if(configBusy)return;
+    const poller=createBackgroundPoller({
+      load:()=>api('/review-complaints?'+query),
+      onValue:(data:any)=>{setReasons(data.reasons||{});setAutomation(data.automation||null);setResult({key,items:data.items,has_more:data.has_more})},
+      onError:(e:unknown)=>{const error=e instanceof Error?e.message:'Не удалось загрузить жалобы';setResult(previous=>previous?.key===key&&!previous.error?{...previous,stale:true}:{key,items:[],has_more:false,error})},
+      isVisible:()=>!document.hidden&&!selected,idleDelay:30000,errorDelay:60000
+    });
+    const wake=()=>poller.wake();document.addEventListener('visibilitychange',wake);poller.start();poller.wake();
+    return()=>{poller.stop();document.removeEventListener('visibilitychange',wake)};
+  },[query,key,selected,configBusy]);
+  async function toggleAutomation(){
+    if(!automation?.can_configure||configBusy)return;
+    setConfigBusy(true);setConfigError('');
+    try{setAutomation(await api('/review-complaints/automation','PATCH',{enabled:!automation.enabled}));setRefresh(n=>n+1)}
+    catch(e){setConfigError(e instanceof Error?e.message:'Не удалось сохранить настройку')}
+    finally{setConfigBusy(false)}
+  }
   const changeView=(next:View)=>{setView(next);setOffset(0);setSelected(null)};
   const applyFilters=(next:Filters)=>{setFilters(next);setOffset(0);setFilterOpen(false)};
   const loading=!current;
   return <section className="review-complaints-list" aria-label="Жалобы на отзывы Wildberries">
     <div className="complaints-heading"><h1>Жалобы на отзывы</h1><a href={sellerUrl} target="_blank" rel="noopener noreferrer" className="complaint-cabinet-link">Кабинет WB ↗</a></div>
+    <ComplaintAutomationPanel data={automation} busy={configBusy} error={configError} onToggle={()=>void toggleAutomation()}/>
     <div className="complaints-view-row">
       <div className="review-complaints-filters" role="group" aria-label="Статус жалобы">{views.map(([id,label])=><button type="button" key={id} aria-pressed={view===id} onClick={()=>changeView(id)}>{label}</button>)}</div>
       <button type="button" className="complaints-draft-tab" aria-pressed={view==='draft'} onClick={()=>changeView('draft')}>Черновики</button>
@@ -165,8 +199,9 @@ export default function ReviewComplaintsList({assistantEnabled}:{assistantEnable
       {filters.reason&&<button type="button" onClick={()=>applyFilters({...filters,reason:''})}>{reasons[filters.reason]||filters.reason} ×</button>}
       {filters.rating&&<button type="button" onClick={()=>applyFilters({...filters,rating:''})}>{filters.rating} ★ ×</button>}
     </div>}
+    {current?.stale&&<p className="muted" role="status">Не удалось обновить список. Показаны последние полученные данные.</p>}
     <div aria-busy={loading}>
-      {loading?<div className="complaint-state" role="status">Загружаем жалобы…</div>:current.error?<div className="complaint-state" role="alert">{current.error}<button type="button" onClick={()=>setRefresh(n=>n+1)}>Повторить</button></div>:current.items.length?<ComplaintTable items={current.items} onOpen={setSelected}/>:<div className="complaint-state"><AppIcon name="Отзывы"/><strong>{article||filterCount?'Ничего не найдено':'В этом разделе пока нет жалоб'}</strong><span>{article||filterCount?'Попробуйте изменить поиск или фильтры.':'Жалобы появляются здесь после сохранения в карточке отзыва.'}</span></div>}
+      {loading?<div className="complaint-state" role="status">Загружаем жалобы…</div>:current.error?<div className="complaint-state" role="alert">{current.error}<button type="button" onClick={()=>setRefresh(n=>n+1)}>Повторить</button></div>:current.items.length?<ComplaintTable items={current.items} onOpen={setSelected}/>:<div className="complaint-state"><AppIcon name="Отзывы"/><strong>{article||filterCount?'Ничего не найдено':'В этом разделе пока нет жалоб'}</strong><span>{article||filterCount?'Попробуйте изменить поиск или фильтры.':view==='draft'?'Ассистент сохранит черновики, когда найдёт подтверждённое основание.':'Здесь появятся жалобы после отправки и сверки в кабинете WB.'}</span></div>}
     </div>
     {(offset>0||current?.has_more)&&<div className="complaint-pagination"><small>Страница {Math.floor(offset/pageSize)+1}</small><button type="button" disabled={loading||offset===0} onClick={()=>setOffset(n=>Math.max(0,n-pageSize))}>Назад</button><button type="button" disabled={loading||!current?.has_more} onClick={()=>setOffset(n=>n+pageSize)}>Далее</button></div>}
     <p className="complaint-list-note"><AppIcon name="shield"/>Локальные записи · Отправка и сверка статусов в кабинете WB.</p>

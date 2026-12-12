@@ -192,6 +192,9 @@ def enqueue_due_jobs(db, schedule, current):
             enqueue_generation(db, schedule, store, kind, current)
         from .fitment_minion import enqueue as enqueue_fitment
         enqueue_fitment(db, store, schedule)
+        if store.provider == 'wb':
+            from .complaint_automation import enqueue as enqueue_complaints
+            enqueue_complaints(db, store, schedule, current)
         if store.provider in ('wb', 'ozon', 'yandex'):
             from .scheduled_publication import enqueue
             enqueue(db, schedule, store, current)

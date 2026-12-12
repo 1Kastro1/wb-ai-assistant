@@ -154,3 +154,27 @@ html[data-motion=off] .shell dialog.complaint-drawer[open] {animation:none!impor
 }
 
 @container workspace-content (max-width:440px) {.shell .review-complaint-actions button {flex:1 1 100%}}
+
+/* Automatic preparation is deliberately separate from WB moderation status. */
+.shell .complaint-automation{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:start;gap:12px;padding:16px;border:1px solid #e4e6ed;border-radius:14px;background:#fff;min-width:0}
+.shell .complaint-automation.active{border-color:#dbece3;background:linear-gradient(115deg,#fff,#f3faf6)}
+.complaint-automation-icon{width:42px;height:42px;display:grid;place-items:center;flex:none;border-radius:12px;background:#efedf5;color:#756688}
+.complaint-automation.active .complaint-automation-icon{background:#e2f2e9;color:#34775a}
+.complaint-automation-icon .app-icon{width:23px;height:23px}
+.complaint-automation-copy{min-width:0;overflow-wrap:anywhere}
+.shell .complaint-automation-copy h2{margin:0;font-size:16px;line-height:1.4;color:#34364f}
+.complaint-automation-copy p{margin:5px 0;color:#606b80;font-size:12px;line-height:1.55}
+.complaint-automation-copy p.complaint-automation-note{color:#7a638e;font-size:11px}
+.complaint-automation-copy small{display:block;color:#69758a;font-size:11px;line-height:1.55;margin-top:5px}
+.shell .complaint-automation>button{margin:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;min-height:36px;font-size:12px;padding:8px 11px}
+.complaint-origin{display:block;width:fit-content;max-width:100%;margin:5px 0 0;padding:4px 7px;border-radius:6px;background:#ede8fa;color:#6b479f;font-size:10px;font-weight:650;line-height:1.45;overflow-wrap:anywhere}
+.complaint-origin.stale{background:#fff0d9;color:#93601e}
+@container workspace-content (max-width:570px){
+ .shell .complaint-automation{grid-template-columns:34px minmax(0,1fr);padding:12px}
+ .complaint-automation-icon{width:34px;height:34px}
+ .shell .complaint-automation>button{grid-column:2;justify-self:start}
+}
+@container workspace-content (max-width:330px){
+ .shell .complaint-automation{grid-template-columns:minmax(0,1fr)}
+ .shell .complaint-automation>button{grid-column:1}
+}

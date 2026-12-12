@@ -41,7 +41,7 @@ def queue_ordering():
     # Its next checkpoint refreshes last_served_at, so other work still runs.
     overdue_send = Job.kind.in_(('wb_publish_send', 'scheduled_publication', 'publication_reconcile')) & (served < cutoff)
     generation_cutoff = (current - timedelta(minutes=5)).isoformat()
-    batch_generation = or_(Job.kind.in_(('drafts', 'question_drafts','review_library_audit','review_minion','fitment_minion')),
+    batch_generation = or_(Job.kind.in_(('drafts', 'question_drafts','review_library_audit','review_minion','fitment_minion','review_complaint_scan')),
         (Job.kind == 'draft_recheck') & or_(Job.result['policy_scan'].as_boolean() == True,
             Job.result['policy_regeneration'].as_boolean() == True,
             Job.result['target_revision'].as_integer().is_not(None),
@@ -109,7 +109,7 @@ def fresh_generation(job):
 
 def archive_generation(job):
     return ~fresh_generation(job) & job.kind.in_(
-        ('drafts', 'question_drafts', 'draft_recheck', 'draft_audit', 'review_library_audit', 'review_minion'))
+        ('drafts', 'question_drafts', 'draft_recheck', 'draft_audit', 'review_library_audit', 'review_minion', 'review_complaint_scan'))
 
 
 def other_waiting(db, job_id, *, priority_only=False):

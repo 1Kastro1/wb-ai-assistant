@@ -9,7 +9,7 @@ export const complaintStatuses = {
   draft:'Черновик', pending:'Ждёт ответа', approved:'Одобрена', rejected:'Отклонена',
 };
 export type ComplaintStatus = keyof typeof complaintStatuses;
-export type ComplaintDraft = {reason:string;evidence:string;text:string;revision:number;status:ComplaintStatus;submitted?:boolean;updated_at?:string};
+export type ComplaintDraft = {reason:string;evidence:string;text:string;revision:number;status:ComplaintStatus;submitted?:boolean;updated_at?:string;source?:string;auto_stale?:boolean};
 export type ComplaintRecord = Omit<ComplaintDraft,'status'> & {status?:ComplaintStatus};
 export type ComplaintInitial = {reasons:Record<string,string>;draft:ComplaintRecord|null};
 const emptyDraft:ComplaintDraft={reason:'',evidence:'',text:'',revision:0,status:'draft'};
