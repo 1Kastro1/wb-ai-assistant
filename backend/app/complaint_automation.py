@@ -334,11 +334,15 @@ def status(db, store, *, can_configure=False):
              else 'Ассистент выключен' if not setting(db, 'assistant_enabled', True)
              else 'Расписание автоматизации на паузе' if not schedule.get('enabled')
              else 'Магазин не подключён')
+    pending_id = pending(db, store.id) if active else None
+    scan_job = db.get(Job, pending_id) if pending_id else None
+    scan_status = scan_job.status if scan_job else 'scheduled' if active else 'paused'
     return {'supported': True, 'submission_supported': PUBLIC_API_SUPPORTED,
             'submission_reason': UNAVAILABLE_REASON,
             'store_id': store.id, 'name': store.name,
             'enabled': desired(db, store.id, schedule), 'active': active, 'pause_reason': reason,
-            'can_configure': can_configure, 'running': bool(pending(db, store.id)) if active else False,
+            'can_configure': can_configure, 'running': bool(scan_job),
+            'scan_status': scan_status, 'scan_attempts': scan_job.attempts if scan_job else 0,
             'checked': state.get('checked', 0), 'prepared': state.get('prepared', 0),
             'reviewed_ai': state.get('reviewed_ai', 0), 'deferred_ai': state.get('deferred_ai', 0),
             'model_note': state.get('model_note', ''),

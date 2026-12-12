@@ -21,7 +21,7 @@ type View = 'pending'|'resolved'|'draft';
 type Filters = {reason:string;rating:string};
 type Result = {key:string;items:Complaint[];has_more:boolean;error?:string;stale?:boolean};
 type Moderation = {approved:number;rejected:number;source:'local';by_reason?:Record<string,{approved:number;rejected:number}>};
-type Automation = {reviewed_ai?:number;deferred_ai?:number;model_note?:string;moderation?:Moderation;supported:boolean;submission_supported:boolean;store_id?:string;name?:string;enabled?:boolean;active?:boolean;can_configure?:boolean;running?:boolean;pause_reason?:string;checked?:number;prepared?:number;last_checked_at?:string|null;last_pass_at?:string|null;pass_complete?:boolean;next_due?:number|null};
+type Automation = {reviewed_ai?:number;deferred_ai?:number;model_note?:string;moderation?:Moderation;supported:boolean;submission_supported:boolean;store_id?:string;name?:string;enabled?:boolean;active?:boolean;can_configure?:boolean;running?:boolean;scan_status?:'queued'|'running'|'scheduled'|'paused';scan_attempts?:number;pause_reason?:string;checked?:number;prepared?:number;last_checked_at?:string|null;last_pass_at?:string|null;pass_complete?:boolean;next_due?:number|null};
 const emptyFilters=():Filters=>({reason:'',rating:''});
 const pageSize=20;
 const views = [['pending','Ждут ответа'],['resolved','Есть ответ']] as const;
@@ -68,7 +68,8 @@ export function ComplaintAutomationPanel({data,busy,error,onToggle}:{data:Automa
         <span className="complaint-outcome-rejected">Отклонено: <b>{data.moderation.rejected.toLocaleString('ru-RU')}</b></span>
         <small>Автоматические черновики · статусы внесены в ассистент, не сверены по API WB.</small>
       </div>}
-      {data?.active&&data.running&&<small role="status">Фоновая проверка запланирована</small>}
+      {data?.active&&!data.last_checked_at&&<small>Текущий проход: проверено 0 · создано 0</small>}
+      {data?.active&&data.running&&<small role="status">{data.scan_status==='running'?'Проверка выполняется':data.scan_status==='queued'&&!data.last_checked_at&&data.scan_attempts===0?'Ожидает первого запуска в очереди':data.scan_status==='queued'?'Ожидает следующей обработки в очереди':'Фоновая проверка запланирована'}</small>}
       {error&&<p role="alert" className="orange">{error}</p>}
     </div>
     {data?.can_configure&&<button type="button" disabled={busy} onClick={onToggle}>{busy?'Сохраняем…':data.enabled?'Приостановить':'Включить'}</button>}

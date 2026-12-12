@@ -228,3 +228,23 @@ def test_enabling_complaints_during_global_pause_does_not_resume_other_tasks(cli
     with Session() as db:
         assert setting(db, 'automation_schedule') == schedule
         assert not db.scalar(select(Job).where(Job.kind == auto.KIND))
+
+
+def test_automation_status_distinguishes_queued_first_scan_from_running(client, seeded):
+    with Session() as db:
+        configure(db)
+        job = Job(id='first-scan-status', kind=auto.KIND, status='queued',
+                  result={'account_id': 'owner'})
+        db.add(job)
+        db.commit()
+    data = client.get('/review-complaints/automation').json()
+    assert data['active'] and data['running']
+    assert data['scan_status'] == 'queued' and data['scan_attempts'] == 0
+    assert data['checked'] == 0 and not data['last_checked_at']
+    with Session() as db:
+        job = db.get(Job, 'first-scan-status')
+        job.status, job.attempts = 'running', 1
+        db.commit()
+    data = client.get('/review-complaints/automation').json()
+    assert data['scan_status'] == 'running' and data['scan_attempts'] == 1
+    assert client.patch('/review-complaints/automation', json={'enabled': False}).json()['scan_status'] == 'paused'

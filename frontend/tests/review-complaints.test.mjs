@@ -150,3 +150,15 @@ test('two-model provenance, deferred checks and local moderation counts are dist
  assert.match(drawer,/проверено двумя моделями/);
  assert.match(drawer,/не отправлено в WB/);
 });
+
+
+test('complaint panel distinguishes an unstarted scan from actual processing',()=>{
+ const data={supported:true,submission_supported:false,enabled:true,active:true,can_configure:true,running:true,scan_status:'queued',scan_attempts:0,checked:0,prepared:0};
+ const render=value=>renderToStaticMarkup(e(ComplaintAutomationPanel,{data:value,busy:false,error:'',onToggle:noop}));
+ const initial=render(data);
+ assert.match(initial,/Ожидает первого запуска в очереди/);
+ assert.match(initial,/Текущий проход: проверено 0 · создано 0/);
+ assert.doesNotMatch(initial,/Проверка выполняется/);
+ assert.match(render({...data,scan_status:'running',scan_attempts:1}),/Проверка выполняется/);
+ assert.match(render({...data,scan_attempts:1}),/Ожидает следующей обработки в очереди/);
+});
