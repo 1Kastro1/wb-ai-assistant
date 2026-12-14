@@ -1,6 +1,5 @@
 'use client';
-import ProductFeedbackInsights from './ProductFeedbackInsights';
-import InternetFitment from './InternetFitment';
+import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState, FormEvent } from 'react';
 import {api,apiAudio,apiDownload,setCsrf} from './client';
 import {createAudioCapture,speechChunks,wavFromAudio} from './voice-utils';
@@ -8,7 +7,6 @@ import CrossCatalog from './CrossCatalog';
 import MarketplaceConnection from './MarketplaceConnection';
 import AddStorePanel from './AddStorePanel';
 import AppSidebar from './AppSidebar';
-import AiSkills from './AiSkills';
 import AppIcon from './AppIcon';
 import OperationsCenter from './OperationsCenter';
 import NotificationInbox from './NotificationInbox';
@@ -34,7 +32,6 @@ import ProductThumbnail from './ProductThumbnail';
 import MarketplaceOverview from './MarketplaceOverview';
 import AnalyticsStoreSummary from './AnalyticsStoreSummary';
 import ReviewCard,{GenerationProgress} from './ReviewCard';
-import ReviewComplaintsList from './ReviewComplaintsList';
 import {waitForDraftJob} from './draft-job.mjs';
 import './review-ui.css';
 import './design.css';
@@ -48,6 +45,8 @@ import './workspace-header.css';
 import './studio.css';
 import './settings-workspace.css';
 import SettingsHeader from './SettingsHeader';
+import AccountSessions from './AccountSessions';
+import ServerDiagnostics from './ServerDiagnostics';
 import SettingsEditor,{settingsDirty} from './SettingsEditor';
 import './sidebar-controls.css';
 import {AnimatedNumber,WorkspaceBackdrop,WorkspaceTransition} from './WorkspaceMotion';
@@ -72,9 +71,17 @@ import './reviews-workspace.css';
 import './workspace-unified.css';
 import './home-incoming.css';
 import './experience.css';
+import PenaltyArtifacts from './PenaltyArtifacts';
+import './penalty-artifacts.css';
 import ScopeField from './ScopeField';
 import AccessEditor from './AccessEditor';
 import {publicationModeText,permissionLabel,scopeLabel} from './presentation.mjs';
+
+// Heavy, infrequently visited panels are loaded on demand, not in the initial workspace bundle.
+const ProductFeedbackInsights=dynamic(()=>import('./ProductFeedbackInsights'),{loading:()=> <SectionSkeleton title="Аналитика товаров"/>});
+const InternetFitment=dynamic(()=>import('./InternetFitment'),{loading:()=> <SectionSkeleton title="Подбор деталей"/>});
+const AiSkills=dynamic(()=>import('./AiSkills'),{loading:()=> <SectionSkeleton title="AI Skills"/>});
+const ReviewComplaintsList=dynamic(()=>import('./ReviewComplaintsList'),{loading:()=> <SectionSkeleton title="Жалобы"/>});
 
 type Row = Record<string, any>;
 async function syncJob(kind:string, onUpdate?: (job:Row)=>void, initialJob?:Row) {
@@ -94,7 +101,7 @@ async function singleDraftJob(reviewId:string,instruction:string,onUpdate?: (job
   return waitForDraftJob({api,reviewId,instruction,storage,onUpdate});
 }
 
-const nav = [['◷', 'Главная'], ['◈', 'Ассистент'], ['▤', 'Отзывы'], ['?', 'Вопросы'], ['◇', 'Товары'], ['▥', 'Аналитика'], ['▣', 'Библиотека ответов'], ['◈', 'AI Skills'], ['◴', 'История действий'], ['🔔', 'Уведомления'], ['⌘', 'Память'], ['⚙', 'Настройки']];
+const nav = [['◷', 'Главная'], ['◈', 'Ассистент'], ['▤', 'Отзывы'], ['?', 'Вопросы'], ['◇', 'Товары'], ['▥', 'Аналитика'], ['▣', 'Сторнирование штрафов'], ['▣', 'Библиотека ответов'], ['◈', 'AI Skills'], ['◴', 'История действий'], ['🔔', 'Уведомления'], ['⌘', 'Память'], ['⚙', 'Настройки']];
 const statusLabel: Row = { unanswered: 'Без ответа', draft_ready: 'Черновик готов', manual_review: 'Ручная проверка', pending_confirmation: 'Ждёт подтверждения', published: 'Опубликован', pending: 'Ждёт подтверждения', queued: 'В очереди', running: 'Выполняется', failed: 'Ошибка', interrupted: 'Прервано', completed: 'Завершено', cancelled: 'Отменено', needs_review: 'Нужна сверка', executing: 'Выполняется' };
 const activityLabel: Row = {'/settings/wb-token':'обновил подключение Wildberries','/settings/wb-test':'проверил подключение Wildberries','/settings/assistant':'изменил состояние ассистента','/auto-replies/start':'запустил автоответы','/auto-replies/pause':'поставил автоответы на паузу','/jobs/drafts':'запустил подготовку черновиков','/actions/publish':'подготовил публикацию ответов','/settings/schedule':'изменил расписание','/settings/search':'изменил поиск инструкций','/settings/performance':'изменил режим AI','/memory/propose':'предложил правило памяти','/portable/sync-now':'создал защищённую копию','/settings/portable-sync':'изменил резервное копирование'};
 const defaultVoicePrefs = {speaker:'aidar',rate:1,wakeWord:'брат',listenSeconds:25,autoStart:false};
@@ -519,8 +526,8 @@ export default function App() {
   if (currentUser.must_change_password) return <main className="login"><div className="login-card"><LogoutButton pending={loggingOut} onLogout={()=>void logoutAccount()}/><div className="mark">М<span>·</span></div><p className="eyebrow">БЕЗОПАСНОСТЬ АККАУНТА</p><h1>Замените временный пароль</h1><p className="muted">{currentUser.display_name}, придумайте личный пароль. После замены потребуется войти ещё раз.</p><form onSubmit={e=>{e.preventDefault();run(async()=>{if(newPassword!==newPasswordConfirmation)throw new Error('Новые пароли не совпадают');await api('/auth/password','POST',{current_password:currentPassword,new_password:newPassword});setCsrf('');setLogged(false);setCurrentUser({});setCurrentPassword('');setNewPassword('');setNewPasswordConfirmation('');});}}><label>Временный пароль<input type="password" minLength={1} autoComplete="current-password" value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)} required autoFocus/></label><label>Новый пароль<input type="password" minLength={12} autoComplete="new-password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} required/></label><label>Повторите новый пароль<input type="password" minLength={12} autoComplete="new-password" value={newPasswordConfirmation} onChange={e=>setNewPasswordConfirmation(e.target.value)} required/></label><button className="primary" disabled={busy||newPassword.length<12}>Сохранить новый пароль →</button></form>{error&&<div className="error">{error}</div>}<small>Пароль должен содержать не менее 12 символов.</small></div></main>;
 
   return <div className="shell experience-shell"><WorkspaceBackdrop/><WorkspaceTransition section={page} store={stores.active||''} loading={sectionLoading}/>
-    <AppSidebar user={currentUser} stores={stores} page={page} nav={nav} pending={pending} unread={notifications.unread??0} busy={busy} loggingOut={loggingOut} onPage={(name)=>{setPage(name);setError('')}} onStore={(id)=>run(async()=>{if(!leaveSettings())return;await selectStore(id)})} onLogout={()=>void logoutAccount()}/>
-    <main className={"main "+(sectionLoading?"is-section-loading":"")}><WorkspaceTopbar page={page} approver={isRegistrationApprover} requestCount={registrationRequests.length} registrationError={registrationError} pending={pending} assistantEnabled={assistantEnabled} busy={busy} unread={notifications.unread??0} notifications={notifications} stores={stores.items||[]} notificationError={notificationError} testMode={Boolean(security.test_mode)} safeMode={Boolean(security.safe_mode)} onTeam={()=>{setPage('Настройки');setSettingsTab('team')}} onApproval={()=>setApprovalOpen(true)} onPreview={()=>notificationPoller.current?.wake()} onNotifications={()=>setPage('Уведомления')}/>
+    <AppSidebar user={currentUser} stores={stores} page={page} nav={nav.filter(([,name])=>name!=='Сторнирование штрафов'||currentUser.role==='owner')} pending={pending} unread={notifications.unread??0} busy={busy} loggingOut={loggingOut} onPage={(name)=>{setPage(name);setError('')}} onStore={(id)=>run(async()=>{if(!leaveSettings())return;await selectStore(id)})} onLogout={()=>void logoutAccount()}/>
+    <main className={"main "+(sectionLoading?"is-section-loading":"")}><WorkspaceTopbar page={page} approver={isRegistrationApprover} requestCount={registrationRequests.length} registrationError={registrationError} pending={pending} assistantEnabled={assistantEnabled} busy={busy} unread={notifications.unread??0} notifications={notifications} stores={stores.items||[]} notificationError={notificationError} testMode={security.test_mode===true} safeMode={security.safe_mode===true} modeKnown={currentUser.role==='owner'&&resourceTimes.security?.stale===false} realPublishEnabled={security.real_publish_enabled===true} onTeam={()=>{setPage('Настройки');setSettingsTab('team')}} onApproval={()=>setApprovalOpen(true)} onPreview={()=>notificationPoller.current?.wake()} onNotifications={()=>setPage('Уведомления')}/>
       {busy && <div className="progress" role="status">Выполняем действие…</div>}{error && <div className="error alert" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}{notice && <div className="workspace-toast" role="status">{notice}<button aria-label="Закрыть уведомление" onClick={()=>setNotice('')}>×</button></div>}
       <div className="body" data-section={page} data-settings-tab={page==='Настройки'?settingsTab:undefined}>{sectionLoading&&<SectionSkeleton title={page==='Память'?'Правила ответов':page}/>}{sectionError&&<div className="generation-notice" role="status">{sectionError}<button onClick={()=>run(()=>refresh())}>Повторить загрузку</button></div>}
       {!assistantEnabled && ['Ассистент','Отзывы','Вопросы'].includes(page) && <section className="card" role="status"><h3>Подготовка ответов выключена</h3><p>Ассистент отключён владельцем. Генерация сейчас не выполняется.</p>{currentUser.role==='owner'?<button className="primary" disabled={busy} aria-busy={busy} onClick={()=>run(toggleAssistant)}>Включить ассистента</button>:<p className="muted">Владелец может включить его в настройках автоматизации.</p>}</section>}
@@ -529,9 +536,11 @@ export default function App() {
 
       {page === 'Главная' && <section className="home-dashboard">
         <HomeWelcome busy={busy} onRefresh={()=>runWithResult(async()=>{setHomeChartRefresh(value=>value+1);await refresh()})}/>
-        <HomeIncoming refreshToken={homeChartRefresh} busy={busy} onOpenStore={(id,kind,answered)=>openHomeList(id,kind,answered?'answered':'all')}/>
         <OperationsCenter key={currentUser.role==='owner'?'all':stores.active} onAttention={busy?undefined:(id)=>openHomeList(id,'reviews','attention')} initial={system} allMarkets={currentUser.role==='owner'} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
+        <HomeIncoming refreshToken={homeChartRefresh} busy={busy} onOpenStore={(id,kind,answered)=>openHomeList(id,kind,answered?'answered':'all')}/>
       </section>}
+
+      {page === 'Сторнирование штрафов' && (currentUser.role==='owner'&&activeStore.provider==='wb'&&activeStore.id?<PenaltyArtifacts key={activeStore.id} storeId={activeStore.id} storeName={activeStore.name}/>:<section className="card"><h1>Сторнирование штрафов</h1><p>Для подготовки финансовых документов выберите магазин Wildberries. Раздел доступен владельцу.</p></section>)}
 
       {page === 'Аналитика' && <section className="home-analytics analytics-workspace" id="store-analytics">
         <MarketplaceOverview overview={marketOverview as any} days={overviewDays} activeId={stores.active} busy={busy||sectionLoading} onPeriod={(days)=>run(()=>setMarketPeriod(days))} onSelect={(id)=>run(()=>selectStore(id))}/>
@@ -600,6 +609,8 @@ export default function App() {
           workspaceLoader.current.clear();
           setSchedule(current=>({...current,complaint_automation:(current.complaint_automation||[]).map((item:Row)=>item.store_id===storeId?saved:item)}));
         }} onSave={async value=>{setSchedule(await api('/settings/schedule','PATCH',value));setAutoReplies(await api('/auto-replies/status'));setStores(await api('/stores'));}}/>}
+        {settingsTab==='security'&&currentUser.role==='owner'&&<ServerDiagnostics/>}
+        {((settingsTab==='security'&&currentUser.role==='owner')||(settingsTab==='answers'&&currentUser.role!=='owner'))&&<AccountSessions key={currentUser.id}/>}
         {settingsTab==='security'&&currentUser.role==='owner'&&security.database!=='POSTGRESQL'&&<div className="card settings-narrow"><div className="card-heading"><div><h3>Зашифрованная синхронизация</h3><p className="muted">Переносимые копии SQLite сохраняются на устройстве, где работает сервер. Для PostgreSQL используются серверные резервные копии.</p></div><span className={'pill '+(portableSync.enabled?'green':'')}>{portableSync.enabled?'Включена':'Выключена'}</span></div><label className="check switch-row"><input type="checkbox" checked={portableSync.enabled||false} onChange={e=>setPortableSync({...portableSync,enabled:e.target.checked})}/><span><b>Синхронизировать зашифрованные копии</b><small>API-ключи, пароль входа и сессии в копию не входят</small></span></label><label>Папка синхронизации<input value={portableSync.directory||''} onChange={e=>setPortableSync({...portableSync,directory:e.target.value})} placeholder="Путь к папке на сервере"/></label><label>Отдельный пароль копий<input type="password" minLength={12} value={syncPassword} onChange={e=>setSyncPassword(e.target.value)} placeholder={portableSync.configured?'Пароль копий уже сохранён на сервере':'Минимум 12 символов'}/></label><label>Каждые N часов<input type="number" min="1" max="720" value={portableSync.hours||24} onChange={e=>setPortableSync({...portableSync,hours:Number(e.target.value)})}/></label><div className="button-row"><button className="primary" disabled={busy||portableSync.enabled&&(!portableSync.directory||!portableSync.configured&&syncPassword.length<12)} onClick={()=>run(async()=>{const result=await api('/settings/portable-sync','PATCH',{enabled:Boolean(portableSync.enabled),directory:portableSync.directory||'',hours:Number(portableSync.hours||24),password:syncPassword});setSyncPassword('');setPortableSync(result);setNotice('Настройки зашифрованной синхронизации сохранены.');})}>Сохранить синхронизацию</button><button disabled={busy} onClick={()=>run(async()=>{if(!portableSync.directory?.trim())throw new Error('Укажите папку для копий.');if(!portableSync.configured&&syncPassword.length<12)throw new Error('Введите отдельный пароль копии длиной от 12 символов.');await api('/settings/portable-sync','PATCH',{enabled:true,directory:portableSync.directory,hours:Number(portableSync.hours||24),password:syncPassword});setSyncPassword('');const result=await api('/portable/sync-now','POST');await refresh();setNotice('Зашифрованная копия сохранена: '+result.file);})}>Сохранить и создать копию</button><button disabled={busy||!portableSync.last_file} onClick={()=>run(async()=>{const result=await api('/portable/verify','POST');setNotice('Копия проверена: '+result.file+'. Отзывов: '+result.reviews+', черновиков: '+result.drafts);})}>Проверить копию</button></div>{portableSync.last_file&&<p className="muted">Последний файл: {portableSync.last_file}</p>}</div>}
         {settingsTab==='security'&&currentUser.role==='owner'&&security.database==='POSTGRESQL'&&<div className="card settings-narrow"><h3>Серверные резервные копии</h3><p>База PostgreSQL копируется на сервере. Копирование не зависит от открытого браузера.</p>{system.server_backup?<><p>Последняя копия: {new Date(system.server_backup.created_at).toLocaleString('ru-RU')} · {system.server_backup.size_mb} МБ</p><p>{system.server_backup.catalog_verified?'Структура архива проверена.':'Проверка архива не подтверждена.'} {system.server_backup.restore_tested?'Пробное восстановление успешно.':'Пробное восстановление отдельно не подтверждено.'}</p></>:<p className="muted">Сведения о последней серверной копии ещё не получены. Это не означает, что копий нет.</p>}<p className="muted">Ключи и доступы в интерфейсе резервного копирования не отображаются.</p></div>}
         {settingsTab==='team'&&currentUser.role==='owner'&&<TeamAccess onAccess={user=>setEditingAccess(user)} users={users} requests={registrationRequests} approver={isRegistrationApprover} busy={busy} error={registrationError} onRefresh={()=>run(refreshTeam)} onDecision={(id,decision,position)=>run(async()=>{if(decision==='reject'&&!await askConfirm('Отклонить заявку?','Пользователь не получит доступ к приложению.'))return;await api('/registration-requests/'+id+'/decision','POST',{decision,position});await refreshTeam();setNotice(decision==='accept'?'Пользователь принят. Теперь он может войти.':'Заявка отклонена.');})} onDelete={user=>run(async()=>{if(!await askConfirm('Удалить @'+user.username+'?','Пользователь потеряет доступ, все его сеансы будут завершены. История действий, ответы и правила сохранятся.'))return;await api('/users/'+user.id,'DELETE');await refreshTeam();setNotice('Пользователь удалён. Доступ закрыт.');})} onToggle={user=>run(async()=>{await api('/users/'+user.id,'PATCH',{enabled:!user.enabled});await refreshTeam();})} onPosition={(user,position)=>run(async()=>{await api('/users/'+user.id,'PATCH',{position});await refreshTeam();})} onReset={async user=>{const value=await askText('Новый временный пароль','',true);if(value&&value.length>=12)run(async()=>{await api('/users/'+user.id+'/password','POST',{password:value});await refreshTeam();setNotice('Временный пароль задан. Пользователю нужно войти и заменить его.');});}}/>}

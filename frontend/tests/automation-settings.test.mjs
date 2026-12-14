@@ -57,7 +57,7 @@ test('workspace header keeps notification access without duplicate account and a
  const Topbar=component(path.resolve('app/WorkspaceTopbar.tsx')).default;
  const noop=()=>{};
  for(const owner of [true,false]){
-  const markup=renderToStaticMarkup(React.createElement(Topbar,{page:'Главная',approver:owner,requestCount:0,registrationError:'',pending:0,assistantEnabled:true,owner,busy:false,unread:1,testMode:false,safeMode:false,loggingOut:false,onTeam:noop,onApproval:noop,onAssistant:noop,onNotifications:noop,onLogout:noop}));
+  const markup=renderToStaticMarkup(React.createElement(Topbar,{page:'Главная',approver:owner,requestCount:0,registrationError:'',pending:0,assistantEnabled:true,owner,busy:false,unread:1,testMode:false,safeMode:false,modeKnown:true,realPublishEnabled:true,loggingOut:false,onTeam:noop,onApproval:noop,onAssistant:noop,onNotifications:noop,onLogout:noop}));
   assert.doesNotMatch(markup,/experience-motion-toggle|motion-label|Анимации интерфейса|Анимации вкл\.|Анимации выкл\./);
   assert.doesNotMatch(markup,/class="account-logout"|Ассистент включён|assistant-status/);
   assert.match(markup,/Уведомления: 1 непрочитанных/);
@@ -376,7 +376,7 @@ test('redesigned workspace stays inside the viewport with real controls and long
  const shell=(page,body,collapsed=false)=>{
   let sidebar=render(Sidebar,{user,stores:{active:'wb',items:stores},page,nav,pending:12,unread:128,busy:false,onPage:noop,onStore:noop,onLogout:noop});
   if(collapsed)sidebar=sidebar.replace(/class="sidebar\s*"/,'class="sidebar is-collapsed"');
-  const top=render(Topbar,{page,approver:true,requestCount:123,registrationError:'',pending:12,assistantEnabled:true,owner:true,busy:false,unread:128,testMode:true,safeMode:true,loggingOut:false,onTeam:noop,onApproval:noop,onAssistant:noop,onNotifications:noop,onLogout:noop});
+  const top=render(Topbar,{page,approver:true,requestCount:123,registrationError:'',pending:12,assistantEnabled:true,owner:true,busy:false,unread:128,testMode:true,safeMode:true,modeKnown:true,realPublishEnabled:true,loggingOut:false,onTeam:noop,onApproval:noop,onAssistant:noop,onNotifications:noop,onLogout:noop});
   return '<div class="shell experience-shell" data-fixture="'+page+(collapsed?' collapsed':'')+'">'+sidebar+'<main class="main">'+top+'<div class="body">'+body+'</div></main></div>';
  };
  const page=fs.readFileSync('app/page.tsx','utf8'),imports=[...page.matchAll(/import\s+['"]\.\/([^'"]+\.css)['"]/g)].map(match=>match[1]);

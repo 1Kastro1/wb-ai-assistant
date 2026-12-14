@@ -6,6 +6,7 @@ from sqlalchemy import and_, case, func, or_, select
 
 from .db import Account, Draft, GenerationClaim, IS_SQLITE, Job, Publication, Review, ReviewLibraryAuditRow, Session, StoreProfile, now, setting
 from .generation_control import GenerationBusy
+from .safety import ReplyValidationError
 from .rule_retry import MAX_CHECK_FAILURES, retry_delay, verification_failure
 
 KIND = 'review_minion'
@@ -272,6 +273,13 @@ async def run_step(job_id, session_factory=Session):
             outcome = await inspect_review(job_id, review_id, session_factory, live_minion=True)
     except GenerationBusy:
         outcome = {'status': 'retry', 'failure_code': 'generation_busy', 'issues': ['Черновик уже обрабатывается']}
+    except ReplyValidationError as error:
+        # The candidate is invalid, not the entire store worker. In particular
+        # auto_review_repair validates the new model output before committing it.
+        # Keep the original draft and use the existing per-review retry budget.
+        # Other ValueErrors remain visible as real job failures.
+        outcome = {'status': 'retry', 'failure_code': 'invalid_reply_content',
+                   'issues': [str(error)]}
     except (TimeoutError, ValueError) as error:
         failure = verification_failure(error)
         if failure['failure_code'] == 'verification_error' and not str(error).startswith((
@@ -335,6 +343,15 @@ async def run_step(job_id, session_factory=Session):
         row.issues = outcome.get('issues', [])
         row.updated_at = now()
         row.verification_progress = {**(row.verification_progress or {}), '_minion_revision': checked_revision}
+        if outcome.get('failure_code') == 'invalid_reply_content':
+            # Do not resume a rejected, uncommitted candidate on every retry.
+            # The saved reply, its revision, and completed checks of that
+            # original text remain intact. Nothing becomes publication proof.
+            row.verification_progress.pop('_minion_pending_repair', None)
+            row.verification_progress.pop('_minion_pending_supervisor', None)
+            row.verification_progress['_last_failure_code'] = 'invalid_reply_content'
+        elif not busy:
+            row.verification_progress.pop('_last_failure_code', None)
         if row.status == 'attention':
             row.verification_progress = {**row.verification_progress, '_live_repair_version': LIVE_REPAIR_VERSION}
         if prior_meta.get('_context_handoff'):
@@ -368,8 +385,21 @@ async def run_step(job_id, session_factory=Session):
             'retry_at': 0 if new_handoff or more_continuations else time.time() + 5,
             'last_progress_at': now(), 'wait_reason': 'cadence',
             'last_lane': 'retry' if same_revision else 'new',
-            'message': 'Миньон завершил этап проверки'}
+            'last_item_failure_code': outcome.get('failure_code') or '',
+            'invalid_reply_retries': int(state.get('invalid_reply_retries', 0)) +
+                int(outcome.get('failure_code') == 'invalid_reply_content'),
+            'message': ('Ответ не прошёл проверку содержания; повтор отложен для этого отзыва'
+                        if outcome.get('failure_code') == 'invalid_reply_content'
+                        else 'Миньон завершил этап проверки')}
         learn_case = row.status == 'attention' and bool(row.issues) and setting(db, 'auto_case_rules_enabled', False)
+        if row.status == 'verified' and not delivery:
+            # This durable worker never becomes completed during ordinary
+            # operation. A genuinely verified slice demonstrates recovery of
+            # the STORE JOB, not that every deferred review is now valid.
+            # Idle, retry and attention slices cannot clear the old incident.
+            from . import notification_center
+            notification_center.safely(db, notification_center.resolve_incident,
+                                       'job:review_minion', job.result['account_id'])
         db.commit()
 
     if learn_case:

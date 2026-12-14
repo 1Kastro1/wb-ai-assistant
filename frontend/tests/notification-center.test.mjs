@@ -59,6 +59,16 @@ test('bell preview remains available even when incidents are already read',()=>{
 
 test('paused assistant does not hide test mode or publication block',()=>{
  const Topbar=component(path.resolve('app/WorkspaceTopbar.tsx')).default;
- const html=renderToStaticMarkup(React.createElement(Topbar,{page:'Главная',approver:false,pending:0,assistantEnabled:false,unread:0,testMode:true,safeMode:true,onTeam:noop,onApproval:noop,onNotifications:noop}));
+ const html=renderToStaticMarkup(React.createElement(Topbar,{page:'Главная',approver:false,pending:0,assistantEnabled:false,unread:0,testMode:true,safeMode:true,modeKnown:true,realPublishEnabled:true,onTeam:noop,onApproval:noop,onNotifications:noop}));
  assert.match(html,/Ассистент приостановлен/);assert.match(html,/Тестовый режим/);assert.match(html,/Отправка заблокирована/);assert.doesNotMatch(html,/Рабочий режим/);
+});
+
+test('integrated header never calls unknown real publication permission live',()=>{
+ const Topbar=component(path.resolve('app/WorkspaceTopbar.tsx')).default;
+ const props={page:'Главная',approver:false,pending:0,assistantEnabled:true,unread:0,testMode:false,safeMode:false,onTeam:noop,onApproval:noop,onNotifications:noop};
+ const unknown=renderToStaticMarkup(React.createElement(Topbar,props));
+ assert.match(unknown,/Режим отправки: уточняется/);
+ assert.doesNotMatch(unknown,/Рабочий режим/);
+ const blocked=renderToStaticMarkup(React.createElement(Topbar,{...props,modeKnown:true,realPublishEnabled:false}));
+ assert.match(blocked,/Реальная отправка запрещена/);
 });

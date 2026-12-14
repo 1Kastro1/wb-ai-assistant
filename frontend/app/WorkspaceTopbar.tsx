@@ -1,12 +1,13 @@
 'use client';
 import {useEffect,useId,useRef,useState} from 'react';
 import AppIcon from './AppIcon';
+import {publicationBadge} from './presentation.mjs';
 import './notification-center.css';
 
 type Row=Record<string,any>;
 type Props={
  page:string;approver:boolean;requestCount:number;registrationError:string;pending:number;
- assistantEnabled:boolean;busy:boolean;unread:number;testMode:boolean;safeMode:boolean;
+ assistantEnabled:boolean;busy:boolean;unread:number;testMode:boolean;safeMode:boolean;modeKnown?:boolean;realPublishEnabled?:boolean;
  notifications?:Row;stores?:Row[];notificationError?:string;
  onTeam:()=>void;onApproval:()=>void;onNotifications:()=>void;onPreview?:()=>void;
 };
@@ -27,8 +28,9 @@ export function NotificationPreview({data={},stores=[],error='',onOpen,onClose,i
   <button type="button" className="notification-preview-all" onClick={onOpen}>Все уведомления <span aria-hidden="true">→</span></button>
  </section>;
 }
-export default function WorkspaceTopbar({page,approver,requestCount,registrationError,pending,assistantEnabled,busy,unread,testMode,safeMode,notifications,stores,notificationError,onTeam,onApproval,onNotifications,onPreview}:Props){
+export default function WorkspaceTopbar({page,approver,requestCount,registrationError,pending,assistantEnabled,busy,unread,testMode,safeMode,modeKnown,realPublishEnabled,notifications,stores,notificationError,onTeam,onApproval,onNotifications,onPreview}:Props){
  const [open,setOpen]=useState(false),id=useId();
+ const mode=publicationBadge({known:modeKnown===true,testMode,safeMode,realPublishEnabled:realPublishEnabled===true});
  const trigger=useRef<HTMLButtonElement>(null),popover=useRef<HTMLDivElement>(null);
  useEffect(()=>{setOpen(false)},[page]);
  useEffect(()=>{
@@ -45,9 +47,10 @@ export default function WorkspaceTopbar({page,approver,requestCount,registration
    {approver&&<button type="button" className="approval-button" onClick={onTeam}>{registrationError?'Заявки: обновить':'Заявки пользователей ('+requestCount+')'}</button>}
    {pending>0&&<button type="button" className="approval-button" onClick={onApproval}>На подтверждение ({pending})</button>}
    <span className="pill green">● СВОЙ СЕРВЕР</span>
-   <span className={'pill '+(testMode?'amber':'green workspace-mode')}>{testMode?'Тестовый режим':'Рабочий режим'}</span>
+   <span className={'pill publication-mode is-'+mode.tone} role="status">{mode.label}</span>
+   {testMode&&mode.label!=='Тестовый режим'&&<span className="pill amber">Тестовый режим</span>}
    {!assistantEnabled&&<span className="pill amber">Ассистент приостановлен</span>}
-   {safeMode&&<span className="pill">Отправка заблокирована</span>}
+   {safeMode&&mode.label!=='Отправка заблокирована'&&<span className="pill">Отправка заблокирована</span>}
    <button ref={trigger} type="button" className="notification-button" aria-label={'Уведомления: '+unread+' непрочитанных'} aria-expanded={open} aria-haspopup="dialog" aria-controls={open?id:undefined} onClick={()=>{setOpen(value=>!value);if(!open)onPreview?.()}}><AppIcon name="Уведомления"/>{unread>0&&<span className="notification-bell-count">{unread>99?'99+':unread}</span>}</button>
   </div>
   {open&&<div className="notification-popover-anchor" ref={popover}><NotificationPreview id={id} data={notifications} stores={stores} error={notificationError} onClose={()=>{setOpen(false);trigger.current?.focus()}} onOpen={()=>{setOpen(false);onNotifications()}}/></div>}

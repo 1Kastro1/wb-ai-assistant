@@ -8,6 +8,7 @@ services:
       DATABASE_URL: postgresql+psycopg://wb_assistant:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/wb_assistant
       WB_CONTAINER: "1"
       WB_BACKGROUND_ROLE: api
+      WB_RELEASE_SHA: ${WB_RELEASE_SHA:-}
       WB_ENABLE_REAL_PUBLISH: ${WB_ENABLE_REAL_PUBLISH:-}
       WB_PUBLIC_ORIGIN: ${WB_PUBLIC_ORIGIN:-https://assistant.blackmindworks.com}
     volumes: ["wb_data:/data"]
@@ -36,6 +37,7 @@ services:
       DATABASE_URL: postgresql+psycopg://wb_assistant:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/wb_assistant
       WB_CONTAINER: "1"
       WB_BACKGROUND_ROLE: worker
+      WB_RELEASE_SHA: ${WB_RELEASE_SHA:-}
       WB_ENABLE_REAL_PUBLISH: ${WB_ENABLE_REAL_PUBLISH:-}
       WB_PUBLIC_ORIGIN: ${WB_PUBLIC_ORIGIN:-https://assistant.blackmindworks.com}
     volumes: ["wb_data:/data"]
