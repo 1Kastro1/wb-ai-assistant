@@ -31,11 +31,13 @@ test('only the penalty reversal navigation item carries an accessible coming-soo
 });
 test('coming-soon marker pulses without layout changes and supports compact and reduced-motion modes',()=>{
  const css=read('penalty-artifacts.css');
- assert.match(css,/\.nav-coming-soon\{[^}]*flex:0 0 auto[^}]*white-space:nowrap/);
- assert.match(css,/\.nav-coming-soon::before\{[^}]*animation:artifact-coming-soon-pulse 2\.6s ease-in-out infinite/);
- assert.match(css,/@media\(min-width:901px\)\{[\s\S]*?\.sidebar\.is-collapsed nav \.nav-coming-soon\{[\s\S]*?position:absolute;top:6px;right:5px/);
- assert.match(css,/html\[data-motion=off\][^\n]*\.nav-coming-soon::before\{animation:none\}/);
- assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{\s*[^{}]*\.nav-coming-soon::before\{animation:none\}/);
+ assert.match(css,/\.nav-coming-soon\{[^}]*flex:0 0 auto[^}]*width:auto[^}]*min-width:max-content[^}]*white-space:nowrap/);
+ assert.match(css,/\.nav-coming-soon\{[^}]*color:#86efac;background:#4ade801c/);
+ assert.match(css,/\.nav-coming-soon::after\{[^}]*animation:nav-soon-ring 2\.4s ease-out infinite/);
+ assert.match(css,/\.nav-coming-soon>span\{[^}]*animation:nav-soon-blink 2\.4s ease-in-out infinite/);
+ assert.match(css,/@media\(min-width:901px\)\{[\s\S]*?\.sidebar\.is-collapsed nav button\[data-coming-soon\] \.nav-coming-soon\{[\s\S]*?position:absolute;top:6px;right:5px/);
+ assert.match(css,/html\[data-motion=off\][^\n]*\.nav-coming-soon::after,\n[^\n]*\.nav-coming-soon>span\{animation:none\}/);
+ assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{\s*[^{}]*\.nav-coming-soon::after,\s*[^{}]*\.nav-coming-soon>span\{animation:none\}/);
 });
 
 
