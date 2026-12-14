@@ -6,6 +6,9 @@ import csv
 import secrets
 import time
 import hashlib
+from .auth_throttle import login_blocked, record_failure
+from .account_routes import account_router
+from .server_diagnostics import diagnostics_router
 import asyncio
 import inspect
 import shutil
@@ -131,7 +134,13 @@ async def boundary(request, call_next):
     if origin and not allowed_origin(origin):
         return JSONResponse({'detail': 'Недопустимый Origin'}, 403)
     upload_limit = 1024 * 1024 * 1024 if request.url.path == '/portable/restore' else 12 * 1024 * 1024
-    if int(request.headers.get('content-length', '0')) > upload_limit:
+    try:
+        length = int(request.headers.get('content-length', '0'))
+    except ValueError:
+        return JSONResponse({'detail': 'Некорректный размер запроса'}, 400)
+    if length < 0:
+        return JSONResponse({'detail': 'Некорректный размер запроса'}, 400)
+    if length > upload_limit:
         return JSONResponse({'detail': 'Слишком большой запрос'}, 413)
     if request.method in ('POST', 'PATCH', 'DELETE') and not allowed_origin(origin):
         return JSONResponse({'detail': 'Нужен локальный Origin'}, 403)
@@ -147,8 +156,9 @@ async def boundary(request, call_next):
                 entity_id = parts[1] if len(parts) > 1 and len(parts[1]) < 100 else ''
                 audit_db.add(Activity(user_id=actor['user_id'], username=actor['username'], method=request.method, path=request.url.path[:300], status=response.status_code, entity_type=entity_type, entity_id=entity_id, details={'query_keys':sorted(request.query_params.keys()), **getattr(request.state,'activity_details',{})}))
                 audit_db.commit()
-        except Exception:
-            pass
+        except Exception as error:
+            import logging
+            logging.getLogger(__name__).error('Activity audit write failed: %s', type(error).__name__)
     response.headers['Cache-Control'] = 'no-store'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy'] = 'no-referrer'
@@ -291,7 +301,9 @@ def set_session_cookie(response, request, token):
 @app.get('/health')
 def health(db: DB):
     db.execute(text('SELECT 1'))
-    return {'status': 'ok', 'database': 'ok'}
+    revision = os.environ.get('WB_RELEASE_SHA', '')
+    release = {'revision': revision} if re.fullmatch(r'[0-9a-f]{40}', revision) else {}
+    return {'status': 'ok', 'database': 'ok', **release}
 
 
 @app.get('/health/background')
@@ -305,9 +317,7 @@ async def login(body: Password, response: Response, request: Request, db: DB):
     async with login_lock:
         current = time.time()
         username = normalized_username(body.username)
-        attempts = [t for t in login_attempts.get(username, []) if current - t < 300]
-        login_attempts[username] = attempts
-        if len(attempts) >= 5:
+        if login_blocked(login_attempts, username, current):
             raise HTTPException(429, 'Слишком много попыток. Повторите через 5 минут')
         user = db.scalar(select(User).where(User.username == username))
         if not user:
@@ -319,7 +329,7 @@ async def login(body: Password, response: Response, request: Request, db: DB):
                     pass
                 else:
                     raise HTTPException(403, 'Ваша заявка ожидает одобрения владельцем')
-            attempts.append(current)
+            record_failure(login_attempts, username, current)
             if not db.scalar(select(func.count()).select_from(User)):
                 raise HTTPException(409, 'Сначала создайте аккаунт владельца')
             raise HTTPException(401, 'Неверный логин или пароль')
@@ -328,7 +338,7 @@ async def login(body: Password, response: Response, request: Request, db: DB):
         try:
             PasswordHasher().verify(user.password_hash, body.password)
         except (VerificationError, InvalidHashError):
-            attempts.append(current)
+            record_failure(login_attempts, username, current)
             raise HTTPException(401, 'Неверный пароль') from None
         login_attempts.pop(username, None)
         token, csrf = secrets.token_urlsafe(48), secrets.token_urlsafe(32)
@@ -515,6 +525,10 @@ def logout(request: Request, response: Response, auth: AUTH, db: DB):
     db.commit()
     response.delete_cookie('wb_session')
     return {'ok': True}
+
+
+app.include_router(account_router(authorize, database, login_lock, login_attempts))
+app.include_router(diagnostics_router(owner, database))
 
 
 class TeamUserInput(Payload):
@@ -1591,6 +1605,9 @@ async def scheduler_loop():
             with Session() as db:
                 previous = setting(db, 'worker_heartbeat', {}) or {}
                 heartbeat = {'at': now(), 'scheduler': scheduler_state, 'model': model_state}
+                release = os.environ.get('WB_RELEASE_SHA', '')
+                if re.fullmatch(r'[0-9a-f]{40}', release):
+                    heartbeat['revision'] = release
                 notification_center.safely(db, notification_center.observe_runtime, heartbeat, previous)
                 set_setting(db, 'worker_heartbeat', heartbeat)
                 db.commit()
@@ -3203,6 +3220,72 @@ def remove_conversation(cid: str, auth: AUTH, db: DB):
     db.execute(delete(Conversation).where(Conversation.id == cid))
     db.commit()
     return {'ok': True}
+
+
+# Financial documents are owner-only until a dedicated delegated permission is added.
+def penalty_artifact_store(db, auth, store_id):
+    if active_store(db, auth) != store_id:
+        raise HTTPException(409, 'Выбранный магазин изменился. Откройте артефакт заново.')
+    store = db.get(StoreProfile, store_id)
+    can_operate_store(auth, store)
+    if store.provider != 'wb':
+        raise HTTPException(400, 'Сторнирование габаритов доступно только для Wildberries.')
+    return store
+
+
+@app.post('/artifacts/wb-penalties/preview')
+async def penalty_artifact_preview(auth: OWNER, db: DB, store_id: str = Form(...),
+                                   file: UploadFile = File(...)):
+    from .penalty_artifacts import MAX_UPLOAD, parse_report
+    penalty_artifact_store(db, auth, store_id)
+    if not (file.filename or '').lower().endswith('.xlsx'):
+        raise ValueError('Выберите исходный XLSX отчёта по удержаниям.')
+    raw = await file.read(MAX_UPLOAD + 1)
+    return await asyncio.to_thread(parse_report, raw)
+
+
+@app.post('/artifacts/wb-penalties/prepare')
+async def penalty_artifact_prepare(auth: OWNER, db: DB, metadata: str = Form(...),
+                                   file: UploadFile = File(...)):
+    from .penalty_artifacts import AppealInput, MAX_UPLOAD, prepare_appeal
+    try:
+        payload = AppealInput.model_validate_json(metadata)
+    except ValueError:
+        raise ValueError('Проверьте период, артикул, ID замера и подтверждение материалов.') from None
+    penalty_artifact_store(db, auth, payload.store_id)
+    if not (file.filename or '').lower().endswith('.xlsx'):
+        raise ValueError('Выберите исходный XLSX отчёта по удержаниям.')
+    raw = await file.read(MAX_UPLOAD + 1)
+    return await asyncio.to_thread(prepare_appeal, raw, payload)
+
+
+@app.post('/artifacts/wb-penalties/package')
+async def penalty_artifact_package(auth: OWNER, db: DB, metadata: str = Form(...),
+                                   file: UploadFile = File(...),
+                                   photos: list[UploadFile] = File(default=[])):
+    from .penalty_artifacts import AppealInput, MAX_UPLOAD, bundle
+    try:
+        payload = AppealInput.model_validate_json(metadata)
+    except ValueError:
+        raise ValueError('Проверьте период, артикул, ID замера и подтверждение материалов.') from None
+    penalty_artifact_store(db, auth, payload.store_id)
+    if not (file.filename or '').lower().endswith('.xlsx') or len(photos) > 3:
+        raise ValueError('Выберите XLSX и не более трёх фотографий.')
+    raw = await file.read(MAX_UPLOAD + 1)
+    left = MAX_UPLOAD - len(raw)
+    if left < 0:
+        raise ValueError('Отчёт превышает 10 МБ.')
+    attachments = []
+    for photo in photos:
+        data = await photo.read(left + 1)
+        left -= len(data)
+        if left < 0:
+            raise ValueError('Суммарный размер отчёта и фото превышает 10 МБ.')
+        attachments.append(data)
+    artifact = await asyncio.to_thread(bundle, raw, payload, attachments)
+    filename = f'wb-appeal-{payload.nm_id}-{payload.measurement_id}.zip'
+    return Response(content=artifact, media_type='application/zip',
+                    headers={'Content-Disposition': f'attachment; filename="{filename}"'})
 
 
 @app.post('/catalog/import')

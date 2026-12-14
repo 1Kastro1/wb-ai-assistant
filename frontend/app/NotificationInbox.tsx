@@ -6,7 +6,7 @@ import './notification-center.css';
 
 type Row=Record<string,any>;
 type Tab='active'|'history';
-type Props={data:Row;stores:Row[];busy:boolean;onConnections:()=>void;onAutomation?:()=>void;onHome?:()=>void};
+type Props={data:Row;stores:Row[];busy:boolean;loadError?:string;onConnections:()=>void;onAutomation?:()=>void;onHome?:()=>void};
 const marketNames:Record<string,string>={wb:'Wildberries',ozon:'Ozon',yandex:'Яндекс Маркет'};
 const marketMarks:Record<string,string>={wb:'W',ozon:'O',yandex:'Я'};
 const stamp=(value:string)=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':date.toLocaleString('ru-RU')};
@@ -16,7 +16,7 @@ function IncidentMeta({item,stores}:{item:Row;stores:Row[]}){
  const label=store?(marketNames[provider]||provider)+' · '+store.name:item.store_id?'Магазин':'Сервер ассистента';
  return <div className="notification-meta"><span className="notification-scope"><i className={'notification-market-mark '+provider} aria-hidden="true">{marketMarks[provider]||<AppIcon name="shield"/>}</i>{label}</span>{stamp(item.created_at)&&<time dateTime={item.created_at}>{stamp(item.created_at)}</time>}</div>;
 }
-export function NotificationInboxView({data,stores,busy,onConnections,onAutomation,onHome,tab,onTab}:{tab:Tab;onTab:(value:Tab)=>void}&Props){
+export function NotificationInboxView({data,stores,busy,loadError,onConnections,onAutomation,onHome,tab,onTab}:{tab:Tab;onTab:(value:Tab)=>void}&Props){
  // During a rolling upgrade the old API may still return ordinary events.
  // Do not call them confirmed active incidents.
  const current=typeof data.active_count==='number';
@@ -29,8 +29,9 @@ export function NotificationInboxView({data,stores,busy,onConnections,onAutomati
  const tone=!current?'loading':critical?'critical':activeCount?'attention':'healthy';
  return <section className="notification-workspace notification-center">
   <div className="notification-center-heading">
-   <div><p className="eyebrow">КОНТРОЛЬ РАБОТЫ</p><h1>Уведомления</h1><p>Только важные сбои. Повторные события не увеличивают счётчик.</p></div>
+   <div><p className="eyebrow">КОНТРОЛЬ РАБОТЫ</p><h1>Уведомления</h1><p>Только важные сбои. При открытии раздела уведомления отмечаются прочитанными, но нерешённые проблемы остаются здесь.</p></div>
   </div>
+  {loadError&&<p role="status" className="notification-preview-empty">{loadError}</p>}
   <div className={'notification-overview '+tone} role="status">
    <span className="notification-overview-icon"><AppIcon name={healthy?'shield':'Уведомления'}/></span>
    <div className="notification-overview-copy"><h2>{!current?'Проверяем состояние':healthy?'Нет проблем, требующих внимания':critical?'Есть критические сбои':'Нужна проверка'}</h2><p>{!current?'Данные о текущих сбоях ещё не получены.':healthy?'Обычная обработка отзывов и автоматические повторы не создают уведомлений.':critical?'Проверьте критические события ниже. Повторы объединены.':'Ассистент сохраняет ошибки, оставшиеся после автоматических попыток.'}</p></div>

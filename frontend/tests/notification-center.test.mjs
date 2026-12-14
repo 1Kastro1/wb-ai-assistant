@@ -42,3 +42,33 @@ test('legacy API response is not mistaken for verified healthy or critical state
  assert.doesNotMatch(render(data),/Нет проблем, требующих внимания|Есть критические сбои|Без ответа 5000/);
  assert.match(render(data,'history'),/Без ответа 5000/);
 });
+
+
+test('bell preview remains available even when incidents are already read',()=>{
+ const {default:Topbar,NotificationPreview}=component(path.resolve('app/WorkspaceTopbar.tsx'));
+ const top=renderToStaticMarkup(React.createElement(Topbar,{page:'Главная',approver:false,pending:0,assistantEnabled:true,unread:0,testMode:false,safeMode:false,onTeam:noop,onApproval:noop,onNotifications:noop}));
+ assert.match(top,/Уведомления: 0 непрочитанных/);
+ assert.match(top,/aria-expanded="false"/);
+ assert.doesNotMatch(top,/notification-bell-count|Последние уведомления|Выйти из аккаунта|Ассистент включён/);
+ const preview=renderToStaticMarkup(React.createElement(NotificationPreview,{id:'preview',data:{active_count:2,unread:1,items:[critical,warning]},stores,onOpen:noop,onClose:noop}));
+ assert.match(preview,/role="dialog"/);assert.match(preview,/Проверьте подключение/);
+ assert.match(preview,/Исчерпаны попытки/);assert.match(preview,/Все уведомления/);
+ assert.match(preview,/notification-unread-dot/);
+});
+
+
+test('paused assistant does not hide test mode or publication block',()=>{
+ const Topbar=component(path.resolve('app/WorkspaceTopbar.tsx')).default;
+ const html=renderToStaticMarkup(React.createElement(Topbar,{page:'Главная',approver:false,pending:0,assistantEnabled:false,unread:0,testMode:true,safeMode:true,modeKnown:true,realPublishEnabled:true,onTeam:noop,onApproval:noop,onNotifications:noop}));
+ assert.match(html,/Ассистент приостановлен/);assert.match(html,/Тестовый режим/);assert.match(html,/Отправка заблокирована/);assert.doesNotMatch(html,/Рабочий режим/);
+});
+
+test('integrated header never calls unknown real publication permission live',()=>{
+ const Topbar=component(path.resolve('app/WorkspaceTopbar.tsx')).default;
+ const props={page:'Главная',approver:false,pending:0,assistantEnabled:true,unread:0,testMode:false,safeMode:false,onTeam:noop,onApproval:noop,onNotifications:noop};
+ const unknown=renderToStaticMarkup(React.createElement(Topbar,props));
+ assert.match(unknown,/Режим отправки: уточняется/);
+ assert.doesNotMatch(unknown,/Рабочий режим/);
+ const blocked=renderToStaticMarkup(React.createElement(Topbar,{...props,modeKnown:true,realPublishEnabled:false}));
+ assert.match(blocked,/Реальная отправка запрещена/);
+});

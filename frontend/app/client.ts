@@ -35,3 +35,16 @@ export async function apiDownload(path:string,body:unknown){
   if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||'Не удалось создать переносимую копию')}
   const disposition=response.headers.get('content-disposition')||'';const filename=disposition.match(/filename="?([^";]+)"?/)?.[1]||'wb-assistant-backup.wbai';return {blob:await response.blob(),filename};
 }
+
+
+// Binary artifacts share the existing authenticated/CSRF-protected API boundary.
+export async function apiArtifactDownload(path:string,body:FormData){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),60000);
+ try{
+  const response=await fetch(API+path,{method:'POST',credentials:'include',headers:{'X-CSRF-Token':csrf},body,signal:controller.signal});
+  if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||'Не удалось подготовить артефакт')}
+  if(!(response.headers.get('content-type')||'').includes('application/zip'))throw new Error('Сервер не вернул архив артефакта');
+  return await response.blob();
+ }finally{clearTimeout(timer)}
+}
