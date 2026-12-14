@@ -121,3 +121,30 @@ def test_http_preview_prepare_download_are_authenticated_and_store_scoped(client
         assert client.post(root+'/preview',data={'store_id':'ozon-test'},files=files).status_code == 403
     finally:
         client.headers['X-CSRF-Token'] = csrf
+
+
+def test_false_sheet_dimension_does_not_hide_report_rows():
+    raw = xlsx()
+    edited = BytesIO()
+    with ZipFile(BytesIO(raw)) as source, ZipFile(edited, 'w') as dest:
+        for member in source.infolist():
+            content = source.read(member.filename)
+            if member.filename == 'xl/worksheets/sheet1.xml':
+                content = content.replace(b'<dimension ref="A1:L3"/>', b'<dimension ref="A1:A1"/>')
+            dest.writestr(member.filename, content)
+    assert parse_report(edited.getvalue())['rows'] == 2
+
+
+def test_employee_cannot_preview_or_prepare_financial_artifacts(client):
+    from app.main import app, authorize
+    raw = xlsx()
+    files = {'file':('report.xlsx', raw)}
+    app.dependency_overrides[authorize] = lambda: {
+        'role':'member', 'user_id':'employee', 'permissions':['wb:operate'],
+        'store_ids':['owner']}
+    try:
+        assert client.post('/artifacts/wb-penalties/preview', data={'store_id':'owner'}, files=files).status_code == 403
+        assert client.post('/artifacts/wb-penalties/prepare', data={'metadata':json.dumps(metadata(raw))}, files=files).status_code == 403
+        assert client.post('/artifacts/wb-penalties/package', data={'metadata':json.dumps(metadata(raw))}, files=files).status_code == 403
+    finally:
+        app.dependency_overrides.pop(authorize, None)

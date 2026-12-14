@@ -127,6 +127,7 @@ def sheet_groups(ws):
     # Ignore unreliable dimension metadata and bound the streaming row/column scan.
     if ws.max_column and ws.max_column > 128:
         raise ValueError('В отчёте слишком много столбцов.')
+    ws.reset_dimensions()  # A stale declared end row must not hide real records.
     columns = None
     groups = {}
     total = 0
