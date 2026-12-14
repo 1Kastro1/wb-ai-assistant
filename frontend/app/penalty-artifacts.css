@@ -26,29 +26,38 @@
 .penalty-footnote{font-size:12px;color:#68667b}
 @media(max-width:600px){.penalty-fields{grid-template-columns:minmax(0,1fr)}.penalty-card>button{width:100%}.penalty-copy button{flex:1 1 140px}}
 
-/* Reserve space for the label despite the legacy 19px nav icon rule.
-   Scale the whole inner badge, without changing the button's layout. */
+/* Soft pulse: the capsule stays still while its outline expands and fades.
+   Reserve the outline's full footprint despite the legacy 19px icon rule. */
 .shell.experience-shell .sidebar nav button[data-coming-soon]{position:relative}
 .shell.experience-shell .sidebar nav button[data-coming-soon]>.nav-coming-soon{
   display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;
   width:max-content;min-width:max-content;max-width:none;
-  margin:0;padding:4px 5px;line-height:1;box-sizing:border-box;white-space:nowrap;
+  margin:0;padding:7px 9px;line-height:1;box-sizing:border-box;white-space:nowrap;
 }
 .shell.experience-shell .sidebar nav .nav-coming-soon-pill{
-  display:inline-flex;align-items:center;justify-content:center;flex:none;gap:4px;
-  width:max-content;min-width:0;padding:3px 6px;border:1px solid #80dba3;border-radius:999px;
-  color:#12492f;background:linear-gradient(135deg,#d9fbe6,#a7f3c5);
+  position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;flex:none;
+  width:max-content;min-width:0;padding:4px 8px;border:1px solid #80dba3;border-radius:999px;
+  color:#103e29;background:linear-gradient(135deg,#d9fbe6,#a7f3c5);
   font-size:11px;font-weight:750;line-height:1.25;letter-spacing:0;white-space:nowrap;
-  box-sizing:border-box;transform-origin:center;
-  animation:penalty-coming-soon-breathe 1.8s ease-in-out infinite;
+  box-sizing:border-box;
 }
-.shell.experience-shell .sidebar nav .nav-coming-soon-pill::before{
-  content:'';display:block;flex:none;width:7px;height:7px;border-radius:50%;background:#168d50;
+.shell.experience-shell .sidebar nav .nav-coming-soon-pill::after,
+.penalty-section-switch .penalty-planned-badge::after{
+  content:'';position:absolute;inset:-1px;border:1.5px solid #51c985;border-radius:inherit;
+  pointer-events:none;z-index:-1;opacity:0;
+  animation:penalty-soft-ring 2.4s ease-out infinite;
 }
-.shell.experience-shell .sidebar nav .nav-coming-soon-text{display:block;white-space:nowrap;line-height:inherit}
-@keyframes penalty-coming-soon-breathe{
-  0%,100%{transform:scale(1);box-shadow:0 0 0 1px #42d48122}
-  50%{transform:scale(1.14);box-shadow:0 0 5px #49dc7b55}
+.shell.experience-shell .sidebar nav .nav-coming-soon-text{
+  display:block;white-space:nowrap;line-height:inherit;
+  animation:penalty-soft-word 2.4s ease-in-out infinite;
+}
+@keyframes penalty-soft-ring{
+  0%{transform:scale(1);opacity:.55}
+  70%,100%{transform:scale(1.23,1.48);opacity:0}
+}
+@keyframes penalty-soft-word{
+  0%,100%{opacity:1}
+  50%{opacity:.76}
 }
 @media(min-width:901px){
   .shell.experience-shell .sidebar:not(.is-collapsed) nav button[data-coming-soon]{gap:7px}
@@ -56,17 +65,18 @@
     min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.35;width:auto;flex:1 1 0%;text-align:left;
   }
   .shell.experience-shell .sidebar.is-collapsed nav button[data-coming-soon]>.nav-coming-soon{
-    position:absolute;top:5px;right:5px;width:14px;height:14px;min-width:0;padding:0;
+    position:absolute;top:3px;right:3px;width:18px;height:18px;min-width:0;padding:0;
   }
   .shell.experience-shell .sidebar.is-collapsed nav .nav-coming-soon-pill{
-    width:9px;height:9px;min-width:0;padding:0;gap:0;border-color:#a7f3c5;background:#43d57f;
+    width:9px;height:9px;min-width:0;padding:0;border-color:#a7f3c5;background:#43d57f;
   }
-  .shell.experience-shell .sidebar.is-collapsed nav .nav-coming-soon-pill::before,
   .shell.experience-shell .sidebar.is-collapsed nav .nav-coming-soon-text{display:none}
 }
-html[data-motion=off] .shell.experience-shell .sidebar nav .nav-coming-soon-pill{animation:none}
+html[data-motion=off] .shell.experience-shell .sidebar nav .nav-coming-soon-pill::after,
+html[data-motion=off] .shell.experience-shell .sidebar nav .nav-coming-soon-text{animation:none}
 @media(prefers-reduced-motion:reduce){
-  .shell.experience-shell .sidebar nav .nav-coming-soon-pill{animation:none}
+  .shell.experience-shell .sidebar nav .nav-coming-soon-pill::after,
+  .shell.experience-shell .sidebar nav .nav-coming-soon-text{animation:none}
 }
 
 .penalty-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
@@ -89,11 +99,11 @@ html[data-motion=off] .shell.experience-shell .sidebar nav .nav-coming-soon-pill
 }
 .penalty-planned-badge::before{content:'';width:6px;height:6px;flex:none;border-radius:50%;background:#8656e0}
 .penalty-section-switch .penalty-planned-badge{
-  align-self:center;margin:3px 5px;border:1px solid #80dba3;
-  color:#12492f;background:linear-gradient(135deg,#d9fbe6,#a7f3c5);
-  transform-origin:center;animation:penalty-coming-soon-breathe 1.8s ease-in-out infinite;
+  position:relative;isolation:isolate;align-self:center;margin:7px 9px;border:1px solid #80dba3;
+  color:#103e29;background:linear-gradient(135deg,#d9fbe6,#a7f3c5);
 }
-.penalty-section-switch .penalty-planned-badge::before{background:#168d50}
+.penalty-section-switch .penalty-planned-badge::before{display:none}
+.penalty-section-switch .penalty-planned-text{animation:penalty-soft-word 2.4s ease-in-out infinite}
 .penalty-roadmap{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;list-style:none;padding:0;margin:0}
 .penalty-roadmap li{
   display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;
@@ -102,5 +112,9 @@ html[data-motion=off] .shell.experience-shell .sidebar nav .nav-coming-soon-pill
 .penalty-roadmap li>div{flex:1 1 240px;min-width:0;overflow-wrap:anywhere}
 .penalty-roadmap li p{margin:4px 0 0;color:#646478;font-size:13px}
 @media(max-width:480px){.penalty-section-switch button{flex:1 1 100%}}
-html[data-motion=off] .penalty-section-switch .penalty-planned-badge{animation:none}
-@media(prefers-reduced-motion:reduce){.penalty-section-switch .penalty-planned-badge{animation:none}}
+html[data-motion=off] .penalty-section-switch .penalty-planned-badge::after,
+html[data-motion=off] .penalty-section-switch .penalty-planned-text{animation:none}
+@media(prefers-reduced-motion:reduce){
+ .penalty-section-switch .penalty-planned-badge::after,
+ .penalty-section-switch .penalty-planned-text{animation:none}
+}

@@ -412,17 +412,19 @@ test('redesigned workspace stays inside the viewport with real controls and long
      if(width>900&&coming&&slot&&pill&&pillText){
       const collapsed=sidebar.classList.contains('is-collapsed');
       check(rect(slot).width>=rect(pill).width-1,label+' badge reserves actual width');
-      check(doc.defaultView.getComputedStyle(pill).animationName==='none',label+' reduced-motion badge is static');
+      check(doc.defaultView.getComputedStyle(pill,'::after').animationName==='none'&&doc.defaultView.getComputedStyle(pillText).animationName==='none',label+' reduced-motion badge is static');
       if(!collapsed){
        check(rect(pillText).width>19&&doc.defaultView.getComputedStyle(pillText).display!=='none',label+' full badge text visible');
        check(rect(coming.querySelector('.nav-copy')).right<=rect(slot).left+2,label+' title does not overlap badge');
       }
-      pill.style.transform='scale(1.14)';
-      check(inside(rect(pill),rect(coming)),label+' expanded pulse fits in navigation button');
-      pill.style.transform='';
+      const p=rect(pill),s=rect(slot),cx=(p.left+p.right)/2,cy=(p.top+p.bottom)/2;
+      const expanded={left:cx-(p.width+2)*1.23/2,right:cx+(p.width+2)*1.23/2,top:cy-(p.height+2)*1.48/2,bottom:cy+(p.height+2)*1.48/2};
+      check(inside(expanded,s)&&expanded.top>=s.top-2&&expanded.bottom<=s.bottom+2,label+' soft pulse outline fits reserved slot');
+      check(inside(expanded,rect(coming)),label+' expanded pulse fits navigation button');
       if(!doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches){
        doc.documentElement.dataset.motion='on';
-       check(doc.defaultView.getComputedStyle(pill).animationName==='penalty-coming-soon-breathe',label+' badge animates with motion enabled');
+       check(doc.defaultView.getComputedStyle(pill,'::after').animationName==='penalty-soft-ring',label+' outline animates with motion enabled');
+       if(!collapsed)check(doc.defaultView.getComputedStyle(pillText).animationName==='penalty-soft-word',label+' label gently pulses with motion enabled');
        doc.documentElement.dataset.motion='off';
       }
      }
