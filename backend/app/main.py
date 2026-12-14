@@ -3205,6 +3205,72 @@ def remove_conversation(cid: str, auth: AUTH, db: DB):
     return {'ok': True}
 
 
+# Financial documents are owner-only until a dedicated delegated permission is added.
+def penalty_artifact_store(db, auth, store_id):
+    if active_store(db, auth) != store_id:
+        raise HTTPException(409, 'Выбранный магазин изменился. Откройте артефакт заново.')
+    store = db.get(StoreProfile, store_id)
+    can_operate_store(auth, store)
+    if store.provider != 'wb':
+        raise HTTPException(400, 'Сторнирование габаритов доступно только для Wildberries.')
+    return store
+
+
+@app.post('/artifacts/wb-penalties/preview')
+async def penalty_artifact_preview(auth: OWNER, db: DB, store_id: str = Form(...),
+                                   file: UploadFile = File(...)):
+    from .penalty_artifacts import MAX_UPLOAD, parse_report
+    penalty_artifact_store(db, auth, store_id)
+    if not (file.filename or '').lower().endswith('.xlsx'):
+        raise ValueError('Выберите исходный XLSX отчёта по удержаниям.')
+    raw = await file.read(MAX_UPLOAD + 1)
+    return await asyncio.to_thread(parse_report, raw)
+
+
+@app.post('/artifacts/wb-penalties/prepare')
+async def penalty_artifact_prepare(auth: OWNER, db: DB, metadata: str = Form(...),
+                                   file: UploadFile = File(...)):
+    from .penalty_artifacts import AppealInput, MAX_UPLOAD, prepare_appeal
+    try:
+        payload = AppealInput.model_validate_json(metadata)
+    except ValueError:
+        raise ValueError('Проверьте период, артикул, ID замера и подтверждение материалов.') from None
+    penalty_artifact_store(db, auth, payload.store_id)
+    if not (file.filename or '').lower().endswith('.xlsx'):
+        raise ValueError('Выберите исходный XLSX отчёта по удержаниям.')
+    raw = await file.read(MAX_UPLOAD + 1)
+    return await asyncio.to_thread(prepare_appeal, raw, payload)
+
+
+@app.post('/artifacts/wb-penalties/package')
+async def penalty_artifact_package(auth: OWNER, db: DB, metadata: str = Form(...),
+                                   file: UploadFile = File(...),
+                                   photos: list[UploadFile] = File(default=[])):
+    from .penalty_artifacts import AppealInput, MAX_UPLOAD, bundle
+    try:
+        payload = AppealInput.model_validate_json(metadata)
+    except ValueError:
+        raise ValueError('Проверьте период, артикул, ID замера и подтверждение материалов.') from None
+    penalty_artifact_store(db, auth, payload.store_id)
+    if not (file.filename or '').lower().endswith('.xlsx') or len(photos) > 3:
+        raise ValueError('Выберите XLSX и не более трёх фотографий.')
+    raw = await file.read(MAX_UPLOAD + 1)
+    left = MAX_UPLOAD - len(raw)
+    if left < 0:
+        raise ValueError('Отчёт превышает 10 МБ.')
+    attachments = []
+    for photo in photos:
+        data = await photo.read(left + 1)
+        left -= len(data)
+        if left < 0:
+            raise ValueError('Суммарный размер отчёта и фото превышает 10 МБ.')
+        attachments.append(data)
+    artifact = await asyncio.to_thread(bundle, raw, payload, attachments)
+    filename = f'wb-appeal-{payload.nm_id}-{payload.measurement_id}.zip'
+    return Response(content=artifact, media_type='application/zip',
+                    headers={'Content-Disposition': f'attachment; filename="{filename}"'})
+
+
 @app.post('/catalog/import')
 async def catalog_import(auth: OWNER, db: DB, file: UploadFile = File(...), source: str = Form(...), verified: bool = Form(False)):
     raw = await file.read(10 * 1024 * 1024 + 1)

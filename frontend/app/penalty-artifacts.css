@@ -1,0 +1,27 @@
+.penalty-workspace{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:1160px;margin:0 auto;width:100%;min-width:0}
+.penalty-workspace>*{min-width:0;max-width:100%}
+.penalty-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.penalty-heading>div{min-width:0}.penalty-heading h1,.penalty-heading h2{margin:0;overflow-wrap:anywhere}
+.penalty-workspace p{margin:8px 0;line-height:1.55;overflow-wrap:anywhere}
+.penalty-workspace a{color:#6941c6;overflow-wrap:anywhere}
+.penalty-card,.penalty-banner{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:clamp(14px,2.4vw,24px);border:1px solid #e4e0ed;background:#fff;border-radius:16px;min-width:0;box-sizing:border-box}
+.penalty-banner{background:#f7f4ff;border-color:#e6dcfc;gap:4px}
+.penalty-card h2{font-size:18px;margin:0}
+.penalty-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.penalty-card label{display:grid;min-width:0;gap:6px;overflow-wrap:anywhere;font-weight:600}
+.penalty-card input:not([type=checkbox]),.penalty-card select,.penalty-card textarea{width:100%;min-width:0;max-width:100%;box-sizing:border-box;white-space:normal}
+.penalty-card textarea{resize:vertical;min-height:90px;line-height:1.5}
+.penalty-file{border:1px dashed #d8ccec;padding:12px;border-radius:12px}
+.penalty-counts,.penalty-copy,.penalty-pagination{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.penalty-counts span,.penalty-badge{background:#f4f1fb;color:#55369d;padding:8px 12px;border-radius:10px}
+.penalty-table{width:100%;max-width:100%;min-width:0;overflow-x:auto;border:1px solid #eeebf4;border-radius:12px}
+.penalty-table table{width:100%;min-width:700px;border-collapse:collapse}
+.penalty-table th,.penalty-table td{padding:10px;text-align:left;vertical-align:middle;border-bottom:1px solid #eeebf4;font-size:13px;overflow-wrap:anywhere}
+.penalty-table th{background:#f8f7fb;color:#57566b}.penalty-table tr.selected{background:#f5f0ff}
+.penalty-table small{display:block;color:#656179}
+.penalty-workspace button{max-width:100%;min-height:40px;white-space:normal;overflow-wrap:anywhere}
+.penalty-card>button{justify-self:start}
+.penalty-card .penalty-confirm{display:grid;grid-template-columns:20px minmax(0,1fr);align-items:start;gap:10px;padding:12px;border:1px solid #ded7ea;border-radius:12px}
+.penalty-confirm input{margin-top:3px;width:18px;height:18px}
+.penalty-footnote{font-size:12px;color:#68667b}
+@media(max-width:600px){.penalty-fields{grid-template-columns:minmax(0,1fr)}.penalty-card>button{width:100%}.penalty-copy button{flex:1 1 140px}}
