@@ -332,7 +332,7 @@ test('redesigned workspace stays inside the viewport with real controls and long
  const stamp='2026-12-11T09:00:00Z',long='Очень длинное название товара с уточнениями о совместимости и характеристиках';
  const stores=['wb','ozon','yandex'].map((provider,i)=>({id:provider,name:['Основной магазин','Мой Ozon','Магазин Яндекс Маркета'][i],provider,connected:true,publication_state:'enabled',can_operate:true}));
  const user={role:'owner',username:'owner',display_name:'Владелец рабочего пространства'};
- const nav=['Главная','Ассистент','Отзывы','Вопросы','Товары','Аналитика','История действий','Уведомления','Память','Библиотека ответов','AI Skills','Настройки'].map(name=>[name,name]);
+ const nav=['Главная','Ассистент','Отзывы','Вопросы','Товары','Аналитика','Сторнирование штрафов','История действий','Уведомления','Память','Библиотека ответов','AI Skills','Настройки'].map(name=>[name,name]);
  const product={id:'123456789012345678901',name:long,brand:'Производитель',marketplace:'wb',category:'Автотовары',facts:[]};
  const review={id:'r',product,product_id:product.id,marketplace:'wb',text:long+' '+long,rating:2,created_at:stamp,risk:'NORMAL',is_answered:false};
  const controls={checked:false,toggle:noop,busy:false,assistantEnabled:true,canManage:true,generating:false,generationError:'',generate:noop,save:asyncNoop,feedback:noop,publish:asyncNoop,storageKey:'fixture'};
@@ -407,6 +407,25 @@ test('redesigned workspace stays inside the viewport with real controls and long
      check(inside(rect(sidebar),rect(shell)),label+' sidebar contained');
      check(width>900?rect(sidebar).right<=rect(main).left+2:rect(sidebar).bottom<=rect(main).top+2,label+' sidebar and main do not overlap');
      check(body.scrollWidth<=body.clientWidth+2,label+' body horizontal overflow '+body.scrollWidth+'/'+body.clientWidth);
+     const coming=sidebar.querySelector('button[data-coming-soon]'),slot=coming?.querySelector('.nav-coming-soon'),pill=slot?.querySelector('.nav-coming-soon-pill'),pillText=pill?.querySelector('.nav-coming-soon-text');
+     check(Boolean(coming&&slot&&pill&&pillText),label+' coming-soon badge exists');
+     if(width>900&&coming&&slot&&pill&&pillText){
+      const collapsed=sidebar.classList.contains('is-collapsed');
+      check(rect(slot).width>=rect(pill).width-1,label+' badge reserves actual width');
+      check(doc.defaultView.getComputedStyle(pill).animationName==='none',label+' reduced-motion badge is static');
+      if(!collapsed){
+       check(rect(pillText).width>19&&doc.defaultView.getComputedStyle(pillText).display!=='none',label+' full badge text visible');
+       check(rect(coming.querySelector('.nav-copy')).right<=rect(slot).left+2,label+' title does not overlap badge');
+      }
+      pill.style.transform='scale(1.14)';
+      check(inside(rect(pill),rect(coming)),label+' expanded pulse fits in navigation button');
+      pill.style.transform='';
+      if(!doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches){
+       doc.documentElement.dataset.motion='on';
+       check(doc.defaultView.getComputedStyle(pill).animationName==='penalty-coming-soon-breathe',label+' badge animates with motion enabled');
+       doc.documentElement.dataset.motion='off';
+      }
+     }
      const complaintSettings=body.querySelector('.automation-complaint-controls');
      if(complaintSettings){
       const bounds=rect(complaintSettings);
@@ -486,6 +505,14 @@ test('redesigned workspace stays inside the viewport with real controls and long
       check(analytics.querySelectorAll('.analytics-kpi').length===4,label+' four overview metrics');
       check(analytics.querySelectorAll('.analytics-market-row').length===3,label+' all marketplace rows');
       check(analytics.querySelector('.feedback-panel-anchor')?.hidden,label+' no empty product panel');
+      const topicPanel=analytics.querySelector('.analytics-topics'),watchlist=analytics.querySelector('.problem-products');
+      if(topicPanel&&watchlist){
+       const t=rect(topicPanel),w=rect(watchlist);
+       check(Math.abs(t.left-w.left)<=2&&Math.abs(t.right-w.right)<=2&&w.top>=t.bottom+6,label+' topics and watchlist stack without a blank side column');
+      }
+      for(const chart of analytics.querySelectorAll('.analytics-ring,.analytics-topic,.analytics-product-tools')){
+       check(inside(rect(chart),rect(analytics)),label+' chart/control contained');
+      }
      }
      const notifications=body.querySelector('.notification-center');
      if(notifications){

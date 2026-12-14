@@ -26,18 +26,20 @@ test('only the penalty reversal navigation item carries an accessible coming-soo
  const side=read('AppSidebar.tsx');
  assert.match(side,/data-coming-soon=\{name==='Сторнирование штрафов'\?true:undefined\}/);
  assert.match(side,/aria-label=\{name==='Сторнирование штрафов'\?'Сторнирование штрафов — Скоро \(в разработке\)'/);
- assert.match(side,/\{name==='Сторнирование штрафов'&&<span className="nav-coming-soon" aria-hidden="true"><span>Скоро<\/span><\/span>\}/);
+ assert.match(side,/\{name==='Сторнирование штрафов'&&<span className="nav-coming-soon" aria-hidden="true"><span className="nav-coming-soon-pill"><span className="nav-coming-soon-text">Скоро<\/span><\/span><\/span>\}/);
  assert.match(side,/onClick=\{\(\)=>onPage\(name\)\}/);
 });
-test('coming-soon marker pulses without layout changes and supports compact and reduced-motion modes',()=>{
+test('green coming-soon pill scales the whole label and dot inside a reserved width',()=>{
  const css=read('penalty-artifacts.css');
- assert.match(css,/\.nav-coming-soon\{[^}]*flex:0 0 auto[^}]*white-space:nowrap/);
- assert.match(css,/\.nav-coming-soon::before\{[^}]*animation:artifact-coming-soon-pulse 2\.6s ease-in-out infinite/);
- assert.match(css,/@media\(min-width:901px\)\{[\s\S]*?\.sidebar\.is-collapsed nav \.nav-coming-soon\{[\s\S]*?position:absolute;top:6px;right:5px/);
- assert.match(css,/html\[data-motion=off\][^\n]*\.nav-coming-soon::before\{animation:none\}/);
- assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{\s*[^{}]*\.nav-coming-soon::before\{animation:none\}/);
+ assert.match(css,/button\[data-coming-soon\]>\.nav-coming-soon\{[^}]*flex:0 0 auto[^}]*width:max-content;min-width:max-content[^}]*white-space:nowrap/);
+ assert.match(css,/\.nav-coming-soon-pill\{[^}]*background:linear-gradient\(135deg,#d9fbe6,#a7f3c5\)[^}]*animation:penalty-coming-soon-breathe 1\.8s ease-in-out infinite/);
+ assert.match(css,/\.nav-coming-soon-pill::before\{[^}]*background:#168d50/);
+ assert.match(css,/@keyframes penalty-coming-soon-breathe\{[\s\S]*?transform:scale\(1\)[\s\S]*?transform:scale\(1\.14\)/);
+ assert.match(css,/\.sidebar\.is-collapsed nav button\[data-coming-soon\]>\.nav-coming-soon\{\s*position:absolute;top:5px;right:5px/);
+ assert.match(css,/html\[data-motion=off\][^\n]*\.nav-coming-soon-pill\{animation:none\}/);
+ assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{\s*[^{}]*\.nav-coming-soon-pill\{animation:none\}/);
+ assert.match(css,/\.penalty-section-switch \.penalty-planned-badge\{[^}]*animation:penalty-coming-soon-breathe 1\.8s ease-in-out infinite/);
 });
-
 
 test('penalty reversal is a standalone financial section directly after analytics',()=>{
  const page=read('page.tsx'),side=read('AppSidebar.tsx'),icon=read('AppIcon.tsx'),ui=read('PenaltyArtifacts.tsx');

@@ -36,3 +36,14 @@ test('an in-flight load is still coalesced under cache pressure',async()=>{
  resolve({path:'/slow'});
  await Promise.all([slow,same]);
 });
+
+
+test('home activity graph follows welcome and precedes server operations in the actual page',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+ const start=page.indexOf("page === 'Главная' && <section");
+ const home=page.slice(start,page.indexOf('</section>',start));
+ assert.ok(home.indexOf('<HomeWelcome')>=0);
+ assert.ok(home.indexOf('<HomeWelcome')<home.indexOf('<HomeIncoming refreshToken'));
+ assert.ok(home.indexOf('<HomeIncoming refreshToken')<home.indexOf('<OperationsCenter key='));
+});

@@ -1,6 +1,6 @@
 'use client';
 import {AnimatedNumber} from './WorkspaceMotion';
-import {analyticsRate,RateBar} from './MarketplaceOverview';
+import {analyticsRate,RateBar,AnalyticsRing} from './MarketplaceOverview';
 import './analytics-workspace.css';
 type Row=Record<string,any>;
 const fmt=(value:number|undefined)=>typeof value==='number'&&Number.isFinite(value)?value.toLocaleString('ru-RU'):'—';
@@ -12,14 +12,14 @@ export default function AnalyticsStoreSummary({name,stats,quality,days,storeId,o
  const share=analyticsRate(negative,total);
  const scored=checks?.scored;
  return <section className="analytics-store-summary" aria-busy={!data}>
-  <header className="analytics-store-heading"><div><p className="eyebrow">ВЫБРАННЫЙ МАГАЗИН</p><h2>{name||'Магазин'}</h2></div><span className="analytics-meta">{days?'Последние '+days+' дней':'Всё время'}</span></header>
+  <header className="analytics-store-heading"><div><p className="eyebrow">02 / ВЫБРАННЫЙ МАГАЗИН</p><h2>{name||'Магазин'}</h2></div><span className="analytics-meta">{days?'Последние '+days+' дней':'Всё время'}</span></header>
   <div className="analytics-store-grid">
    <article className="analytics-panel analytics-rating-panel">
     <div className="analytics-panel-heading"><h3>Оценки покупателей</h3><span className="analytics-meta">{fmt(total)} отзывов</span></div>
-    <div className="analytics-rating-content"><div className="analytics-average"><span>Средняя оценка</span><strong><AnimatedNumber value={total>0?data?.average:null} digits={2}/><em> ★</em></strong><small>{total===undefined?'Загрузка…':total===0?'Нет отзывов':fmt(positive)+' положительных · 4–5★'}</small></div><div className="analytics-rating-bars">{[5,4,3,2,1].map(star=>{const count=data?Number(data.rating_distribution?.[star]||0):undefined;const rate=analyticsRate(count,total);return <div key={star} className={'analytics-star-row'+(star<=3?' low':'')} aria-label={star+' звёзд: '+fmt(count)}><span>{star} ★</span><div className="analytics-rate-track" aria-hidden="true"><i style={{width:(rate??0)+'%'}}/></div><b>{fmt(count)}</b></div>})}</div></div>
+    <div className="analytics-rating-content"><div className="analytics-average"><div className="analytics-average-ring"><AnalyticsRing tone="violet" value={total>0&&Number.isFinite(data?.average)?data!.average*20:null}/><div><strong><AnimatedNumber value={total>0?data?.average:null} digits={2}/></strong><small>из 5 ★</small></div></div><span>Средняя оценка</span><small>{total===undefined?'Загрузка…':total===0?'Нет отзывов':fmt(positive)+' положительных · 4–5★'}</small></div><div className="analytics-rating-bars">{[5,4,3,2,1].map(star=>{const count=data?Number(data.rating_distribution?.[star]||0):undefined;const rate=analyticsRate(count,total);return <div key={star} className={'analytics-star-row'+(star<=3?' low':'')} aria-label={star+' звёзд: '+fmt(count)}><span>{star} ★</span><div className="analytics-rate-track" aria-hidden="true"><i style={{width:(rate??0)+'%'}}/></div><b>{fmt(count)}</b></div>})}</div></div>
    </article>
    <article className="analytics-panel analytics-review-health">
-    <div className="analytics-panel-heading"><h3>Работа с отзывами</h3></div>
+    <div className="analytics-panel-heading"><h3>Работа с отзывами</h3><span className="analytics-meta">Очередь</span></div>
     <RateBar label="Отзывы с ответом" count={data?.published} total={total}/>
     <RateBar label="Негативные оценки" count={negative} total={total} tone="negative"/>
     <div className="analytics-mini-kpis"><div><strong>{fmt(data?.unanswered)}</strong><small>Без ответа</small></div><div><strong>{fmt(negative)}</strong><small>Оценки 1–3★{share===null?'':' · '+fmt(share)+'%'}</small></div></div>
