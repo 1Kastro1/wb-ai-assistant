@@ -53,15 +53,15 @@ function component(file){
  const localRequire=name=>name.endsWith('.css')?{}:!name.startsWith('.')?require(name):component([name,name+'.tsx',name+'.ts'].map(value=>path.resolve(path.dirname(file),value)).find(value=>fs.existsSync(value)));
  new Function('require','module','exports',compiled)(localRequire,module,module.exports);return module.exports;
 }
-test('workspace header omits animation control and preserves account actions',()=>{
+test('workspace header keeps notification access without duplicate account and assistant buttons',()=>{
  const Topbar=component(path.resolve('app/WorkspaceTopbar.tsx')).default;
  const noop=()=>{};
  for(const owner of [true,false]){
   const markup=renderToStaticMarkup(React.createElement(Topbar,{page:'Главная',approver:owner,requestCount:0,registrationError:'',pending:0,assistantEnabled:true,owner,busy:false,unread:1,testMode:false,safeMode:false,loggingOut:false,onTeam:noop,onApproval:noop,onAssistant:noop,onNotifications:noop,onLogout:noop}));
   assert.doesNotMatch(markup,/experience-motion-toggle|motion-label|Анимации интерфейса|Анимации вкл\.|Анимации выкл\./);
-  assert.match(markup,/class="account-logout"/);
-  assert.match(markup,/Ассистент включён/);
-  assert.match(markup,/Активные проблемы: 1/);
+  assert.doesNotMatch(markup,/class="account-logout"|Ассистент включён|assistant-status/);
+  assert.match(markup,/Уведомления: 1 непрочитанных/);
+  assert.match(markup,/Рабочий режим/);
  }
 });
 test('legacy schedules preserve both groups and payload contains no hidden service settings',()=>{
@@ -452,7 +452,8 @@ test('redesigned workspace stays inside the viewport with real controls and long
       }
      }
      check(top.scrollWidth<=top.clientWidth+2,label+' toolbar horizontal overflow');
-     check(top.querySelector('.header-account')?.children.length===1&&Boolean(top.querySelector('.header-account>.account-logout')),label+' header account contains logout only');
+     check(!top.querySelector('.account-logout,.assistant-status'),label+' no duplicate header controls');
+     check(Boolean(top.querySelector('.notification-button')),label+' notification trigger stays available');
      check(!top.querySelector('.experience-motion-toggle'),label+' animation control absent');
      for(const item of top.children)check(inside(rect(item),rect(top)),label+' toolbar item contained: '+item.className);
      const settings=body.querySelector('.settings-overview');

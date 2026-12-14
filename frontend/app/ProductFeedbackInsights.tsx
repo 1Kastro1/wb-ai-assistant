@@ -57,7 +57,7 @@ export default function ProductFeedbackInsights({stats,storeId,onAttention,onRev
  return <div className="product-feedback-insights analytics-feedback">
   <div className="analytics-feedback-grid">
    <ProblemProducts products={stats.problem_products||[]} loading={loadingStore} selectedId={product?.id} onSelect={select} onAttention={onAttention}/>
-   <section className="analytics-panel analytics-topics"><div className="analytics-panel-heading"><div><h3>Основные причины негатива</h3><p>Темы отзывов 1–3★ · {period(days).toLowerCase()}</p></div></div>
+   <section className="analytics-panel analytics-topics"><div className="analytics-panel-heading"><div><h3>Основные причины негатива</h3><p>Темы отзывов 1–3★ · {period(days).toLowerCase()}. Это упоминания, а не подтверждённые дефекты.</p></div></div>
     {topics.length?<div className="analytics-topic-list">{topics.map(([key,count])=><div key={key} className="analytics-topic"><div><span>{(topicLabels as Record<string,string>)[key]||key}</span><b>{number(Number(count))}</b></div><div className="analytics-rate-track"><i style={{width:Number(count)/peak*100+'%'}}/></div></div>)}</div>:<p className="analytics-empty" role="status">{loadingStore?'Загружаем темы…':stats.negative===0?'Негативных отзывов за период нет.':'Темы негативных отзывов пока не определены.'}</p>}
     {topics.length>0&&<p className="analytics-footnote">Один отзыв может относиться к нескольким темам.</p>}
    </section>

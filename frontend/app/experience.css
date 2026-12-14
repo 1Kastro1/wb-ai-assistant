@@ -430,3 +430,24 @@ html[data-motion=off] .experience-shell *::after {animation:none!important;trans
 @container workspace-content (max-width:620px) {
  .shell.experience-shell .home-dashboard .experience-hero .home-welcome-actions {align-items:flex-start}
 }
+
+/* One compact toolbar: the account action lives in the sidebar. */
+.shell.experience-shell>.main>header.experience-topbar{
+ grid-template-columns:minmax(0,1fr);
+ grid-template-areas:"crumb" "status";
+ overflow:visible;z-index:25;
+}
+.shell.experience-shell .experience-topbar>.header-status{justify-content:flex-end}
+.shell.experience-shell .experience-topbar .header-status>.workspace-mode{display:inline-flex;white-space:normal;min-height:30px}
+.shell.experience-shell .sidebar .sidebar-mobile-logout{display:none}
+.assistant-master-settings{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.assistant-master-settings>div{flex:1 1 240px;min-width:0}
+.assistant-master-settings h3,.assistant-master-settings p{margin:0}
+@media(min-width:1200px){
+ .shell.experience-shell>.main>header.experience-topbar{grid-template-columns:minmax(140px,1fr) minmax(0,2.6fr);grid-template-areas:"crumb status"}
+}
+@media(max-width:900px){
+ .shell.experience-shell .sidebar .sidebar-mobile-logout{display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;min-width:0;flex:none;padding:7px 9px;color:#fff;background:#ffffff0c;border:1px solid #ffffff36;border-radius:9px;font-size:12px}
+ .shell.experience-shell .sidebar .sidebar-mobile-logout .app-icon{width:16px;height:16px;flex:none}
+ .shell.experience-shell .sidebar .sidebar-brand-row{flex-wrap:wrap}
+}

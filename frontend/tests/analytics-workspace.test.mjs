@@ -56,3 +56,19 @@ test('product insights show negative topics and real denominators without an emp
  assert.match(html,/Основные причины негатива/);assert.match(html,/Аромат и запах/);assert.match(html,/15% из 100/);
  assert.doesNotMatch(html,/Выберите товар|Открыть очередь внимания|Всё о впечатлениях покупателей/);
 });
+
+
+test('dashboard emphasizes actionable backlog, not duplicate total counts',()=>{
+ const html=renderToStaticMarkup(e(Overview,{overview:data,days:30,activeId:'wb',busy:false,onPeriod:noop,onSelect:noop}));
+ assert.match(html,/Отзывы без ответа/);
+ assert.match(html,/Вопросы без ответа/);
+ assert.match(html,/Отзывы без черновика<\/span><b>10<\/b>/);
+ assert.match(html,/Наличие черновика не означает готовность к публикации/);
+ const stats={period_days:30,total:100,negative:15,unanswered:20,published:80};
+ const view=renderToStaticMarkup(e(Summary,{name:'Основной',stats,quality:{},days:30,storeId:'wb',onOpenQueue:noop}));
+ assert.match(view,/Негатив с текстом без ответа/);
+ assert.match(view,/за всё время/);
+ assert.match(view,/<details class="analytics-panel analytics-check-panel"/);
+ const page=fs.readFileSync(path.resolve('app/page.tsx'),'utf8');
+ assert.match(page,/answers:\['unanswered'\],ratings:negativeText\?\['1','2','3'\]:\[\],text:negativeText\?\['with_text'\]:\[\]/);
+});

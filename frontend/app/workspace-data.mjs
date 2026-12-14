@@ -1,7 +1,7 @@
 import {normalizeReviewFilters} from './review-filters.mjs';
 /** Load only the visible section. Keys are stable; URLs reflect current filters. */
 export function workspaceResources({page='shell',settingsTab='connections',owner=false,days=0,productQuery='',productKnowledge='all'}={}){
- const common=[['stores','/stores'],['actions','/actions'],['assistant','/settings/assistant'],['notifications','/notifications'],...(owner?[['security','/security']]:[])];
+ const common=[['stores','/stores'],['actions','/actions'],['assistant','/settings/assistant'],...(owner?[['security','/security']]:[])];
  const sections={
   'Ассистент':[['conversations','/conversations'],['voice','/voice/status'],['ai','/ollama'],['stats','/analytics'],['questionStats','/questions/stats']],
   'Главная':[['system',owner?'/system/status?scope=all':'/system/status']],
