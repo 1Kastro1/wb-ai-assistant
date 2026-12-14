@@ -25,3 +25,35 @@
 .penalty-confirm input{margin-top:3px;width:18px;height:18px}
 .penalty-footnote{font-size:12px;color:#68667b}
 @media(max-width:600px){.penalty-fields{grid-template-columns:minmax(0,1fr)}.penalty-card>button{width:100%}.penalty-copy button{flex:1 1 140px}}
+
+/* Temporary development marker. Keep the label readable while only its
+   indicator pulses; never animate dimensions or hide the navigation text. */
+.shell.experience-shell .sidebar nav button[data-coming-soon]{position:relative}
+.shell.experience-shell .sidebar nav .nav-coming-soon{
+  display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;gap:4px;
+  min-width:0;margin:0;padding:3px 6px;border:1px solid #e4d6ff;border-radius:999px;
+  color:#5130a1;background:linear-gradient(120deg,#f6efff,#e8dcff);
+  font-size:10px;font-weight:700;line-height:1.2;letter-spacing:0;white-space:nowrap;
+  box-sizing:border-box;box-shadow:0 2px 7px #22154520;
+}
+.shell.experience-shell .sidebar nav .nav-coming-soon::before{
+  content:'';display:block;flex:none;width:6px;height:6px;border-radius:50%;
+  background:#8656e0;animation:artifact-coming-soon-pulse 2.6s ease-in-out infinite;
+}
+@keyframes artifact-coming-soon-pulse{
+  0%,100%{opacity:1;box-shadow:0 0 0 0 #9c76ed70}
+  50%{opacity:.68;box-shadow:0 0 0 3px #9c76ed16}
+}
+/* Desktop icon-only sidebar: a compact status dot stays inside the button.
+   Mobile uses the normal horizontal menu, including its full label. */
+@media(min-width:901px){
+  .shell.experience-shell .sidebar.is-collapsed nav .nav-coming-soon{
+    position:absolute;top:6px;right:5px;width:9px;height:9px;
+    padding:0;gap:0;border:0;background:#eadcff;box-shadow:none;
+  }
+  .shell.experience-shell .sidebar.is-collapsed nav .nav-coming-soon>span{display:none}
+}
+html[data-motion=off] .shell.experience-shell .sidebar nav .nav-coming-soon::before{animation:none}
+@media(prefers-reduced-motion:reduce){
+  .shell.experience-shell .sidebar nav .nav-coming-soon::before{animation:none}
+}
