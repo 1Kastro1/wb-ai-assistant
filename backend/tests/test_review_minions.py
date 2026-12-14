@@ -496,3 +496,128 @@ def test_improved_live_repair_recovers_old_attention_only_once(monkeypatch, prov
         assert db.get(Draft, 'old-content').text == 'Reply'
         assert candidate(db, db.get(Job, jid), time.time()) is None
         assert list(db.scalars(candidate_query('owner', schedule))) == []
+
+
+def seed_reply_validation_minion(*, autonomous=True, second=True):
+    jid = 'review_minion:validation-store'
+    with Session() as db:
+        store = StoreProfile(id='validation-store', provider='ozon', name='Synthetic shop')
+        db.add_all([store, Account(id=store.id, encrypted_token='unused'),
+                    Product(id='validation-product', name='Synthetic product')])
+        set_setting(db, 'review_minions_enabled', True)
+        set_setting(db, 'automation_schedule', {'enabled': True, 'drafts_enabled': True,
+                                               'autonomous_reviews': autonomous})
+        db.flush()
+        for rid, created in [('bad-reply', '2026-12-10T09:00:00+00:00')] + (
+                [('next-review', '2026-12-09T09:00:00+00:00')] if second else []):
+            db.add(Review(id=rid, wb_review_id=rid, wb_account_id=store.id,
+                marketplace='ozon', product_id='validation-product', rating=2,
+                text='Товар не оправдал ожиданий', status='manual_review', created_at=created))
+            db.flush()
+            db.add(Draft(id=rid, review_id=rid, revision=3, text='Сохранённый черновик',
+                original='Сохранённый черновик',
+                quality={'passed': False, 'text_issues': ['Требуется исправление']}))
+        enqueue(db, store)
+        db.commit()
+    return jid
+
+
+@pytest.mark.parametrize('bad_text', ['', '{"answer":"служебный JSON"}', 'Совместимость подтверждена'])
+def test_reply_validation_isolated_to_one_review_and_store_job_recovers(monkeypatch, bad_text):
+    from app.safety import validate_reply
+    from app import notification_center as center
+    from app.db import Notification
+    jid = seed_reply_validation_minion()
+    with Session() as db:
+        center.report_incident(db, 'job:review_minion', 'Обработка отзывов: задание не завершено',
+                               'Прежняя ошибка', store_id='validation-store')
+        center.report_incident(db, 'job:review_minion', 'Другой магазин',
+                               'Прежняя ошибка', store_id='other-store')
+        db.add(ReviewLibraryAuditRow(job_id=jid, review_id='bad-reply', status='retry',
+            attempts=0, retry_at=0, verification_progress={'_minion_revision':3,
+                '_minion_pending_repair':{'text':bad_text},
+                'group_progress':{'completed':[1]}}))
+        db.commit()
+
+    calls = []
+    async def inspect(job_id, rid, session_factory, **kwargs):
+        calls.append(rid)
+        if rid == 'bad-reply':
+            validate_reply(bad_text)  # Actual public-text validation, not a fake error string.
+        return {'status': 'verified'}
+    monkeypatch.setattr('app.review_library_audit.inspect_review', inspect)
+
+    asyncio.run(run_step(jid))
+    with Session() as db:
+        job = db.get(Job, jid)
+        row = db.get(ReviewLibraryAuditRow, (jid, 'bad-reply'))
+        draft = db.get(Draft, 'bad-reply')
+        assert job.status == 'queued' and not job.result.get('failure_attempts')
+        assert row.status == 'retry' and row.attempts == 1 and row.retry_at > time.time()
+        assert row.verification_progress['_last_failure_code'] == 'invalid_reply_content'
+        assert '_minion_pending_repair' not in row.verification_progress
+        assert row.verification_progress['group_progress'] == {'completed':[1]}
+        assert job.result['last_item_failure_code'] == 'invalid_reply_content'
+        assert job.result['invalid_reply_retries'] == 1
+        assert draft.revision == 3 and draft.text == 'Сохранённый черновик'
+        assert draft.quality_passed is False and not db.get(Review, 'bad-reply').is_answered
+        assert db.get(Notification, center.incident_id('incident:job:review_minion', 'validation-store'))
+        assert candidate(db, job, time.time()) == 'next-review'
+
+    asyncio.run(run_step(jid))
+    assert calls == ['bad-reply', 'next-review']
+    with Session() as db:
+        job = db.get(Job, jid)
+        assert job.status == 'queued' and job.result['verified'] == 1
+        assert job.result['last_item_failure_code'] == ''
+        assert job.result['invalid_reply_retries'] == 1
+        assert db.get(ReviewLibraryAuditRow, (jid, 'bad-reply')).status == 'retry'
+        assert not db.get(Notification, center.incident_id('incident:job:review_minion', 'validation-store'))
+        assert db.get(Notification, center.incident_id('incident:job:review_minion', 'other-store'))
+        assert db.query(Notification).filter_by(kind='resolved:job:review_minion',
+                                                 store_id='validation-store').count() == 1
+        assert db.query(Publication).count() == 0
+
+
+@pytest.mark.parametrize('autonomous', [True, False])
+def test_invalid_reply_retries_are_bounded_and_do_not_approve_original(monkeypatch, autonomous):
+    from app.safety import validate_reply
+    from app.rule_retry import MAX_CHECK_FAILURES
+    jid = seed_reply_validation_minion(autonomous=autonomous, second=False)
+    async def inspect(*args, **kwargs):
+        validate_reply('')
+    monkeypatch.setattr('app.review_library_audit.inspect_review', inspect)
+    for i in range(MAX_CHECK_FAILURES):
+        with Session() as db:
+            row = db.get(ReviewLibraryAuditRow, (jid, 'bad-reply'))
+            if row:
+                row.retry_at = 0
+                db.commit()
+        asyncio.run(run_step(jid))
+    with Session() as db:
+        job = db.get(Job, jid)
+        row = db.get(ReviewLibraryAuditRow, (jid, 'bad-reply'))
+        draft = db.get(Draft, 'bad-reply')
+        assert job.status == 'queued' and job.result['invalid_reply_retries'] == MAX_CHECK_FAILURES
+        assert row.status == 'technical_attention' and row.attempts == MAX_CHECK_FAILURES
+        assert row.verification_progress['_last_failure_code'] == 'invalid_reply_content'
+        assert bool(row.verification_progress.get('_autonomy_deferred')) == autonomous
+        assert draft.quality_passed is False and draft.revision == 3
+        assert draft.text == 'Сохранённый черновик'
+        assert draft.quality['owner_rules']['failure_code'] == 'retry_exhausted'
+        assert not db.get(Review, 'bad-reply').is_answered
+        assert candidate(db, job, time.time()) is None
+        if autonomous:
+            assert candidate(db, job, row.retry_at + 1) == 'bad-reply'
+        assert db.query(Publication).count() == 0
+
+
+def test_unexpected_value_error_still_reaches_job_failure_handler(monkeypatch):
+    jid = seed_reply_validation_minion(second=False)
+    inspect = AsyncMock(side_effect=ValueError('Unexpected processing defect'))
+    monkeypatch.setattr('app.review_library_audit.inspect_review', inspect)
+    with pytest.raises(ValueError, match='Unexpected processing defect'):
+        asyncio.run(run_step(jid))
+    with Session() as db:
+        assert db.get(ReviewLibraryAuditRow, (jid, 'bad-reply')) is None
+        assert db.get(Draft, 'bad-reply').quality_passed is False

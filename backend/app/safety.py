@@ -106,41 +106,45 @@ def safety_symptoms(text):
     return value
 
 
+class ReplyValidationError(ValueError):
+    """Known rejection of public reply text, not a worker or database failure."""
+
+
 def validate_reply(text):
     from .plain_text import plain_text
     from .reply_text_integrity import text_issues
     if defects := text_issues(text):
-        raise ValueError('; '.join(defects))
+        raise ReplyValidationError('; '.join(defects))
     text = plain_text(text)
     if defects := text_issues(text):
-        raise ValueError('; '.join(defects))
+        raise ReplyValidationError('; '.join(defects))
     if not 2 <= len(text.strip()) <= 5000:
-        raise ValueError('Ответ должен содержать от 2 до 5000 символов')
+        raise ReplyValidationError('Ответ должен содержать от 2 до 5000 символов')
     if VIN.search(text):
-        raise ValueError('Полный VIN запрещён в публичном ответе')
+        raise ReplyValidationError('Полный VIN запрещён в публичном ответе')
     if any(x in text.lower() for x in FORBIDDEN):
-        raise ValueError('Ответ содержит запрещённое обещание или небезопасное утверждение')
+        raise ReplyValidationError('Ответ содержит запрещённое обещание или небезопасное утверждение')
     if re.search(r'просроч|(?:ист[её]к|законч|выш[её]л)[^.!?]{0,35}срок\w*\s+годност|срок\w*\s+годност[^.!?]{0,35}(?:ист[её]к|законч|выш[её]л)', text, re.I):
-        raise ValueError('Не обсуждать просроченность товара и не предполагать её причиной проблемы')
+        raise ReplyValidationError('Не обсуждать просроченность товара и не предполагать её причиной проблемы')
     if re.search(r'(?:верн|возврат)\w*[^.!?]{0,45}(?:деньг|средств|стоим|оплат)|возмещ\w*[^.!?]{0,35}(?:расход|стоим)|(?:выплат|перевед|зачисл)[^.!?]{0,80}(?:счет|карт|деньг|руб|₽)|(?:нет|не имеете|отсутствуют)[^.!?]{0,25}(?:права|право)', text, re.I):
-        raise ValueError('Не обсуждать финансовые условия и не отрицать права покупателя')
+        raise ReplyValidationError('Не обсуждать финансовые условия и не отрицать права покупателя')
     if re.search(r'заяв\w*[^.!?]{0,60}возврат|оформ\w*[^.!?]{0,30}возврат', text, re.I):
-        raise ValueError('Не предлагать заявку на возврат в публичном ответе')
+        raise ReplyValidationError('Не предлагать заявку на возврат в публичном ответе')
     if re.search(r'учт[её]м[^.!?]{0,140}(?:недостат|замечан|отзыв|информац|карточк|товар)|поможет точнее описывать', text, re.I):
-        raise ValueError('Вместо обещания учесть отзыв нужны извинение и полезный следующий шаг')
+        raise ReplyValidationError('Вместо обещания учесть отзыв нужны извинение и полезный следующий шаг')
     if re.search(r'производител[^.!?]{0,100}(?:был понятен|должен быть ясно указан)|производитель и маркировка указаны понятно', text, re.I):
-        raise ValueError('Не использовать абстрактные фразы о понятности производителя; ответить на ситуацию без выдуманных причин')
+        raise ReplyValidationError('Не использовать абстрактные фразы о понятности производителя; ответить на ситуацию без выдуманных причин')
     service_markers = (
         'previous_draft', 'review_data', 'detected_intent', 'owner_style_profile',
         'важно не повторять предыдущий', 'нужно сделать ответ', 'ответ должен быть содержательным',
         'вот мой анализ', 'служебная инструкция', '/no_think', 'internal_analysis', 'primary_complaint', 'buyer_asks_about_money',
     )
     if any(marker in text.lower() for marker in service_markers):
-        raise ValueError('Ответ содержит служебные рассуждения вместо текста покупателю')
+        raise ReplyValidationError('Ответ содержит служебные рассуждения вместо текста покупателю')
     if re.search(r'(?i)\b(?:мне|нам)\s+(?:нужно|надо|следует)\s+(?:сначала\s+)?(?:создать|сгенерировать|написать|подготовить)\b[^.!?\n]{0,120}\bвариант\w*\s+ответ\w*', text):
-        raise ValueError('Ответ содержит служебные рассуждения вместо текста покупателю')
+        raise ReplyValidationError('Ответ содержит служебные рассуждения вместо текста покупателю')
     if re.search(r'совместимость\s+подтверждена|(?:точно|полностью|гарантированно)\s+под(?:ходит|ойдут)|подходит\s+(?:к|для|на)\s+ваш', text, re.I):
-        raise ValueError('Подтверждать применяемость можно только по проверенному результату каталога')
+        raise ReplyValidationError('Подтверждать применяемость можно только по проверенному результату каталога')
     text = re.sub(r'\b(вы|вас|вам|вами|ваш[а-я]*)\b', lambda m: m.group(0)[0].upper() + m.group(0)[1:], text, flags=re.I)
     return text.strip()
 
