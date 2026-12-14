@@ -73,6 +73,7 @@ import './home-incoming.css';
 import './experience.css';
 import PenaltyArtifacts from './PenaltyArtifacts';
 import './penalty-artifacts.css';
+import './analytics-workspace.css';
 import ScopeField from './ScopeField';
 import AccessEditor from './AccessEditor';
 import {publicationModeText,permissionLabel,scopeLabel} from './presentation.mjs';
@@ -536,8 +537,8 @@ export default function App() {
 
       {page === 'Главная' && <section className="home-dashboard">
         <HomeWelcome busy={busy} onRefresh={()=>runWithResult(async()=>{setHomeChartRefresh(value=>value+1);await refresh()})}/>
-        <OperationsCenter key={currentUser.role==='owner'?'all':stores.active} onAttention={busy?undefined:(id)=>openHomeList(id,'reviews','attention')} initial={system} allMarkets={currentUser.role==='owner'} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
         <HomeIncoming refreshToken={homeChartRefresh} busy={busy} onOpenStore={(id,kind,answered)=>openHomeList(id,kind,answered?'answered':'all')}/>
+        <OperationsCenter key={currentUser.role==='owner'?'all':stores.active} onAttention={busy?undefined:(id)=>openHomeList(id,'reviews','attention')} initial={system} allMarkets={currentUser.role==='owner'} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
       </section>}
 
       {page === 'Сторнирование штрафов' && (currentUser.role==='owner'&&activeStore.provider==='wb'&&activeStore.id?<PenaltyArtifacts key={activeStore.id} storeId={activeStore.id} storeName={activeStore.name}/>:<section className="card"><h1>Сторнирование штрафов</h1><p>Для подготовки финансовых документов выберите магазин Wildberries. Раздел доступен владельцу.</p></section>)}

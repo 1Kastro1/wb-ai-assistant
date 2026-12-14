@@ -34,6 +34,7 @@ export function ProductFeedbackCard({product,data,days,loading,error,onRetry,onC
 
 export default function ProductFeedbackInsights({stats,storeId,onAttention,onReviews}:{stats:Row;storeId:string;onAttention:()=>void;onReviews:(product:Product,negative:boolean)=>void}){
  const [product,setProduct]=useState<Product|null>(null),[data,setData]=useState<Stats|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[retry,setRetry]=useState(0);
+ const [expandedTopics,setExpandedTopics]=useState(false);
  const panel=useRef<HTMLDivElement>(null),days=Number(stats.period_days||0);
  useEffect(()=>{
   let active=true;
@@ -51,16 +52,21 @@ export default function ProductFeedbackInsights({stats,storeId,onAttention,onRev
  function focusPanel(){panel.current?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});panel.current?.querySelector('h3')?.focus({preventScroll:true})}
  useEffect(()=>{if(product)focusPanel()},[product?.id]);
  function select(value:Product){if(product?.id===value.id)focusPanel();setProduct(value);setRetry(current=>current+1)}
- const topics=Object.entries(stats.negative_topics||{}).sort((a,b)=>Number(b[1])-Number(a[1])).slice(0,6);
+ const allTopics=Object.entries(stats.negative_topics||{}).filter(([,count])=>typeof count==='number'&&Number.isFinite(count)&&count>0).sort((a,b)=>Number(b[1])-Number(a[1]));
+ const topics=expandedTopics?allTopics:allTopics.slice(0,6);
  const loadingStore=typeof stats.total!=='number';
- const peak=Math.max(1,...topics.map(([,value])=>Number(value)));
+ const negative=typeof stats.negative==='number'&&Number.isFinite(stats.negative)&&stats.negative>=0?stats.negative:null;
  return <div className="product-feedback-insights analytics-feedback">
+  <div className="analytics-feedback-heading"><div><p className="analytics-section-kicker">03 / ЗОНА ВНИМАНИЯ</p><h2>Что говорят покупатели</h2><p>Темы отзывов и товары, которым стоит уделить внимание.</p></div><span className="analytics-meta">{period(days)}</span></div>
   <div className="analytics-feedback-grid">
-   <ProblemProducts products={stats.problem_products||[]} loading={loadingStore} selectedId={product?.id} onSelect={select} onAttention={onAttention}/>
-   <section className="analytics-panel analytics-topics"><div className="analytics-panel-heading"><div><h3>Основные причины негатива</h3><p>Темы отзывов 1–3★ · {period(days).toLowerCase()}. Это упоминания, а не подтверждённые дефекты.</p></div></div>
-    {topics.length?<div className="analytics-topic-list">{topics.map(([key,count])=><div key={key} className="analytics-topic"><div><span>{(topicLabels as Record<string,string>)[key]||key}</span><b>{number(Number(count))}</b></div><div className="analytics-rate-track"><i style={{width:Number(count)/peak*100+'%'}}/></div></div>)}</div>:<p className="analytics-empty" role="status">{loadingStore?'Загружаем темы…':stats.negative===0?'Негативных отзывов за период нет.':'Темы негативных отзывов пока не определены.'}</p>}
-    {topics.length>0&&<p className="analytics-footnote">Один отзыв может относиться к нескольким темам.</p>}
+   <section className="analytics-panel analytics-topics"><div className="analytics-panel-heading"><div><h3>Основные причины негатива</h3><p>Темы отзывов 1–3★. Это упоминания, а не подтверждённые дефекты.</p></div>{negative!==null&&<span className="analytics-topic-total"><b>{number(negative)}</b> оценок 1–3★</span>}</div>
+    {topics.length?<div className="analytics-topic-list">{topics.map(([key,count],index)=>{
+     const n=Number(count),rate=negative!==null&&negative>0&&n<=negative?Math.round(n/negative*1000)/10:null;
+     return <div key={key} className={'analytics-topic'+(key==='другое'?' is-unclassified':'')}><div><span className="analytics-topic-rank" aria-hidden="true">{String(index+1).padStart(2,'0')}</span><span>{(topicLabels as Record<string,string>)[key]||key}</span></div><div className="analytics-topic-numbers"><b>{number(n)}</b><small>{rate===null?'—':number(rate)+'%'}</small></div><div className="analytics-rate-track" role="img" aria-label={rate===null?'Доля неизвестна':number(rate)+'% негативных отзывов'}><i style={{width:(rate??0)+'%'}}/></div><small className="analytics-topic-caption">{key==='другое'?'Тема не определена':'Упоминания в негативных отзывах'}</small></div>
+    })}</div>:<p className="analytics-empty" role="status">{loadingStore?'Загружаем темы…':stats.negative===0?'Негативных отзывов за период нет.':'Темы негативных отзывов пока не определены.'}</p>}
+    {topics.length>0&&<div className="analytics-topic-footer"><p className="analytics-footnote">Процент — от всех отзывов 1–3★ за период. Один отзыв может относиться к нескольким темам.</p>{allTopics.length>6&&<button type="button" onClick={()=>setExpandedTopics(value=>!value)} aria-expanded={expandedTopics}>{expandedTopics?'Свернуть темы':'Все темы ('+allTopics.length+')'} {expandedTopics?'↑':'↓'}</button>}</div>}
    </section>
+   <ProblemProducts products={stats.problem_products||[]} loading={loadingStore} selectedId={product?.id} onSelect={select} onAttention={onAttention}/>
   </div>
   <div ref={panel} className="feedback-panel-anchor" hidden={!product}>{product&&<ProductFeedbackCard product={product} data={data} days={days} loading={loading} error={error} onRetry={()=>setRetry(value=>value+1)} onClear={()=>setProduct(null)} onReviews={negative=>onReviews(product,negative)}/>}</div>
  </div>;

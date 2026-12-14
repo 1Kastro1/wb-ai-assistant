@@ -14,9 +14,10 @@ function component(file){
  const localRequire=name=>name.endsWith('.css')?{}:!name.startsWith('.')?require(name):component([name,name+'.tsx',name+'.ts'].map(value=>path.resolve(path.dirname(file),value)).find(value=>fs.existsSync(value)));
  new Function('require','module','exports',compiled)(localRequire,module,module.exports);return module.exports;
 }
-const {default:Overview,analyticsRate}=component(path.resolve('app/MarketplaceOverview.tsx'));
+const {default:Overview,analyticsRate,sortAnalyticsStores}=component(path.resolve('app/MarketplaceOverview.tsx'));
 const Summary=component(path.resolve('app/AnalyticsStoreSummary.tsx')).default;
 const Feedback=component(path.resolve('app/ProductFeedbackInsights.tsx')).default;
+const {default:Products,rankProducts}=component(path.resolve('app/ProblemProducts.tsx'));
 const e=React.createElement,noop=()=>{};
 const counts={reviews:100,reviews_unanswered:20,reviews_negative:15,reviews_answered:80,reviews_drafts:10,questions:50,questions_unanswered:5,questions_answered:45,questions_drafts:2};
 const data={days:30,totals:counts,stores:[{...counts,id:'wb',name:'Основной магазин',provider:'wb',connected:true}]};
@@ -74,4 +75,50 @@ test('dashboard emphasizes actionable backlog, not duplicate total counts',()=>{
  assert.match(view,/<details class="analytics-panel analytics-check-panel"/);
  const page=fs.readFileSync(path.resolve('app/page.tsx'),'utf8');
  assert.match(page,/answers:\['unanswered'\],ratings:negativeText\?\['1','2','3'\]:\[\],text:negativeText\?\['with_text'\]:\[\]/);
+});
+
+
+test('marketplace ranking uses actual workload and weighted coverage; unknown sorts last',()=>{
+ const a={...counts,id:'a',reviews_unanswered:20,questions_unanswered:5};
+ const b={...counts,id:'b',reviews_unanswered:5,questions_unanswered:50,reviews_answered:10};
+ const c={...counts,id:'c',reviews:0,questions:0,reviews_unanswered:undefined};
+ assert.deepEqual(sortAnalyticsStores([a,b,c],'workload').map(s=>s.id),['b','a','c']);
+ assert.deepEqual(sortAnalyticsStores([a,b,c],'coverage').map(s=>s.id),['b','a','c']);
+ assert.deepEqual([a,b,c].map(s=>s.id),['a','b','c']);
+ const html=renderToStaticMarkup(e(Overview,{overview:data,days:30,activeId:'wb',busy:false,onPeriod:noop,onSelect:noop}));
+ assert.match(html,/class="analytics-ring mint"/);
+ assert.match(html,/stroke-dasharray="83.3 100"/);
+ assert.match(html,/Сортировка магазинов/);
+});
+
+test('product watchlist is searchable and ranked within the returned sample, with a five-row page',()=>{
+ const sample=Array.from({length:8},(_,i)=>({id:String(i),name:'Товар '+i,brand:i===6?'Особый бренд':'Марка',negative:8-i,total:i===6?2:100,average:2}));
+ assert.equal(rankProducts(sample,'особый','count')[0].id,'6');
+ assert.equal(rankProducts(sample,'','share')[0].id,'6');
+ assert.equal(rankProducts(sample,'','count')[0].id,'0');
+ assert.equal(rankProducts([{...sample[0],total:undefined},sample[6]],'','share')[0].id,'6');
+ const html=renderToStaticMarkup(e(Products,{products:sample,loading:false,onSelect:noop,onAttention:noop}));
+ assert.equal((html.match(/class="problem-product"/g)||[]).length,5);
+ assert.match(html,/1–5 из 8 товаров в подборке/);
+ assert.match(html,/Поиск в подборке/);assert.match(html,/По доле негатива/);
+});
+
+test('feedback topic cards precede the bounded watchlist; percentages use actual negative reviews',()=>{
+ const html=renderToStaticMarkup(e(Feedback,{stats:{period_days:30,total:100,negative:20,negative_topics:{'другое':10,'запах':5},problem_products:[]},storeId:'wb',onAttention:noop,onReviews:noop}));
+ assert.match(html,/class="analytics-topic is-unclassified"/);
+ assert.match(html,/aria-label="25% негативных отзывов"/);
+ assert.ok(html.indexOf('Основные причины негатива')<html.indexOf('Товары с наибольшим негативом'));
+ assert.match(html,/Процент — от всех отзывов 1–3★/);
+ const css=fs.readFileSync(path.resolve('app/analytics-workspace.css'),'utf8');
+ assert.match(css,/\.analytics-feedback-grid\{display:grid;grid-template-columns:minmax\(0,1fr\)/);
+ assert.match(css,/\.analytics-topic-list\{display:grid;grid-template-columns:repeat\(auto-fit/);
+});
+
+
+test('rating split is drawn only when the actual counts reconcile with total',()=>{
+ const stats={period_days:30,total:100,negative:15,unanswered:20,published:80,average:4.3,rating_distribution:{1:5,2:5,3:5,4:15,5:70}};
+ const render=value=>renderToStaticMarkup(e(Summary,{name:'Основной',stats:value,quality:{},days:30,storeId:'wb'}));
+ assert.match(render(stats),/Оценки 4–5: 85%; оценки 1–3: 15%/);
+ assert.doesNotMatch(render({...stats,negative:16}),/class="analytics-rating-split-track"/);
+ assert.doesNotMatch(render({...stats,rating_distribution:undefined}),/class="analytics-rating-split-track"/);
 });

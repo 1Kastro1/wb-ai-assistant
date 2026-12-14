@@ -50,7 +50,7 @@ export default function PenaltyArtifacts({storeId,storeName}:{storeId:string;sto
   <header className="penalty-heading"><div><p className="eyebrow">ФИНАНСЫ · WILDBERRIES</p><h1>Сторнирование штрафов</h1><p>Габариты упаковки · подготовка обращения по контрольному замеру</p><small>Магазин: <b>{storeName}</b></small></div><a href="https://seller.wildberries.ru/" target="_blank" rel="noopener noreferrer">Кабинет WB ↗</a></header>
   <div className="penalty-section-switch" role="group" aria-label="Режим работы со штрафами">
    <button type="button" aria-pressed={tab==='manual'} aria-controls="penalty-manual" onClick={()=>setTab('manual')}>Подготовка обращений</button>
-   <button type="button" aria-pressed={tab==='automation'} aria-controls="penalty-automation" onClick={()=>setTab('automation')}>Автоматизация <span className="penalty-planned-badge">Скоро</span></button>
+   <button type="button" aria-pressed={tab==='automation'} aria-controls="penalty-automation" onClick={()=>setTab('automation')}>Автоматизация <span className="penalty-planned-badge"><span className="penalty-planned-text">Скоро</span></span></button>
   </div>
   <div id="penalty-manual" className="penalty-panel" hidden={tab!=='manual'}>
   <div className="penalty-banner"><b>Подготовка, а не автоматическое оспаривание</b><p>Расхождение размеров не доказывает ошибку штрафа. Ассистент собирает исходный Excel, проверенные материалы и текст обращения. Отправка и решение — только в кабинете WB.</p><a href="https://seller.wildberries.ru/instructions/ru/ru/material/item-dimensions-measuring" target="_blank" rel="noopener noreferrer">Как оспорить контрольный обмер ↗</a></div>
