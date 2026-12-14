@@ -55,6 +55,9 @@ test('product insights show negative topics and real denominators without an emp
  const html=renderToStaticMarkup(e(Feedback,{stats:{period_days:30,total:100,negative:15,negative_topics:{'запах':10,'упаков':5},problem_products:[{id:'p',name:'Товар',negative:15,average:2,total:100,overall_average:4.2}]},storeId:'wb',onAttention:noop,onReviews:noop}));
  assert.match(html,/Основные причины негатива/);assert.match(html,/Аромат и запах/);assert.match(html,/15% из 100/);
  assert.doesNotMatch(html,/Выберите товар|Открыть очередь внимания|Всё о впечатлениях покупателей/);
+ assert.match(html,/Нажмите на строку для подробностей/);
+ assert.match(html,/aria-controls="product-feedback-panel"/);
+ assert.doesNotMatch(html,/<section id="product-feedback-panel"|class="feedback-placeholder"/);
 });
 
 
