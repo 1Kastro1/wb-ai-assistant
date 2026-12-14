@@ -392,7 +392,7 @@ async def run_step(job_id, session_factory=Session):
                         if outcome.get('failure_code') == 'invalid_reply_content'
                         else 'Миньон завершил этап проверки')}
         learn_case = row.status == 'attention' and bool(row.issues) and setting(db, 'auto_case_rules_enabled', False)
-        if row.status == 'verified':
+        if row.status == 'verified' and not delivery:
             # This durable worker never becomes completed during ordinary
             # operation. A genuinely verified slice demonstrates recovery of
             # the STORE JOB, not that every deferred review is now valid.
