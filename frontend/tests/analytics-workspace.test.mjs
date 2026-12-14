@@ -113,3 +113,12 @@ test('feedback topic cards precede the bounded watchlist; percentages use actual
  assert.match(css,/\.analytics-feedback-grid\{display:grid;grid-template-columns:minmax\(0,1fr\)/);
  assert.match(css,/\.analytics-topic-list\{display:grid;grid-template-columns:repeat\(auto-fit/);
 });
+
+
+test('rating split is drawn only when the actual counts reconcile with total',()=>{
+ const stats={period_days:30,total:100,negative:15,unanswered:20,published:80,average:4.3,rating_distribution:{1:5,2:5,3:5,4:15,5:70}};
+ const render=value=>renderToStaticMarkup(e(Summary,{name:'Основной',stats:value,quality:{},days:30,storeId:'wb'}));
+ assert.match(render(stats),/Оценки 4–5: 85%; оценки 1–3: 15%/);
+ assert.doesNotMatch(render({...stats,negative:16}),/class="analytics-rating-split-track"/);
+ assert.doesNotMatch(render({...stats,rating_distribution:undefined}),/class="analytics-rating-split-track"/);
+});
