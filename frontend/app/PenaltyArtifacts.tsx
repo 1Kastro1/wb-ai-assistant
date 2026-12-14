@@ -12,6 +12,7 @@ const keyOf=(r:Measurement)=>r.nm_id+':'+r.measurement_id;
 const dims=(d:Dimensions)=>[d.width,d.length,d.height].map(v=>v.replace('.',',')).join(' × ')+' см';
 function save(blob:Blob,name:string){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 export default function PenaltyArtifacts({storeId,storeName}:{storeId:string;storeName:string}){
+ const [tab,setTab]=useState<'manual'|'automation'>('manual');
  const [file,setFile]=useState<File|null>(null),[report,setReport]=useState<Report|null>(null),[photos,setPhotos]=useState<File[]>([]);
  const [selected,setSelected]=useState(''),[query,setQuery]=useState(''),[offset,setOffset]=useState(0);
  const [dateFrom,setDateFrom]=useState(''),[dateTo,setDateTo]=useState(''),[supply,setSupply]=useState('');
@@ -42,11 +43,16 @@ export default function PenaltyArtifacts({storeId,storeName}:{storeId:string;sto
  async function run(action:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await action()}catch(e){if(live.current)setError(e instanceof Error?e.message:'Не удалось выполнить действие')}finally{if(live.current)setBusy(false)}}
  function inspect(){void run(async()=>{const result=await api(PATH+'/preview','POST',form(false),60000);if(live.current){setReport(result);setSelected('');setOffset(0);invalidate()}})}
  function prepare(){void run(async()=>{const result=await api(PATH+'/prepare','POST',form(true),60000);if(live.current)setDraft(result)})}
- function download(){void run(async()=>{if(!row||!draft)throw new Error('Сначала подготовьте и проверьте текст обращения.');const blob=await apiArtifactDownload(PATH+'/package',form(true,true));if(live.current){save(blob,'wb-appeal-'+row.nm_id+'-'+row.measurement_id+'.zip');setNotice('Артефакт скачан. Обращение ещё не отправлено.')}})}
+ function download(){void run(async()=>{if(!row||!draft)throw new Error('Сначала подготовьте и проверьте текст обращения.');const blob=await apiArtifactDownload(PATH+'/package',form(true,true));if(live.current){save(blob,'wb-appeal-'+row.nm_id+'-'+row.measurement_id+'.zip');setNotice('Пакет документов скачан. Обращение ещё не отправлено.')}})}
  function attach(next:File[]){setError('');if(next.length>3||next.some(p=>!/\.(jpe?g|png)$/i.test(p.name))||(file?.size||0)+next.reduce((n,p)=>n+p.size,0)>MAX){setError('До трёх фото JPG/PNG; отчёт и фото вместе до 10 МБ.');setPhotos([]);invalidate();return}setPhotos(next);invalidate()}
  async function copy(value:string){try{await navigator.clipboard.writeText(value);setNotice('Скопировано.')}catch{setNotice('Не удалось скопировать. Выделите текст вручную.')}}
  return <section className="penalty-workspace">
-  <header className="penalty-heading"><div><p className="eyebrow">АРТЕФАКТЫ · WILDBERRIES</p><h1>Сторнирование штрафов</h1><p>Габариты упаковки · подготовка обращения по контрольному замеру</p><small>Магазин: <b>{storeName}</b></small></div><a href="https://seller.wildberries.ru/" target="_blank" rel="noopener noreferrer">Кабинет WB ↗</a></header>
+  <header className="penalty-heading"><div><p className="eyebrow">ФИНАНСЫ · WILDBERRIES</p><h1>Сторнирование штрафов</h1><p>Габариты упаковки · подготовка обращения по контрольному замеру</p><small>Магазин: <b>{storeName}</b></small></div><a href="https://seller.wildberries.ru/" target="_blank" rel="noopener noreferrer">Кабинет WB ↗</a></header>
+  <div className="penalty-section-switch" role="group" aria-label="Режим работы со штрафами">
+   <button type="button" aria-pressed={tab==='manual'} aria-controls="penalty-manual" onClick={()=>setTab('manual')}>Подготовка обращений</button>
+   <button type="button" aria-pressed={tab==='automation'} aria-controls="penalty-automation" onClick={()=>setTab('automation')}>Автоматизация <span className="penalty-planned-badge">Скоро</span></button>
+  </div>
+  <div id="penalty-manual" className="penalty-panel" hidden={tab!=='manual'}>
   <div className="penalty-banner"><b>Подготовка, а не автоматическое оспаривание</b><p>Расхождение размеров не доказывает ошибку штрафа. Ассистент собирает исходный Excel, проверенные материалы и текст обращения. Отправка и решение — только в кабинете WB.</p><a href="https://seller.wildberries.ru/instructions/ru/ru/material/item-dimensions-measuring" target="_blank" rel="noopener noreferrer">Как оспорить контрольный обмер ↗</a></div>
   {error&&<div className="error" role="alert">{error}</div>}{notice&&<p role="status" className="penalty-banner">{notice}</p>}
   <section className="penalty-card"><h2>1. Отчёт по удержаниям</h2><p>В WB: Аналитика → Отчёт по удержаниям → Габариты упаковки → Занижение габаритов → Скачать Excel.</p>
@@ -70,12 +76,29 @@ export default function PenaltyArtifacts({storeId,storeName}:{storeId:string;sto
    <label className="penalty-confirm"><input type="checkbox" disabled={busy} checked={reviewed} onChange={e=>{setReviewed(e.target.checked);setDraft(null);setNotice('')}}/><span>Подтверждаю, что отчёт относится к выбранному магазину и периоду, а описание соответствует проверенным фотографиям, истории габаритов и обстоятельствам замера.</span></label>
    <button className="primary" disabled={busy||!valid} onClick={prepare}>Подготовить текст обращения</button>
   </section>}
-  {draft&&row&&<section className="penalty-card"><div className="penalty-heading"><h2>4. Готовый артефакт</h2><span className="penalty-badge">Черновик · не отправлен</span></div>
+  {draft&&row&&<section className="penalty-card"><div className="penalty-heading"><h2>4. Готовый пакет документов</h2><span className="penalty-badge">Черновик · не отправлен</span></div>
    <p><b>Категория:</b> {draft.category}<br/><b>Тема:</b> {draft.topic}</p>
    <div className="penalty-copy"><button onClick={()=>void copy(row.nm_id)}>Копировать артикул</button><button onClick={()=>void copy(row.measurement_id)}>Копировать ID замера</button></div>
-   <textarea readOnly value={draft.message} rows={12} aria-label="Текст обращения"/><div className="penalty-copy"><button onClick={()=>void copy(draft.message)}>Копировать текст</button><button className="primary" disabled={busy} onClick={download}>Скачать ZIP-артефакт</button></div>
+   <textarea readOnly value={draft.message} rows={12} aria-label="Текст обращения"/><div className="penalty-copy"><button onClick={()=>void copy(draft.message)}>Копировать текст</button><button className="primary" disabled={busy} onClick={download}>Скачать ZIP-пакет</button></div>
    <p>В архиве — исходный Excel без изменений, текст, инструкция, сведения о замере и выбранные фотографии. Распакуйте архив и прикрепите Excel и фото к диалогу WB отдельно. Сторно подтверждается только ответом WB и финансовым отчётом.</p>
   </section>}
-  <p className="penalty-footnote">Файлы не сохраняются в базе ассистента: скачайте артефакт перед уходом со страницы или сменой магазина. Номер диалога и статус обращения проверяются в кабинете WB.</p>
+  <p className="penalty-footnote">Файлы не сохраняются в базе ассистента: скачайте пакет документов перед уходом со страницы или сменой магазина. Номер диалога и статус обращения проверяются в кабинете WB.</p>
+  </div>
+  <div id="penalty-automation" className="penalty-panel" hidden={tab!=='automation'}>
+   <section className="penalty-card">
+    <div className="penalty-heading"><h2>Автоматизация сторнирования</h2><span className="penalty-planned-badge">В разработке</span></div>
+    <p>Планируем отдельный фоновый процесс для поиска и проверки штрафов выбранного магазина. Сейчас автоматический мониторинг не запущен, настройки ещё недоступны.</p>
+    <ul className="penalty-roadmap">
+     {[
+      ['Мониторинг удержаний','Получение новых штрафов по официальному API WB и контроль повторных замеров.'],
+      ['Проверка доказательств','Сверка размеров, фотографий и подтверждённых обстоятельств, без выдуманных оснований.'],
+      ['Подготовка обращений','Пакеты документов по подходящим случаям, контроль сроков и минимальной суммы штрафа.'],
+      ['Финансовая сверка','Проверка фактических сторнирований в отчётах WB и уведомления о результатах.']
+     ].map(([title,description])=><li key={title}><div><b>{title}</b><p>{description}</p></div><span className="penalty-planned-badge">Планируется</span></li>)}
+    </ul>
+    <div className="penalty-banner"><b>Отправка обращений</b><p>Автоматическое создание диалогов в поддержке не подключено. До подтверждения официального способа отправки документы передаются через кабинет WB.</p></div>
+    <button type="button" onClick={()=>setTab('manual')}>Перейти к подготовке обращения</button>
+   </section>
+  </div>
  </section>;
 }

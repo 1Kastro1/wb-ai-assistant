@@ -6,7 +6,7 @@ const paths:Record<string,ReactNode>={
  send:<><path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/></>,
  bolt:<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/>,
  check:<path d="m5 12 4 4L19 6"/>,
- 'Артефакты':<><path d="M5 3h10l4 4v14H5Z M15 3v5h4 M8 12h8 M8 16h6"/></>,
+ 'Сторнирование штрафов':<><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h6a2 2 0 0 1 0 4H9m2-6v10M8 15h4m6-4-3 3 3 3"/></>,
  'Аналитика':<><path d="M4 3v17h17M8 15v-4m5 4V7m5 8V4"/></>,
  'Библиотека ответов':<><path d="M3 4h7l2 2 2-2h7v16h-7l-2 1-2-1H3ZM12 6v15M6 8h3m-3 4h3m6-4h3m-3 4h3"/></>,
  'Главная':<><path d="m3 10 9-7 9 7v10H3Z"/><path d="M9 20v-7h6v7"/></>,
