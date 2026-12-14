@@ -62,7 +62,7 @@ test('dashboard emphasizes actionable backlog, not duplicate total counts',()=>{
  const html=renderToStaticMarkup(e(Overview,{overview:data,days:30,activeId:'wb',busy:false,onPeriod:noop,onSelect:noop}));
  assert.match(html,/Отзывы без ответа/);
  assert.match(html,/Вопросы без ответа/);
- assert.match(html,/Отзывы без черновика<\/span><b>10<\/b>/);
+ assert.match(html,/Без ответа и черновика<\/span><b>10<\/b>/);
  assert.match(html,/Наличие черновика не означает готовность к публикации/);
  const stats={period_days:30,total:100,negative:15,unanswered:20,published:80};
  const view=renderToStaticMarkup(e(Summary,{name:'Основной',stats,quality:{},days:30,storeId:'wb',onOpenQueue:noop}));

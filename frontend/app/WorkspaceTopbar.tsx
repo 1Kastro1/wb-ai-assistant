@@ -33,6 +33,7 @@ export default function WorkspaceTopbar({page,approver,requestCount,registration
  useEffect(()=>{setOpen(false)},[page]);
  useEffect(()=>{
   if(!open)return;
+  popover.current?.querySelector<HTMLButtonElement>('.notification-popover-close')?.focus({preventScroll:true});
   function outside(e:PointerEvent){if(e.target instanceof Node&&!popover.current?.contains(e.target)&&!trigger.current?.contains(e.target))setOpen(false)}
   function escape(e:KeyboardEvent){if(e.key==='Escape'){setOpen(false);trigger.current?.focus()}}
   document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);
@@ -44,7 +45,8 @@ export default function WorkspaceTopbar({page,approver,requestCount,registration
    {approver&&<button type="button" className="approval-button" onClick={onTeam}>{registrationError?'Заявки: обновить':'Заявки пользователей ('+requestCount+')'}</button>}
    {pending>0&&<button type="button" className="approval-button" onClick={onApproval}>На подтверждение ({pending})</button>}
    <span className="pill green">● СВОЙ СЕРВЕР</span>
-   <span className={'pill '+(!assistantEnabled?'amber':testMode?'amber':'green workspace-mode')}>{!assistantEnabled?'Ассистент приостановлен':testMode?'Тестовый режим':'Рабочий режим'}</span>
+   <span className={'pill '+(testMode?'amber':'green workspace-mode')}>{testMode?'Тестовый режим':'Рабочий режим'}</span>
+   {!assistantEnabled&&<span className="pill amber">Ассистент приостановлен</span>}
    {safeMode&&<span className="pill">Отправка заблокирована</span>}
    <button ref={trigger} type="button" className="notification-button" aria-label={'Уведомления: '+unread+' непрочитанных'} aria-expanded={open} aria-haspopup="dialog" aria-controls={open?id:undefined} onClick={()=>{setOpen(value=>!value);if(!open)onPreview?.()}}><AppIcon name="Уведомления"/>{unread>0&&<span className="notification-bell-count">{unread>99?'99+':unread}</span>}</button>
   </div>

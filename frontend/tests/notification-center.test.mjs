@@ -55,3 +55,10 @@ test('bell preview remains available even when incidents are already read',()=>{
  assert.match(preview,/Исчерпаны попытки/);assert.match(preview,/Все уведомления/);
  assert.match(preview,/notification-unread-dot/);
 });
+
+
+test('paused assistant does not hide test mode or publication block',()=>{
+ const Topbar=component(path.resolve('app/WorkspaceTopbar.tsx')).default;
+ const html=renderToStaticMarkup(React.createElement(Topbar,{page:'Главная',approver:false,pending:0,assistantEnabled:false,unread:0,testMode:true,safeMode:true,onTeam:noop,onApproval:noop,onNotifications:noop}));
+ assert.match(html,/Ассистент приостановлен/);assert.match(html,/Тестовый режим/);assert.match(html,/Отправка заблокирована/);assert.doesNotMatch(html,/Рабочий режим/);
+});
