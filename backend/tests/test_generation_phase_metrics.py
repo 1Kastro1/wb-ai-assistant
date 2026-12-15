@@ -70,7 +70,7 @@ def test_generation_snapshot_scopes_queue_outcomes_and_edit_counts():
         db.flush()
         for store in ('a','b'):
             db.add(Review(id='r-'+store,wb_review_id=store,product_id='metrics-product',
-                wb_account_id=store,rating=5,marketplace='wb'))
+                wb_account_id=store,rating=5,text='',marketplace='wb'))
             db.flush()
             db.add(Draft(id='d-'+store,review_id='r-'+store,text='Спасибо!',original='Спасибо!',
                 quality={'timing':{'total_seconds':1}}))
