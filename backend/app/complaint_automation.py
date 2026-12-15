@@ -12,6 +12,7 @@ import time
 from uuid import uuid4
 
 from sqlalchemy import case, func, select
+from .complaint_recent import recent_query, RECENT_BATCH_SIZE
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -187,17 +188,25 @@ def _model_work(job_id, session_factory, current, batch_size):
     with session_factory() as db:
         job = db.get(Job, job_id)
         if not job or job.kind != KIND or job.status != 'running' or job.cancel_requested:
-            return batch_size, None
+            return 'archive', batch_size, None
         store_id = (job.result or {}).get('account_id')
         store = db.get(StoreProfile, store_id) if store_id else None
         if not enabled(db, store, setting(db, 'automation_schedule', {}) or {}):
-            return batch_size, None
+            return 'archive', batch_size, None
         state = setting(db, state_key(store_id), {}) or {}
-        if current < float(state.get('model_retry_at', 0)):
-            return batch_size, None
         cursor = state.get('cursor') or ''
+        lane, limit = 'archive', batch_size
+        # While an archive pass is unfinished, at most one recent slice may
+        # precede the next archive slice. Empty recent queries never waste a turn.
+        if cursor and state.get('last_lane') != 'recent':
+            probe = recent_query(store_id, state, current, 1).with_only_columns(Review.id)
+            if db.scalar(probe) is not None:
+                lane, limit = 'recent', min(batch_size, RECENT_BATCH_SIZE)
+        if current < float(state.get('model_retry_at', 0)):
+            return lane, limit, None
         include_semantic = semantic_enabled(db, store_id)
-        for index, review in enumerate(db.scalars(scan_query(store_id, cursor, batch_size))):
+        query = recent_query(store_id, state, current, limit) if lane == 'recent' else scan_query(store_id, cursor, limit)
+        for index, review in enumerate(db.scalars(query)):
             if candidate(review):
                 continue
             draft = complaint_agent.model_proposal(review, include_semantic=include_semantic)
@@ -205,18 +214,18 @@ def _model_work(job_id, session_factory, current, batch_size):
                 continue
             # One additional candidate per turn. Later records remain behind
             # the cursor for the next turn. No flood of expensive model calls.
-            return index + 1, {
+            return lane, index + 1, {
                 'id': review.id, 'store_id': store_id, 'review_proof': proof(review),
                 'reason': draft['reason'], 'policy_version': draft['policy_version'],
                 'message': buyer_message(review).strip(),
                 'model_signature': model_signature(),
             }
-    return batch_size, None
+    return lane, limit, None
 
 
 async def run_step_with_models(job_id, session_factory=Session, *, current=None, batch_size=BATCH_SIZE):
     current = time.time() if current is None else current
-    limit, work = await asyncio.to_thread(_model_work, job_id, session_factory, current, batch_size)
+    lane, limit, work = await asyncio.to_thread(_model_work, job_id, session_factory, current, batch_size)
     outcome = None
     if work:
         started = time.monotonic()
@@ -227,10 +236,10 @@ async def run_step_with_models(job_id, session_factory=Session, *, current=None,
         outcome = {**{k: v for k, v in work.items() if k != 'message'}, **verdict,
                    'elapsed_ms': elapsed_ms}
     await asyncio.to_thread(run_step, job_id, session_factory, current=current, batch_size=limit,
-                            model_outcome=outcome)
+                            model_outcome=outcome, lane=lane)
 
 
-def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_SIZE, model_outcome=None):
+def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_SIZE, model_outcome=None, lane='archive'):
     """Scan one bounded page; cursor, drafts and outcome commit atomically."""
     current = time.time() if current is None else current
     with session_factory() as db:
@@ -251,7 +260,10 @@ def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_
         key = state_key(store_id)
         state = setting(db, key, {}) or {}
         cursor = state.get('cursor') or ''
-        rows = list(db.scalars(scan_query(store_id, cursor, batch_size + 1)))
+        recent = lane == 'recent' and bool(cursor) and state.get('last_lane') != 'recent'
+        query = (recent_query(store_id, state, current, batch_size + 1) if recent
+                 else scan_query(store_id, cursor, batch_size + 1))
+        rows = list(db.scalars(query))
         page = rows[:batch_size]
         more = len(rows) > batch_size
         prepared = reviewed_ai = deferred_ai = 0
@@ -314,11 +326,31 @@ def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_
             if inserted:
                 method = draft['verification']
                 metrics['exact' if method == 'exact_rule' else 'semantic' if method == complaint_semantic.METHOD else 'strict'] += 1
+        if recent:
+            # Priority visits are deliberately separate from archive-pass
+            # counts: an already prepared review may be revisited by archive.
+            # Both cursors, drafts and the next queue turn commit together.
+            state['last_lane'] = 'recent'
+            if page:
+                state['recent_cursor_at'] = page[-1].received_at
+                state['recent_cursor_id'] = page[-1].id
+            state['recent_scan'] = {'checked': len(page), 'prepared': prepared,
+                                    'reviewed_ai': reviewed_ai, 'deferred_ai': deferred_ai,
+                                    'checked_at': now()}
+            state['next_due'] = current + SCAN_SECONDS
+            if model_outcome and isinstance(model_outcome.get('elapsed_ms'), int):
+                state['last_model_elapsed_ms'] = model_outcome['elapsed_ms']
+            set_setting(db, key, state)
+            job.status, job.progress = 'queued', 1
+            job.result = {**job.result, 'retry_at': current + SCAN_SECONDS,
+                          'message': f'Приоритетная проверка: {len(page)} отзывов, {prepared} новых черновиков.'}
+            db.commit()
+            return
         previous_checked = state.get('checked', 0) if cursor else 0
         previous_prepared = state.get('prepared', 0) if cursor else 0
         checked = previous_checked + len(page)
         created = previous_prepared + prepared
-        state = {**state, 'cursor': page[-1].id if more else '',
+        state = {**state, 'last_lane': 'archive', 'cursor': page[-1].id if more else '',
                  'checked': checked, 'prepared': created,
                  'reviewed_ai': (state.get('reviewed_ai', 0) if cursor else 0) + reviewed_ai,
                  'deferred_ai': (state.get('deferred_ai', 0) if cursor else 0) + deferred_ai,
@@ -380,6 +412,7 @@ def status(db, store, *, can_configure=False):
             'can_configure': can_configure, 'running': bool(scan_job),
             'semantic_enabled': semantic_enabled(db, store.id),
             'scan_breakdown': state.get('scan_breakdown'),
+            'recent_scan': state.get('recent_scan'),
             'last_model_elapsed_ms': state.get('last_model_elapsed_ms'),
             'scan_status': scan_status, 'scan_attempts': scan_job.attempts if scan_job else 0,
             'checked': state.get('checked', 0), 'prepared': state.get('prepared', 0),
