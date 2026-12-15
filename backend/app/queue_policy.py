@@ -29,6 +29,26 @@ def next_job(db, kinds=None, *, account_ids=None):
     return db.scalar(statement.order_by(*queue_ordering()).limit(1))
 
 
+def targeted_background(job):
+    """Ordinary per-revision background checks, not explicit repair requests.
+
+    Thousands of these jobs may exist, each with a distinct saved draft and
+    continuation. Treat them as a scheduling lane without replacing the jobs
+    or changing their evidence, retry deadlines, revisions or permissions.
+    """
+    state = job.result
+    return ((job.kind == 'draft_recheck')
+            & state['check_only'].as_boolean().is_(True)
+            & state['target_revision'].as_integer().is_not(None)
+            & state['retry_draft_id'].as_string().is_not(None)
+            & state['manual_check'].as_boolean().is_not(True)
+            & state['repair_revision'].as_integer().is_(None)
+            & state['policy_scan'].as_boolean().is_not(True)
+            & state['policy_regeneration'].as_boolean().is_not(True)
+            & state['positive_recheck'].as_boolean().is_not(True)
+            & state['context_guidance_repair'].as_boolean().is_not(True))
+
+
 def queue_ordering():
     # Direct clicks first, then the owner's priority WB recovery. A retry whose
     # backoff has not expired stays out of the queue; imports can use that gap.
@@ -105,8 +125,22 @@ def queue_ordering():
     # older imports, confirmed sends and policy checks exactly. In particular,
     # an absent, cancelled, running, delayed or recently served complaint
     # must not raise the priority of sends above the oldest-served band.
+    # A queue of distinct saved revisions must not receive thousands of
+    # consecutive oldest-served turns ahead of imports and store workers.
+    # After one targeted slice, let overdue peers run during the existing
+    # one-minute rotation window. The completion timestamp (also on finished
+    # jobs) is refreshed by execute_job, so a long model call still yields.
+    # No sleep, cancellation, new job, or loss of partial verification.
+    recent_target = select(peer.id).where(targeted_background(peer),
+        peer.cancel_requested == False, peer.status != 'cancelled',
+        peer_served >= cutoff).correlate(None).exists()
+    overdue_peer = ready_expedited(
+        ~targeted_background(Job) & or_(overdue_sync, overdue_generation, overdue_send))
+    yield_targeted = targeted_background(Job) & recent_target & overdue_peer
+
     interactive = case((complaint_waiting & priority_aged & approved_send, -10),
                        (complaint_due, -9),
+                       (yield_targeted, 4),
                        (priority_aged, -8), (direct_delivery, -7),
                        (or_(minion_handoff_pending(), peer_review_turn), -6), (background_turn, -5),
                        (fresh_due, -4), (aged, -3), (urgent_positive, -1),
