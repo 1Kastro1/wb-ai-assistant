@@ -4,6 +4,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {KeyboardEvent,PointerEvent} from 'react';
 import {api} from './client';
 import {AnimatedNumber} from './WorkspaceMotion';
+import {createBackgroundPoller} from './background-work.mjs';
 
 const periods = {today:'Сегодня',week:'Неделя',month:'Месяц'} as const;
 type Period = keyof typeof periods;
@@ -99,25 +100,26 @@ export default function HomeIncoming({refreshToken,busy,onOpenStore}:{
  const [results,setResults]=useState<Record<string,Incoming>>({});
  const [lastStores,setLastStores]=useState<StoreActivity[]>([]);
  const [failed,setFailed]=useState('');
+ const requests=useRef(new Map<string,Promise<Incoming>>());
  const key='all:'+period+':'+mode;
  const data=results[key]??null;
  const displayStores=data?.stores??lastStores;
  useEffect(()=>{
-  let active=true,running=false;
-  async function load(){
-   if(running||document.hidden)return;
-   running=true;
-   try{
-    const params=new URLSearchParams({period,mode});
-    const incoming:Incoming=await api('/dashboard/activity?'+params,'GET',undefined,30000);
-    if(active){setResults(current=>({...current,[key]:incoming}));setLastStores(incoming.stores||[]);setFailed('')}
-   }catch{if(active)setFailed(key)}
-   finally{running=false}
-  }
-  void load();
-  const timer=window.setInterval(load,60000);
-  document.addEventListener('visibilitychange',load);
-  return()=>{active=false;window.clearInterval(timer);document.removeEventListener('visibilitychange',load)};
+  const load=()=>{
+   const existing=requests.current.get(key);
+   if(existing)return existing;
+   const params=new URLSearchParams({period,mode});
+   const pending:Promise<Incoming>=api('/dashboard/activity?'+params,'GET',undefined,30000);
+   requests.current.set(key,pending);
+   const clear=()=>{if(requests.current.get(key)===pending)requests.current.delete(key)};
+   void pending.then(clear,clear);
+   return pending;
+  };
+  const poller=createBackgroundPoller({load,onValue:(incoming:Incoming)=>{setResults(current=>({...current,[key]:incoming}));setLastStores(incoming.stores||[]);setFailed('')},onError:()=>setFailed(key),isVisible:()=>!document.hidden,idleDelay:60000,errorDelay:90000});
+  const wake=()=>poller.wake();
+  poller.start();poller.wake();
+  document.addEventListener('visibilitychange',wake);
+  return()=>{poller.stop();document.removeEventListener('visibilitychange',wake)};
  },[period,mode,key,revision,refreshToken]);
  const error=failed===key;
  return <IncomingActivityView period={period} mode={mode} data={data} displayStores={displayStores} busy={busy} error={error} onPeriod={value=>{setPeriod(value);setFailed('')}} onMode={value=>{setMode(value);setFailed('')}} onRetry={()=>{setFailed('');setRevision(value=>value+1)}} onOpenStore={onOpenStore}/>;

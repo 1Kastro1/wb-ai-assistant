@@ -72,3 +72,21 @@ test('combined review counters include every store and never convert missing cou
  assert.equal(marketReviewTotals(undefined),null);
  assert.equal(marketReviewTotals([...rows,{id:'partial',counts:{ready:0}}]),null);
 });
+
+
+test('compact diagnostic samples never replace complete store stage counts',()=>{
+ const now=Date.parse('2026-12-15T12:00:00Z')/1000;
+ const processes=[{id:'wb',name:'WB',provider:'wb',counts:{unanswered:6000}}];
+ const sample=[{store_id:'wb',kind:'draft_recheck',status:'queued',created_at:'2026-12-15T11:59:00Z'}];
+ const summaries=[{store_id:'wb',last_progress_at:'2026-12-15T11:58:00Z',stages:{
+  verification:{running:0,queued:6000,retry:9,retry_at:now+60,waiting_since:'2026-12-15T10:00:00Z'},
+  sync:{running:1,queued:0,retry:0,retry_at:0,waiting_since:null}
+ }}];
+ const [group]=serverWorkGroups(sample,now,processes,summaries);
+ assert.equal(group.tasks.length,1);
+ assert.equal(group.stages.verification.queued,6000);
+ assert.equal(group.stages.verification.retry,9);
+ assert.equal(stageStatus(group,'verification',now).label,'В очереди 2 ч.');
+ assert.equal(stageStatus(group,'sync',now).tone,'running');
+ assert.equal(lastMovement(group),'2026-12-15T11:58:00Z');
+});

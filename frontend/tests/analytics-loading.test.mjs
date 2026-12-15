@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createWorkspaceLoader} from '../app/workspace-data.mjs';
+import {createWorkspaceLoader,loadWorkspaceSection} from '../app/workspace-data.mjs';
 
 test('a 17.5 second analytics calculation can complete without delaying fast cards',async()=>{
  let finish; const slow=new Promise(resolve=>{finish=resolve}); const events=[],budgets=[];
@@ -29,4 +29,33 @@ test('a failed analytics request remains retryable and is never converted to emp
  assert.deepEqual(values,[]);
  await loader.load([['stats','/analytics']],(_,value)=>values.push(value));
  assert.deepEqual(values,[{total:12}]);
+});
+
+
+test('visible feedback loads before auxiliary statistics and releases the section independently',async()=>{
+ let finish,fail;
+ const events=[];
+ const support=new Promise((resolve,reject)=>{finish=resolve;fail=reject});
+ const errors=[];
+ const result=await loadWorkspaceSection({
+  loadPrimary:async()=>{events.push('list');return {items:[1]}},
+  loadSupport:()=>{events.push('support');return support},
+  onSupportError:e=>errors.push(e.message)
+ });
+ assert.deepEqual(result,{items:[1]});
+ assert.deepEqual(events,['list','support']);
+ fail(Error('slow statistic'));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(errors,['slow statistic']);
+});
+
+test('obsolete auxiliary errors cannot replace the current section state',async()=>{
+ let reject,current=true;
+ const support=new Promise((_,fail)=>{reject=fail});
+ const errors=[];
+ await loadWorkspaceSection({loadPrimary:()=>Promise.resolve('visible'),
+  loadSupport:()=>support,isCurrent:()=>current,onSupportError:e=>errors.push(e)});
+ current=false;reject(Error('obsolete'));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(errors,[]);
 });

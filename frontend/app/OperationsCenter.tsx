@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {api} from './client';
 import {createBackgroundPoller} from './background-work.mjs';
 import {serverWorkGroups,workStages,stageStatus,marketWorkStatus,minionStatus,lastMovement,relativeTime,marketReviewTotals} from './server-work.mjs';
@@ -11,7 +11,7 @@ function time(v:string){return v?new Date(v).toLocaleString('ru-RU'):'—'}
 function duration(v:number){return v<60?Math.round(v)+' сек.':Math.round(v/60)+' мин.'}
 function MarketProcess({group,onAttention}:{group:Row;onAttention?:(id:string)=>void}){
  const c=group.counts,r=group.refresh,u=r?.usage||{},movement=lastMovement(group);
- const percent=r?.total?Math.min(100,100*r.processed/r.total):0,running=group.tasks.some((t:Row)=>t.status==='running');
+ const percent=r?.total?Math.min(100,100*r.processed/r.total):0,running=workStages.some(([key])=>Boolean(group.stages[key]?.running));
  const status=marketWorkStatus(group);
  const negativeMode=group.negative_publication_mode||(group.auto_negative?'all':'off');
  const slow=running&&movement&&Date.now()-Date.parse(movement)>10*60*1000;
@@ -42,17 +42,24 @@ function MarketProcess({group,onAttention}:{group:Row;onAttention?:(id:string)=>
   </details>}
  </article>;
 }
-export default function OperationsCenter({initial,allMarkets,onConnections,onAttention}:{initial:Row;allMarkets:boolean;onConnections:()=>void;onAttention?:(id:string)=>void}){
- const [data,setData]=useState<Row>(()=>allMarkets&&initial.scope!=='all'?{}:initial),[error,setError]=useState(''),[page,setPage]=useState(0);
- useEffect(()=>{if(initial.observed_at&&(!allMarkets||initial.scope==='all'))setData(current=>!current.observed_at||initial.observed_at>=current.observed_at?initial:current)},[initial,allMarkets]);
- useEffect(()=>{const poller=createBackgroundPoller({load:()=>api(allMarkets?'/system/status?scope=all':'/system/status','GET',undefined,60000),onValue:(v:Row)=>{setData(v);setError('')},onError:()=>setError('Не удалось обновить состояние сервера. Показаны последние полученные данные.'),isVisible:()=>!document.hidden,idleDelay:15000,errorDelay:30000});const wake=()=>poller.wake();document.addEventListener('visibilitychange',wake);poller.start();return()=>{document.removeEventListener('visibilitychange',wake);poller.stop()}},[allMarkets]);
+export default function OperationsCenter({refreshToken,allMarkets,onConnections,onAttention}:{refreshToken:number;allMarkets:boolean;onConnections:()=>void;onAttention?:(id:string)=>void}){
+ const [data,setData]=useState<Row>({}),[error,setError]=useState(''),[page,setPage]=useState(0);
+ const currentPoller=useRef<ReturnType<typeof createBackgroundPoller>|null>(null);
+ useEffect(()=>{
+  const poller=createBackgroundPoller({load:()=>api(allMarkets?'/system/status?scope=all&compact=true':'/system/status?compact=true','GET',undefined,60000),onValue:(v:Row)=>{setData(v);setError('')},onError:()=>setError('Не удалось обновить состояние сервера. Показаны последние полученные данные.'),isVisible:()=>!document.hidden,idleDelay:45000,errorDelay:90000});
+  currentPoller.current=poller;
+  const wake=()=>poller.wake();
+  document.addEventListener('visibilitychange',wake);poller.start();poller.wake();
+  return()=>{document.removeEventListener('visibilitychange',wake);poller.stop();if(currentPoller.current===poller)currentPoller.current=null}
+ },[allMarkets]);
+ useEffect(()=>{currentPoller.current?.wake()},[refreshToken]);
  const known=Boolean(data.observed_at),synced=data.latest?.reviews,currentSync=synced?new Date(synced.result?.finished_at||synced.created_at):null;
  const attention=known&&(data.needs_attention||data.database_health?.status==='failed'),tasks=data.tasks||[];
- const groups=serverWorkGroups(tasks,Date.now()/1000,data.market_processes||[]).filter((g:Row)=>g.counts);
+ const groups=serverWorkGroups(tasks,Date.now()/1000,data.market_processes||[],data.queue_groups??null).filter((g:Row)=>g.counts);
  const totals=marketReviewTotals(data.market_processes);
  const totalPages=Math.max(1,Math.ceil(tasks.length/5)),currentPage=Math.min(page,totalPages-1);
  return <div className="card operations-center server-work" aria-label="Работа на сервере">
-  <div className="card-heading"><div><h3>Работа на сервере</h3><p className="muted">{allMarkets?'Все маркетплейсы':'Диагностика выбранного магазина'} · отзывы</p></div><span className={'pill '+(attention||error?'amber':known?'green':'')}>{error?'Данные не обновились':!known?'Подключаемся…':attention?'Есть вопросы для проверки':data.running_jobs?'Работает в фоне':tasks.length?'В очереди':'Нет новых задач'}</span></div>
+  <div className="card-heading"><div><h3>Работа на сервере</h3><p className="muted">{allMarkets?'Все маркетплейсы':'Диагностика выбранного магазина'} · отзывы</p></div><span className={'pill '+(attention||error?'amber':known?'green':'')}>{error?'Данные не обновились':!known?'Подключаемся…':attention?'Есть вопросы для проверки':data.running_jobs?'Работает в фоне':data.queued_jobs?'В очереди':'Нет новых задач'}</span></div>
   {error&&<p role="status" className="orange">{error}</p>}
   {totals&&<div className="work-overview-totals" aria-label="Общая сводка отзывов">
    {([['unanswered','Без ответа'],['ready','Проверены'],['published_today','Опубликовано сегодня'],['personal','Требуют внимания']] as const).map(([key,label])=><div key={key}><span>{label}</span><strong>{n(totals[key])}</strong></div>)}
@@ -63,7 +70,7 @@ export default function OperationsCenter({initial,allMarkets,onConnections,onAtt
   {(data.sync_incidents||[]).map((i:Row)=><p className="orange" key={i.job_id||i.kind}>{i.store_name?i.store_name+': ':''}{i.message}</p>)}
   {attention&&<button onClick={onConnections}>Открыть подключения и синхронизацию →</button>}
   <details className="work-technical"><summary>Технические подробности</summary>
-   <div className="work-summary"><p>Расписание: {!known?'проверяем…':data.scheduler?.state==='error'?'нужна проверка':data.automation_enabled?'включено':'выключено'}.</p>{!allMarkets&&<>{data.generation_window&&<p>За {data.generation_window.window_minutes} мин. в выбранном магазине: {n(data.generation_window.saved)} обработано, {n(data.generation_window.verified)} прошли проверку.</p>}<p>Обновление отзывов: {currentSync?.toLocaleString('ru-RU')||'нет данных'}.</p></>}</div><p className="muted">Выполняются: {data.running_jobs||0} · в очереди: {data.queued_jobs||0} · отложены на повтор: {data.retry_jobs||0}</p><div className="work-technical-list">{tasks.slice(currentPage*5,currentPage*5+5).map((t:Row)=><div key={t.id}><b>{t.label}</b><small>{t.store_name} · {t.status==='running'?'Выполняется':t.retry_pending?'Отложено на автоматический повтор':t.wait_reason==='idle'?'Ожидает работы':t.wait_reason==='disabled'?'Выключено':'Ожидает очереди'}</small><p>{t.reason}</p>{t.retry_pending&&<p>Повтор не раньше {time(new Date(t.retry_at*1000).toISOString())}. Прогресс сохранён.</p>}<small>Обработано: {n(t.processed)}{t.total?' из '+n(t.total):''} · обновлено {time(t.updated_at)}</small></div>)}</div>{totalPages>1&&<div className="work-pagination"><button disabled={!currentPage} onClick={()=>setPage(currentPage-1)}>Назад</button><small>{currentPage+1} / {totalPages}</small><button disabled={currentPage>=totalPages-1} onClick={()=>setPage(currentPage+1)}>Далее</button></div>}
+   <div className="work-summary"><p>Расписание: {!known?'проверяем…':data.scheduler?.state==='error'?'нужна проверка':data.automation_enabled?'включено':'выключено'}.</p>{!allMarkets&&<>{data.generation_window&&<p>За {data.generation_window.window_minutes} мин. в выбранном магазине: {n(data.generation_window.saved)} обработано, {n(data.generation_window.verified)} прошли проверку.</p>}<p>Обновление отзывов: {currentSync?.toLocaleString('ru-RU')||'нет данных'}.</p></>}</div><p className="muted">Выполняются: {data.running_jobs||0} · в очереди: {data.queued_jobs||0} · отложены на повтор: {data.retry_jobs||0}</p>{typeof data.tasks_total==='number'&&data.tasks_total>tasks.length&&<p className="muted">Показано {n(tasks.length)} из {n(data.tasks_total)} задач. Это ограниченная диагностическая выборка; счётчики выше учитывают всю очередь. Порядок выборки не определяет запуск задач.</p>}<div className="work-technical-list">{tasks.slice(currentPage*5,currentPage*5+5).map((t:Row)=><div key={t.id}><b>{t.label}</b><small>{t.store_name} · {t.status==='running'?'Выполняется':t.retry_pending?'Отложено на автоматический повтор':t.wait_reason==='idle'?'Ожидает работы':t.wait_reason==='disabled'?'Выключено':'Ожидает очереди'}</small><p>{t.reason}</p>{t.retry_pending&&<p>Повтор не раньше {time(new Date(t.retry_at*1000).toISOString())}. Прогресс сохранён.</p>}<small>Обработано: {n(t.processed)}{t.total?' из '+n(t.total):''} · обновлено {time(t.updated_at)}</small></div>)}</div>{totalPages>1&&<div className="work-pagination"><button disabled={!currentPage} onClick={()=>setPage(currentPage-1)}>Назад</button><small>{currentPage+1} / {totalPages}</small><button disabled={currentPage>=totalPages-1} onClick={()=>setPage(currentPage+1)}>Далее</button></div>}
   {(data.server_backup||data.restore_check)&&<details><summary>Резервная копия сервера</summary>{data.server_backup&&<p>{time(data.server_backup.created_at)} · {data.server_backup.size_mb} МБ · {data.server_backup.catalog_verified?'структура проверена':'ожидает проверки'}{Date.now()-Date.parse(data.server_backup.created_at)>48*3600*1000?' · копия старше двух суток':''}</p>}<p>{data.restore_check?'Пробное восстановление PostgreSQL: '+time(data.restore_check.tested_at)+' · '+data.restore_check.name:'Пробное восстановление PostgreSQL ещё не подтверждено.'}</p></details>}
   </details>
   <small className="work-observed">Обновлено: {known?time(data.observed_at):'загрузка…'}</small>

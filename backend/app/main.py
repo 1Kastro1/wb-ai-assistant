@@ -679,12 +679,13 @@ def security(auth: OWNER, db: DB):
 
 
 @app.get('/system/status')
-def system_status(auth: AUTH, db: DB, scope: Literal['selected', 'all'] = 'selected'):
+def system_status(auth: AUTH, db: DB, scope: Literal['selected', 'all'] = 'selected',
+                  compact: bool = False):
     all_stores = scope == 'all' and auth['role'] == 'owner'
     schedule = setting(db, 'automation_schedule', {})
     latest = {}
     for kind in (() if all_stores else ('reviews', 'questions', 'products', 'drafts')):
-        job = db.scalar(select(Job).where(Job.kind == kind, Job.status == 'completed', Job.result['account_id'].as_string() == active_store(db, auth)).order_by(Job.created_at.desc()))
+        job = db.scalar(select(Job).where(Job.kind == kind, Job.status == 'completed', Job.result['account_id'].as_string() == active_store(db, auth)).order_by(Job.created_at.desc()).limit(1))
         latest[kind] = public(job) if job else None
     backups = sorted((DATA / 'backups').glob('*.db' if DATABASE_URL.startswith('sqlite:') else '*.dump'), key=lambda path: path.stat().st_mtime, reverse=True)[:10]
     try: health = database_health()
@@ -692,7 +693,7 @@ def system_status(auth: AUTH, db: DB, scope: Literal['selected', 'all'] = 'selec
     database_bytes = (db.scalar(select(func.pg_database_size(func.current_database()))) or 0) if DATABASE_URL.startswith('postgresql') else (DATABASE.stat().st_size if DATABASE.exists() else 0)
     return {
         **({'scope': 'all'} if all_stores else {}),
-        **queue_overview(db, auth, active_store(db, auth), all_stores=all_stores),
+        **queue_overview(db, auth, active_store(db, auth), all_stores=all_stores, compact=compact),
         'database_mb': round(database_bytes / 1024 / 1024, 1),
         'automation_enabled': bool(schedule.get('enabled')),
         'auto_replies_enabled': bool(schedule.get('enabled') and schedule.get('drafts_enabled')),
@@ -702,7 +703,7 @@ def system_status(auth: AUTH, db: DB, scope: Literal['selected', 'all'] = 'selec
         'backups': [{'name': path.name, 'size_mb': round(path.stat().st_size / 1024 / 1024, 1), 'created_at': datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()} for path in backups],
         'database_health': health,
         'startup_recovery': SQLITE_STARTUP_HEALTH,
-        'notifications_unread': sum(not item['read'] for item in notification_center.active_items(db, auth['user_id'])),
+        **({} if compact else {'notifications_unread': sum(not item['read'] for item in notification_center.active_items(db, auth['user_id']))}),
     }
 
 
@@ -2224,7 +2225,8 @@ def dashboard_incoming(auth: AUTH, db: DB, store_id: str, period: Literal['today
 
     if not db.get(StoreProfile, store_id):
         raise HTTPException(404, 'Магазин не найден')
-    return incoming_volume(db, store_id, period, mode=mode)
+    return cached_read(db, ('dashboard-incoming', store_id, period, mode),
+        lambda: incoming_volume(db, store_id, period, mode=mode), seconds=20)
 
 
 @app.get('/dashboard/activity')
@@ -2234,7 +2236,8 @@ def dashboard_activity(auth: AUTH, db: DB, period: Literal['today', 'week', 'mon
     # to every store. No credentials, review bodies or operations are exposed.
     from .incoming_volume import incoming_volume
 
-    return incoming_volume(db, None, period, mode=mode)
+    return cached_read(db, ('dashboard-activity', period, mode),
+        lambda: incoming_volume(db, None, period, mode=mode), seconds=20)
 
 
 @app.get('/analytics/marketplaces')

@@ -211,3 +211,50 @@ def test_global_server_incidents_are_store_independent_for_owner_but_not_member(
         assert {item['job_id'] for item in member['sync_incidents']} == {'chart-failure'}
         assert member['generation_window'] == {'store': 'chart'}
         assert member['market_processes'] == [{'id': 'chart'}]
+
+
+def test_compact_home_status_preserves_counts_and_member_scope(monkeypatch, incoming_rows, client):
+    from app.db import Job
+    from app.queue_overview import queue_overview
+    from app.queue_summary import SAMPLE_LIMIT
+
+    monkeypatch.setattr('app.pipeline_overview.overview', lambda db, stores: [{'id': sid} for sid in stores])
+    monkeypatch.setattr('app.generation_monitor.recent_generation', lambda db, sid: {'store': sid})
+    monkeypatch.setattr('app.background_health.background_health', lambda db: {'status': 'ok'})
+
+    with Session() as db:
+        db.add_all([Job(id=f'compact-home:{i}', kind='draft_recheck',
+                        result={'account_id': 'chart', 'target_revision': 1,
+                                'retry_draft_id': f'draft:{i}', 'check_only': True})
+                    for i in range(80)])
+        db.add(Job(id='compact-other', kind='reviews', status='running',
+                   result={'account_id': 'different-store'}))
+        db.commit()
+        full = queue_overview(db, {'role': 'owner'}, 'chart', all_stores=True)
+        compact = queue_overview(db, {'role': 'owner'}, 'chart', all_stores=True, compact=True)
+        for key in ('running_jobs', 'queued_jobs', 'retry_jobs', 'sync_incidents'):
+            assert compact[key] == full[key]
+        assert compact['tasks_total'] == len(full['tasks'])
+        assert len(compact['tasks']) == SAMPLE_LIMIT
+        assert compact['tasks'][0]['status'] == 'running'
+
+        def dispatcher_must_not_run():
+            raise AssertionError('The compact dashboard must not compute dispatcher ordering')
+        monkeypatch.setattr('app.queue_policy.queue_ordering', dispatcher_must_not_run)
+        member = queue_overview(db, {'role': 'member'}, 'chart', all_stores=True, compact=True)
+        assert member['tasks_total'] == 80
+        assert member['running_jobs'] == 0
+        assert member['queued_jobs'] == 80
+        assert member['queue_groups'][0]['store_id'] == 'chart'
+        assert member['queue_groups'][0]['stages']['verification']['queued'] == 80
+        assert all(task['store_id'] == 'chart' for task in member['tasks'])
+        assert member['market_processes'] == [{'id': 'chart'}]
+
+    assert TestClient(app).get('/system/status?compact=true').status_code == 401
+    response = client.get('/system/status', params={'scope': 'all', 'compact': 'true'})
+    assert response.status_code == 200
+    data = response.json()
+    assert data['scope'] == 'all'
+    assert data['tasks_total'] >= 81
+    assert len(data['tasks']) == SAMPLE_LIMIT
+    assert 'notifications_unread' not in data
