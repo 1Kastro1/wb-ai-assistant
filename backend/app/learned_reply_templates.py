@@ -292,13 +292,38 @@ def _index_shared_reply(db, review, product, rules, answer, verdict, *, verified
     return True
 
 
+def owner_edit_candidate(db, review, product, rules, facts, draft, actor_id):
+    """The saved draft is the candidate; do not create an unverified library proof."""
+    from .db import User
+    from .rule_execution import verified_positive_reply
+    actor = db.get(User, actor_id)
+    if not actor or not actor.enabled or actor.role != 'owner' or not context_key(review, product, rules, facts):
+        return
+    draft.quality = {**(draft.quality or {}), 'owner_edit_candidate': {
+        'revision': draft.revision, 'status': 'pending'}}
+    # Certified, exact local wording may be learned now. All other corrections
+    # wait for the existing rule-recheck path; never enqueue extra model work or
+    # change publication consent merely because the owner edited a draft.
+    proof = (draft.quality or {}).get('owner_rules') or {}
+    if proof.get('verification_method') == 'local_saved_positive' and verified_positive_reply(
+            draft.text, review, rules, product=product):
+        remember_template(db, review, product, rules, facts, draft)
+
+
 def remember_template(db, review, product, rules, facts, draft):
     from .owner_reply_policy import saved_rule_quality
-    from .rule_execution import complete_verdict
+    from .rule_execution import complete_verdict, verified_positive_reply, verification_key
     from .review_context import context_current
     key = context_key(review, product, rules, facts)
     quality = draft.quality or {}
     verdict = quality.get('owner_rules') or {}
+    edit = quality.get('owner_edit_candidate') or {}
+    current_edit = edit.get('revision') == getattr(draft, 'revision', None) and bool(edit)
+    if (current_edit and edit.get('status') == 'pending'
+            and not (verdict.get('verification_method') == 'local_saved_positive'
+                     and verified_positive_reply(draft.text, review, rules, product=product))
+            and verdict.get('input_key') != verification_key(draft.text, review, product, rules, facts)):
+        return False
     if (not key or verdict.get('library_quarantine') or text_issues(draft.text) or reusable_context_issues(review, draft.text) or fact_issues(draft.text, facts, product) or quality.get('passed') is not True or quality.get('text_issues') or
         not complete_verdict(verdict) or
         any((quality.get(field) or {}).get('status') == 'attention' or (quality.get(field) or {}).get('issues')
@@ -321,6 +346,8 @@ def remember_template(db, review, product, rules, facts, draft):
     for key,kind in keys:
         remember(db,key,kind,draft.text,verdict,source=review.id,marketplace=review.marketplace)
     _index_shared_reply(db, review, product, rules, draft.text, verdict)
+    if current_edit and edit.get('status') == 'pending':
+        draft.quality = {**quality, 'owner_edit_candidate': {**edit, 'status': 'verified'}}
     return True
 
 

@@ -91,3 +91,23 @@ test('generation diagnostics distinguish saved library proof, local checking and
  assert.match(html,/не число запросов к ИИ/);
  assert.doesNotMatch(renderToStaticMarkup(e(Metrics,{metrics:{measured_drafts:0,verification_routes:{}}})),/Как подтверждены ответы/);
 });
+
+
+test('efficiency details use measured request counts and explicit missing values',()=>{
+ const Metrics=component(path.resolve('app/GenerationMetrics.tsx')).default;
+ const data={measured_drafts:3,mean_reply_seconds:40,initial_text:{samples:2,accepted:1},
+  ready_queue:{jobs:1,oldest_age_seconds:90},recent_generation:{saved:6},
+  manual_edits:{owner:3,staff:null},model_requests:{sample_drafts:2,attempts:4,without_requests:1,
+  repeat_generation_requests:1,prompt_tokens:120,prompt_samples:3,load_seconds:3.5,load_samples:2}};
+ const html=renderToStaticMarkup(e(Metrics,{metrics:data}));
+ assert.match(html,/Эффективность генерации и нагрузка на модель/);
+ assert.match(html,/Запросов Ollama/);
+ assert.match(html,/Подготовок без запросов/);
+ assert.match(html,/Выбранный текст принят без изменения/);
+ assert.match(html,/50%/);
+ assert.match(html,/Сохранено правок сотрудниками<\/span><strong>—<\/strong>/);
+ assert.match(html,/не означает процент загрузки RAM\/CPU/);
+ const missing=renderToStaticMarkup(e(Metrics,{metrics:{measured_drafts:1,ready_queue:{jobs:0,oldest_age_seconds:null}}}));
+ assert.match(missing,/Фактические запросы Ollama начнут измеряться/);
+ assert.doesNotMatch(missing,/Запросов Ollama<\/span>/);
+});

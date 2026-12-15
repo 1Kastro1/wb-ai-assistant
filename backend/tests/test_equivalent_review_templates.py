@@ -56,6 +56,7 @@ def test_equivalent_complaint_uses_verified_reply_without_rechecking_or_model(mo
         assert draft.quality['owner_rules']['verification_method']=='learned_equivalent_context'
         assert draft.quality['owner_rules']['template_source']=='a-source'
         assert draft.edits[-1]['old']=='Здравствуйте. Спасибо!'
+        assert 'timing' not in draft.quality  # An unmeasured archive recheck is not zero-time generation.
 
 
 def test_extra_clauses_questions_changed_rules_rating_facts_and_product_are_not_equivalent():
@@ -191,3 +192,57 @@ def test_memory_does_not_learn_supervisor_attention_or_pending_context():
             assert not remember_template(db,source,product,rules,facts,SimpleNamespace(text=answer,quality=flagged))
         source.sections={'_context_pending':'linked-review'}
         assert not remember_template(db,source,product,rules,facts,SimpleNamespace(text=answer,quality=quality))
+
+
+@pytest.mark.parametrize('message', ['Совсем не пахнет!', 'Вообще не пахнет.'])
+def test_new_exact_scent_phrases_reuse_only_matching_current_proof(message):
+    from app.equivalent_reviews import review_group
+    with Session() as db:
+        source,target,product,rules,facts,answer,jid=seed(db)
+        target.text=message
+        assess=lambda value:assess_reply(target,product,value,facts)
+        assert review_group(target)=='no_scent'
+        assert load_template(db,target,product,rules,facts,assess)[0]==answer
+        target.text=message+' Флакон протекает.'
+        assert review_group(target) is None
+        assert load_template(db,target,product,rules,facts,assess) is None
+
+
+@pytest.mark.parametrize('message,group', [
+    ('Очень слабый аромат','weak_scent'),('Запах слабый','weak_scent'),
+    ('Не увидела результата','no_result'),('Совсем не помогло','no_result'),
+])
+def test_new_complaint_groups_are_whole_messages_not_keywords(message,group):
+    from app.equivalent_reviews import message_group
+    assert message_group(message)==group
+    assert message_group(message+'?') is None
+    assert message_group(message+', но после замены всё работает') is None
+
+
+def test_owner_correction_waits_for_exact_check_before_learning(client):
+    from app.db import User, Action
+    from app.services import edit_draft
+    from app.rule_retry import enqueue
+    from app.draft_audit import recheck_step
+    with Session() as db:
+        source,target,product,rules,facts,answer,jid=seed(db)
+        db.add(User(id='test-editor',username='test-editor',display_name='Owner',password_hash='unused',role='owner'))
+        db.commit()
+        edit_draft(db,'draft',answer,4,'test-editor')
+        draft=db.get(Draft,'draft')
+        target=db.get(Review,'b-target')
+        assert draft.quality['owner_edit_candidate']=={'revision':5,'status':'pending'}
+        rules=matching_owner_rules(db,product)
+        facts=review_verified_facts(db,target,product,rules)
+        assert not remember_template(db,target,product,rules,facts,draft)
+        assert not db.scalar(select(VerifiedReplyContext.id).where(VerifiedReplyContext.source_review_id==target.id))
+        job=enqueue(db,draft,target,'test-editor',manual=True)
+        db.commit()
+        check_id=job.id
+    asyncio.run(recheck_step(check_id))
+    with Session() as db:
+        draft=db.get(Draft,'draft')
+        assert draft.text==answer and draft.revision==5
+        assert draft.quality['owner_edit_candidate']=={'revision':5,'status':'verified'}
+        assert db.scalar(select(VerifiedReplyContext.id).where(VerifiedReplyContext.source_review_id=='b-target'))
+        assert not list(db.scalars(select(Action)))

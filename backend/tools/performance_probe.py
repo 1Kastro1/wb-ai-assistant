@@ -48,6 +48,24 @@ async def check_rules():
         return {'found': True, 'seconds': round(time.monotonic() - started, 2), 'quality': quality}
 
 
+def generation_snapshot(store_id):
+    """Read-only aggregate snapshot; no model, publication or marketplace call."""
+    from app.generation_monitor import generation_metrics
+    with Session() as db:
+        if db.bind.dialect.name == 'postgresql':
+            db.execute(text('SET LOCAL statement_timeout = 10000'))
+        result = generation_metrics(db, store_id)
+        db.rollback()
+        return result
+
+
 if __name__ == '__main__':
-    print(json.dumps(asyncio.run(check_rules()) if '--rules' in sys.argv else probe(), ensure_ascii=True))
+    if '--generation-metrics' in sys.argv:
+        index = sys.argv.index('--generation-metrics')
+        if index + 1 >= len(sys.argv):
+            raise SystemExit('Specify an existing store ID after --generation-metrics')
+        result = generation_snapshot(sys.argv[index + 1])
+    else:
+        result = asyncio.run(check_rules()) if '--rules' in sys.argv else probe()
+    print(json.dumps(result, ensure_ascii=True))
 

@@ -1066,8 +1066,10 @@ async def generate_draft(db, review_id, instruction='', *, fast_only=False, skip
             if (not review or review.is_answered or review.status == 'publishing'
                 or db.scalar(select(Draft.id).where(Draft.review_id == review_id))):
                 raise ReviewSkipped('У отзыва уже есть ответ или черновик')
-        return await _generate_draft(db, review_id, instruction, fast_only=fast_only, retry_outages=skip_existing,
-                                     recovery=recovery, catalog_only=catalog_only)
+        from .model_request_metrics import capture_requests
+        with capture_requests():
+            return await _generate_draft(db, review_id, instruction, fast_only=fast_only, retry_outages=skip_existing,
+                                         recovery=recovery, catalog_only=catalog_only)
     return await exclusive_generation(review_id, operation, sessionmaker(bind=db.get_bind(), expire_on_commit=False))
 
 
@@ -1219,7 +1221,6 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     if not reply:
         model = MODEL
         facts = verified_facts
-        style = shared_reply_style(db)
         examples = previous_answer_examples(db, review, product)
         comparison_texts = ([initial_draft.text] if initial_draft else []) + [example.get('answer', '') for example in examples]
         web_sources = []
@@ -1343,6 +1344,7 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         model = 'safety-fallback-1.2'
     if web_search_failed:
         model += ' · без интернет-источников'
+    initial_text = reply
     if learned and reply == learned[0]:
         rule_quality = learned[1]
     else:
@@ -1356,6 +1358,8 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     # draft when the rule checker fails, instead of discarding it and spending
     # several full checker deadlines on the same review. Publication still
     # requires a current, successful owner-rule verdict.
+    from .rule_execution import complete_verdict
+    initial_check_unchanged = reply == initial_text and complete_verdict(rule_quality)
     from .reply_policy import has_reply_body, conversational_issues
     repaired_empty_reply = not has_reply_body(reply) or bool(conversational_issues(reply))
     if repaired_empty_reply:
@@ -1389,7 +1393,13 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     skills.save(quality, model, route)
     from .review_autonomy import record_evidence
     record_evidence(quality, review, product, memories, verified_facts, reply)
-    quality['timing'] = {'total_seconds': round(time.monotonic() - generation_started, 3), 'web_seconds': round(web_seconds, 3), 'model_seconds': round(model_seconds, 3), 'route': route, 'fallback_reason': (fallback_reason or 'quality') if route == 'fallback' else ''}
+    quality['timing'] = {'total_seconds': round(time.monotonic() - generation_started, 3), 'web_seconds': round(web_seconds, 3), 'model_seconds': round(model_seconds, 3), 'route': route, 'fallback_reason': (fallback_reason or 'quality') if route == 'fallback' else '',
+        'initial_text_accepted': bool(initial_check_unchanged and reply == initial_text
+                                      and quality.get('passed') is True)}
+    from .model_request_metrics import request_summary
+    requests = request_summary()
+    if requests is not None:
+        quality['timing']['model_requests'] = requests
     # Generation may have awaited Ollama while another request published the review.
     db.refresh(review)
     if review.is_answered or review.status == 'publishing':
@@ -1466,13 +1476,17 @@ def edit_draft(db, draft_id, value, revision, actor_id='', learn_preferences=Tru
         sources = [{'text': fact.get('text',''), 'source': fact.get('source','Карточка товара'), 'verification_status':'VERIFIED'} for fact in trusted_product_facts(db, product)]
         draft.quality = assess_question_answer(review, product, value, sources, owner_rules=rules)
     else:
-        draft.quality = assess_reply(review, product, value, review_verified_facts(db, review, product, rules))
+        facts = review_verified_facts(db, review, product, rules)
+        draft.quality = assess_reply(review, product, value, facts)
     if generation_timing:
         draft.quality = {**draft.quality, 'timing': generation_timing}
     draft.quality = attach_rule_quality(draft.quality, saved_rule_quality(
         value, rules, previous_rule_quality, changed=value != old, review=review))
     if learn_preferences and actor_id:
         learn_from_edit(db, draft, old, value, actor_id)
+        if value.strip() != old.strip() and not review.marketplace.endswith('_question'):
+            from .learned_reply_templates import owner_edit_candidate
+            owner_edit_candidate(db, review, product, rules, facts, draft, actor_id)
     review.status = 'manual_review' if review.manual or not draft.quality['passed'] else 'draft_ready'
     if commit: db.commit()
     else: db.flush()
