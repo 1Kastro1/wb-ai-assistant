@@ -62,7 +62,7 @@ import ReplyLibraryStatus from './ReplyLibraryStatus';
 import SectionSkeleton from './SectionSkeleton';
 import BatchDraftPanel from './BatchDraftPanel';
 import GenerationMetrics from './GenerationMetrics';
-import {workspaceResources,createWorkspaceLoader,readViewPreferences,restoredWorkspacePage} from './workspace-data.mjs';
+import {workspaceResources,createWorkspaceLoader,readViewPreferences,restoredWorkspacePage,loadWorkspaceSection} from './workspace-data.mjs';
 import {createBackgroundPoller,createScrollSaver} from './background-work.mjs';
 import {startSelectedDrafts} from './batch-job.mjs';
 import {batchProgressJob} from './batch-progress.mjs';
@@ -203,10 +203,11 @@ export default function App() {
     await refresh();
     setNotice(result.enabled?'Ассистент включён.':'Ассистент отключён. Генерация, автоответы и голос остановлены.');
   }
-  async function refresh(target=page,force=true,actorRole=currentUser.role){
+  async function refresh(target=page,force=true,actorRole=currentUser.role,isCurrent=()=>true){
     const setters:Row={library:setLibraryState,stores:setStores,actions:setActions,assistant:(value:Row)=>setAssistantEnabled(Boolean(value.enabled)),security:setSecurity,conversations:setConversations,voice:setVoice,ai:setAi,stats:setStats,system:setSystem,quality:setQuality,overview:setMarketOverview,sync:setSyncReport,jobs:(items:Row[])=>{setJobs(items);setBatchJob(current=>batchProgressJob(items,stores.active,current))},auto:setAutoReplies,products:(value:Row)=>{setProducts(value.items);setProductPage(value)},memory:setMemories,questionStats:setQuestionStats,performance:(value:Row)=>setPerformance(value.mode),search:setSearchCfg,brands:setBrands,metrics:setGenerationMetrics,schedule:setSchedule,portable:setPortableSync,users:setUsers,teamDashboard:setTeamDashboard,telegram:setTelegram};
     const resources=workspaceResources({page:target,settingsTab,owner:actorRole==='owner',days:overviewDays,productQuery,productKnowledge});
-    const results=await workspaceLoader.current.load(resources,(key:string,value:any,meta:Row)=>{setters[key]?.(value);if(meta)setResourceTimes(old=>({...old,[key]:meta}))},{force});
+    const results=await workspaceLoader.current.load(resources,(key:string,value:any,meta:Row)=>{if(!isCurrent())return;setters[key]?.(value);if(meta)setResourceTimes(old=>({...old,[key]:meta}))},{force});
+    if(!isCurrent())return;
     const failures=results.filter((result:PromiseSettledResult<any>)=>result.status==='rejected');
     const names:Row={stats:'Сводка отзывов',questionStats:'Сводка вопросов',quality:'Качество ответов',overview:'Аналитика маркетплейсов',system:'Состояние сервера',sync:'Синхронизация',actions:'Операции',notifications:'Уведомления',security:'Доступ',stores:'Магазины',assistant:'Настройки ассистента'};
     if(failures.length)setSectionError('Не удалось обновить: '+resources.filter((_:any,i:number)=>results[i].status==='rejected').map(([key]:string[])=>names[key]||key).join(', ')+'. Сохранены последние доступные данные.');else setSectionError('');
@@ -309,7 +310,20 @@ export default function App() {
   function persistView(){if(!logged||viewReady!==viewKey)return;const value={...viewPreferences.current,page,filter,reviewFilters,query,productQuery,questionQuery,questionFilter,questionKind};viewPreferences.current=value;try{sessionStorage.setItem(viewKey,JSON.stringify(value))}catch{}}
   useEffect(()=>{if(!logged||!ready)return;let storage=null;try{storage=sessionStorage}catch{};const previousScope=restoredScope.current;const saved=readViewPreferences(storage,viewKey);const requested=homeListTarget.current?.id===stores.active?homeListTarget.current:null;if(requested){if(requested.kind==='reviews'){Object.assign(saved,{page:'Отзывы',filter:requested.view==='attention'?'attention':'all',query:'',reviewFilters:reviewAnswerFilters(emptyReviewFilters(),requested.view==='answered'?'answered':'all'),scroll:{...saved.scroll,'Отзывы':0}});setShowReviewComplaints(false);}else{Object.assign(saved,{page:'Вопросы',questionQuery:'',questionKind:'',questionFilter:requested.view==='answered'?'answered':'all',scroll:{...saved.scroll,'Вопросы':0}});setSelectedQuestions([]);}homeListTarget.current=null;}viewPreferences.current=saved;if(restoredScope.current&&restoredScope.current!==viewKey){workspaceLoader.current.clear();setResourceTimes({});setStats({});setQuality({});setSystem({});setMarketOverview(null);setGenerationMetrics(null);setAutoReplies({});setQuestionStats({});setQuestions([]);setReviews([]);setQuestionPage({total:0,offset:0,has_more:false});setReviewPage({total:0,offset:0,has_more:false});setSelectedQuestions([]);setQuestionLoading(false);setQuestionLoadError('');setShowReviewComplaints(false);}restoredScope.current=viewKey;reviewViews.current.clear();reviewSearchRequest.current++;productSearchRequest.current++;questionSearchRequest.current++;setReviewFilters(reviewAnswerFilters(saved.reviewFilters));setFilter(saved.filter==='context'?'all':saved.filter);setQuery(saved.query);setProductQuery(saved.productQuery);setQuestionQuery(saved.questionQuery);setQuestionFilter(saved.questionFilter);setQuestionKind(saved.questionKind);setPage(requested?(requested.kind==='reviews'?'Отзывы':'Вопросы'):restoredWorkspacePage(previousScope,page,saved.page,nav.map(([,name])=>name)));setSelected([]);setViewReady(viewKey);},[logged,ready,viewKey]);
   useEffect(()=>{persistView()},[viewReady,page,filter,reviewFilters,query,productQuery,questionQuery,questionFilter,questionKind]);
-  useEffect(()=>{if(!logged||!ready||viewReady!==viewKey)return;const request=++sectionSequence.current;scrollReady.current=false;setSectionLoading(true);setSectionError('');async function load(){try{await refresh(page,false);if(request!==sectionSequence.current)return;if(page==='Отзывы')await findReviews(0,false,filter,true);if(page==='Вопросы')await findQuestions();}catch(e){if(request===sectionSequence.current)setSectionError(e instanceof Error?e.message:'Не удалось загрузить раздел')}finally{if(request===sectionSequence.current)setSectionLoading(false)}}void load();return()=>{sectionSequence.current++}},[logged,ready,page,settingsTab,viewReady]);
+  useEffect(()=>{
+    if(!logged||!ready||viewReady!==viewKey)return;
+    const request=++sectionSequence.current;
+    const isCurrent=()=>request===sectionSequence.current;
+    scrollReady.current=false;setSectionLoading(true);setSectionError('');
+    const primary=page==='Отзывы'?()=>findReviews(0,false,filter,true):page==='Вопросы'?()=>findQuestions():undefined;
+    const report=(e:unknown)=>{if(isCurrent())setSectionError(e instanceof Error?e.message:'Не удалось загрузить раздел')};
+    async function load(){
+      try{await loadWorkspaceSection({loadPrimary:primary,loadSupport:()=>refresh(page,false,currentUser.role,isCurrent),onSupportError:report,isCurrent})}
+      catch(e){if(!primary)report(e)}
+      finally{if(isCurrent())setSectionLoading(false)}
+    }
+    void load();return()=>{sectionSequence.current++}
+  },[logged,ready,page,settingsTab,viewReady]);
   useEffect(()=>{if(!logged||viewReady!==viewKey)return;const saver=createScrollSaver(()=>{if(!scrollReady.current)return;viewPreferences.current.scroll={...(viewPreferences.current.scroll||{}),[page]:window.scrollY};persistView()});const saveScroll=()=>saver.schedule();window.addEventListener('scroll',saveScroll,{passive:true});return()=>{window.removeEventListener('scroll',saveScroll);saver.flush()}},[logged,viewReady,page,filter,reviewFilters,query,productQuery,questionQuery,questionFilter,questionKind]);
   useEffect(()=>{if(!logged||viewReady!==viewKey||sectionLoading||reviewLoading||questionLoading)return;const target=Number(viewPreferences.current.scroll?.[page])||0;const frame=requestAnimationFrame(()=>{window.scrollTo({top:target,behavior:'instant'});scrollReady.current=true});return()=>cancelAnimationFrame(frame)},[page,viewReady,sectionLoading,reviewLoading,questionLoading]);
   useEffect(()=>{const preventLoss=(event:BeforeUnloadEvent)=>{if(Object.values(pendingEdits).some(Boolean)||Object.values(settingsChangesRef.current).some(Boolean)){event.preventDefault();event.returnValue=''}};window.addEventListener('beforeunload',preventLoss);return()=>window.removeEventListener('beforeunload',preventLoss)},[pendingEdits]);
@@ -538,7 +552,7 @@ export default function App() {
       {page === 'Главная' && <section className="home-dashboard">
         <HomeWelcome busy={busy} onRefresh={()=>runWithResult(async()=>{setHomeChartRefresh(value=>value+1);await refresh()})}/>
         <HomeIncoming refreshToken={homeChartRefresh} busy={busy} onOpenStore={(id,kind,answered)=>openHomeList(id,kind,answered?'answered':'all')}/>
-        <OperationsCenter key={currentUser.role==='owner'?'all':stores.active} onAttention={busy?undefined:(id)=>openHomeList(id,'reviews','attention')} initial={system} allMarkets={currentUser.role==='owner'} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
+        <OperationsCenter key={currentUser.role==='owner'?'all':stores.active} onAttention={busy?undefined:(id)=>openHomeList(id,'reviews','attention')} refreshToken={homeChartRefresh} allMarkets={currentUser.role==='owner'} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
       </section>}
 
       {page === 'Сторнирование штрафов' && (currentUser.role==='owner'&&activeStore.provider==='wb'&&activeStore.id?<PenaltyArtifacts key={activeStore.id} storeId={activeStore.id} storeName={activeStore.name}/>:<section className="card"><h1>Сторнирование штрафов</h1><p>Для подготовки финансовых документов выберите магазин Wildberries. Раздел доступен владельцу.</p></section>)}

@@ -6,7 +6,7 @@ export function workStage(task){
  if(task.stage?.includes('Проверка')||task.kind==='draft_recheck'&&!task.label?.includes('Обновление ответов'))return 'verification';
  return 'generation';
 }
-export function serverWorkGroups(tasks,now=Date.now()/1000,processes=[]){
+export function serverWorkGroups(tasks,now=Date.now()/1000,processes=[],summaries=null){
  const groups=new Map(processes.map(p=>[p.id,{...p,tasks:[],stages:{}}]));
  for(const task of tasks){
   const key=task.store_id||'general';
@@ -22,6 +22,24 @@ export function serverWorkGroups(tasks,now=Date.now()/1000,processes=[]){
    if(Number.isFinite(since))stage.waiting_since=Math.min(stage.waiting_since??since,since);
   }
   group.stages[keyStage]=stage;
+ }
+ // In compact mode the sample contains only diagnostic examples. Exact
+ // stage counts and last movement come from the complete SQL aggregation.
+ if(Array.isArray(summaries)){
+  for(const group of groups.values()){group.stages={};group.queue_last_progress_at=null;}
+  for(const summary of summaries){
+   const key=summary.store_id||'general';
+   const group=groups.get(key);
+   if(!group)continue;
+   group.queue_last_progress_at=summary.last_progress_at;
+   for(const [stage,value] of Object.entries(summary.stages||{})){
+    const since=value.waiting_since?Date.parse(value.waiting_since)/1000:NaN;
+    const normalized={...value};
+    delete normalized.waiting_since;
+    if(Number.isFinite(since))normalized.waiting_since=since;
+    group.stages[stage]=normalized;
+   }
+  }
  }
  return [...groups.values()].sort((a,b)=>a.provider.localeCompare(b.provider));
 }
@@ -60,7 +78,7 @@ export function minionStatus(minion){
  return 'Ожидает следующего прохода';
 }
 export function lastMovement(group){
- const values=[group.last_progress_at,group.refresh?.last_progress_at,...group.tasks.map(t=>t.last_progress_at),
+ const values=[group.last_progress_at,group.queue_last_progress_at,group.refresh?.last_progress_at,...group.tasks.map(t=>t.last_progress_at),
   ...Object.values(group.completed_stages||{}).map(s=>s.finished_at)].filter(Boolean);
  return values.sort().at(-1)||null;
 }

@@ -146,6 +146,15 @@ class QueueVerificationPostgres(unittest.TestCase):
         finally:
             engine.dispose()
 
+    def test_compact_queue_summary_with_large_backlog(self):
+        engine = self.engine()
+        try:
+            with sessionmaker(engine)() as db:
+                assert_compact_queue(self, db)
+                db.rollback()
+        finally:
+            engine.dispose()
+
 
 def assert_review_minion_rotation(test, db):
     prefix = 'minion-fair-' + uuid4().hex
@@ -506,6 +515,64 @@ class TargetedRetirementSQLite(unittest.TestCase):
             Base.metadata.create_all(engine)
             with sessionmaker(engine)() as db:
                 assert_targeted_retirement(self,db)
+                db.rollback()
+        finally:
+            engine.dispose()
+
+
+def assert_compact_queue(test, db):
+    from app.queue_summary import queue_summary, sample_query, SAMPLE_LIMIT
+    prefix = 'compact-' + uuid4().hex
+    current = datetime.now(timezone.utc)
+    old = (current - timedelta(hours=2)).isoformat()
+    recent = (current - timedelta(minutes=5)).isoformat()
+    future = current.timestamp() + 600
+    def add(name, kind='draft_recheck', store=prefix, status='queued', flags=None, **kw):
+        db.add(Job(id=prefix+name,kind=kind,status=status,created_at=old,
+            result={'account_id':store,'last_served_at':old,**(flags or {})},**kw))
+    for i in range(256):
+        add(str(i),flags={'target_revision':1,'retry_draft_id':str(i),
+                          'last_progress_at':recent if i == 255 else old})
+    add('retry',flags={'retry_at':future})
+    add('idle',flags={'retry_at':future,'wait_reason':'idle'})
+    add('run',kind='reviews',status='running')
+    add('publication',kind='scheduled_publication')
+    add('regen',flags={'policy_regeneration':True})
+    add('cancelled',cancel_requested=True)
+    add('completed',status='completed')
+    add('other',store=prefix+'other')
+    db.flush()
+    query=select(Job).where(Job.status.in_(('queued','running')),Job.cancel_requested==False,
+                            Job.result['account_id'].as_string()==prefix)
+    snapshot=queue_summary(db,query,current.timestamp())
+    test.assertEqual(snapshot['tasks_total'],261)
+    test.assertEqual(snapshot['running_jobs'],1)
+    test.assertEqual(snapshot['queued_jobs'],260)
+    test.assertEqual(snapshot['retry_jobs'],1)
+    test.assertEqual(len(snapshot['queue_groups']),1)
+    group=snapshot['queue_groups'][0]
+    test.assertEqual(group['store_id'],prefix)
+    test.assertEqual(group['last_progress_at'],recent)
+    test.assertEqual(group['stages']['verification'],
+        {'running':0,'queued':256,'retry':1,'retry_at':future,'waiting_since':old})
+    test.assertEqual(group['stages']['sync']['running'],1)
+    test.assertEqual(group['stages']['publication']['queued'],1)
+    test.assertEqual(group['stages']['generation']['queued'],1)
+    sample=list(db.scalars(sample_query(query,current.timestamp())))
+    test.assertEqual(len(sample),SAMPLE_LIMIT)
+    test.assertEqual(sample[0].id,prefix+'run')
+    test.assertTrue(all(j.result['account_id']==prefix and not j.cancel_requested for j in sample))
+    test.assertEqual(queue_summary(db,query.where(Job.id==prefix+'missing'),current.timestamp()),
+        {'tasks_total':0,'running_jobs':0,'queued_jobs':0,'retry_jobs':0,'queue_groups':[]})
+
+
+class CompactQueueSQLite(unittest.TestCase):
+    def test_compact_queue_summary_with_large_backlog(self):
+        engine=create_engine('sqlite://')
+        try:
+            Job.__table__.create(engine)
+            with sessionmaker(engine)() as db:
+                assert_compact_queue(self,db)
                 db.rollback()
         finally:
             engine.dispose()

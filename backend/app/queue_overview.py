@@ -30,15 +30,32 @@ def retry_pending(state, timestamp):
         'idle', 'disabled', 'cadence', 'moderation')
 
 
-def queue_overview(db, auth, store_id, *, all_stores=False):
+def queue_overview(db, auth, store_id, *, all_stores=False, compact=False):
     all_stores = all_stores and auth['role'] == 'owner'
+    if compact:
+        from .read_cache import cached_read
+        # The compact projection contains only the same authorized queue/store
+        # data as the full status endpoint. Never cache permission decisions.
+        key = ('queue-home-summary', auth['role'], None if all_stores else store_id, all_stores)
+        return cached_read(db, key, lambda: _queue_overview(
+            db, auth, store_id, all_stores=all_stores, compact=True), seconds=10)
+    return _queue_overview(db, auth, store_id, all_stores=all_stores)
+
+
+def _queue_overview(db, auth, store_id, *, all_stores=False, compact=False):
     timestamp = time.time()
     query = select(Job).where(Job.status.in_(('queued', 'running')), Job.cancel_requested == False)
     if auth['role'] != 'owner':
         query = query.where(Job.result['account_id'].as_string() == store_id)
-    from .queue_policy import queue_ordering
-    rows = list(db.scalars(query.order_by((Job.status == 'running').desc(),
-        (func.coalesce(Job.result['retry_at'].as_float(), 0) > timestamp), *queue_ordering())))
+    summary = {}
+    if compact:
+        from .queue_summary import queue_summary, sample_query
+        summary = queue_summary(db, query, timestamp)
+        rows = list(db.scalars(sample_query(query, timestamp)))
+    else:
+        from .queue_policy import queue_ordering
+        rows = list(db.scalars(query.order_by((Job.status == 'running').desc(),
+            (func.coalesce(Job.result['retry_at'].as_float(), 0) > timestamp), *queue_ordering())))
     stores = {s.id: s for s in db.scalars(select(StoreProfile))}
     running = [j for j in rows if j.status == 'running']
     tasks = []
@@ -74,15 +91,12 @@ def queue_overview(db, auth, store_id, *, all_stores=False):
     # remain in history after a later successful attempt.
     incidents = []
     for sid in (stores if all_stores else [store_id]):
-        latest = {}
-        for job in db.scalars(select(Job).where(Job.kind.in_(('products', 'reviews', 'questions')),
-                             Job.status != 'cancelled',
-                             Job.result['account_id'].as_string() == sid).order_by(Job.created_at.desc())):
-            latest.setdefault(job.kind, job)
-            if len(latest) == 3:
-                break
-        for kind, job in latest.items():
-            if job.status in ('failed', 'interrupted'):
+        for kind in ('products', 'reviews', 'questions'):
+            job = db.scalar(select(Job).where(Job.kind == kind,
+                Job.status != 'cancelled',
+                Job.result['account_id'].as_string() == sid)
+                .order_by(Job.created_at.desc(), Job.id.desc()).limit(1))
+            if job and job.status in ('failed', 'interrupted'):
                 incidents.append({'kind': kind, 'message': (job.result or {}).get('message', 'Сбой синхронизации'),
                                   'job_id': job.id, **({'store_id': sid, 'store_name': stores[sid].name} if all_stores else {})})
     scheduler = setting(db, 'scheduler_status', {})
@@ -106,6 +120,7 @@ def queue_overview(db, auth, store_id, *, all_stores=False):
             'generation_window': None if all_stores else recent_generation(db, store_id), 'market_processes':overview(db,visible_stores),
             'running_jobs': len(running), 'queued_jobs': sum(j.status == 'queued' for j in rows),
             'retry_jobs': sum(retry_pending(j.result or {}, timestamp) for j in rows),
+            **summary,
             'sync_incidents': incidents,
             'background_health': background,
             'needs_attention': bool(incidents or scheduler.get('state') == 'error' or background['status'] != 'ok')}

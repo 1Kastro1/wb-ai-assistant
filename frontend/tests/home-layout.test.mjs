@@ -19,5 +19,9 @@ test('connection-only sync polling does not add background requests to home',()=
  assert.match(guard,/if \(!logged \|\| page!=='Настройки' \|\| settingsTab!=='connections'\) return;/);
  assert.equal(Object.fromEntries(workspaceResources({page:'Главная',owner:true})).sync,undefined);
  assert.equal(Object.fromEntries(workspaceResources({page:'Настройки',settingsTab:'connections',owner:true})).sync,'/sync/status');
- assert.equal(Object.fromEntries(workspaceResources({page:'Главная',owner:true})).system,'/system/status?scope=all');
+ assert.equal(Object.fromEntries(workspaceResources({page:'Главная',owner:true})).system,undefined);
+ const operations=fs.readFileSync(new URL('../app/OperationsCenter.tsx',import.meta.url),'utf8');
+ assert.match(operations,/\/system\/status\?scope=all&compact=true/);
+ assert.match(operations,/idleDelay:45000,errorDelay:90000/);
+ assert.match(source,/refreshToken=\{homeChartRefresh\} allMarkets=/);
 });

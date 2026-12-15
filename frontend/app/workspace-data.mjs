@@ -4,7 +4,8 @@ export function workspaceResources({page='shell',settingsTab='connections',owner
  const common=[['stores','/stores'],['actions','/actions'],['assistant','/settings/assistant'],...(owner?[['security','/security']]:[])];
  const sections={
   'Ассистент':[['conversations','/conversations'],['voice','/voice/status'],['ai','/ollama'],['stats','/analytics'],['questionStats','/questions/stats']],
-  'Главная':[['system',owner?'/system/status?scope=all':'/system/status']],
+  // Home status and activity have their own bounded, independent pollers.
+  'Главная':[],
   'Аналитика':[['stats','/analytics?days='+days],['quality','/quality-report?days='+days],['overview','/analytics/marketplaces?days='+days],...(owner?[['metrics','/generation/metrics']]:[])],
   'Отзывы':[['jobs','/jobs'],['auto','/auto-replies/status']],
   'Вопросы':[['jobs','/jobs'],['auto','/auto-replies/status'],['questionStats','/questions/stats']],
@@ -56,4 +57,17 @@ export function readViewPreferences(storage,key){
 // Restore the saved section on startup; store changes keep the current section.
 export function restoredWorkspacePage(previousScope,currentPage,savedPage,allowedPages){
  return !previousScope&&allowedPages.includes(savedPage)?savedPage:currentPage;
+}
+
+
+/** Start the visible list first. A slow auxiliary report cannot keep its
+ * section behind the full-page skeleton. Handle every rejection immediately.
+ * @param {any} options
+ */
+export async function loadWorkspaceSection({loadPrimary,loadSupport,onSupportError=()=>{},isCurrent=()=>true}){
+ if(!loadPrimary)return loadSupport();
+ const primary=Promise.resolve().then(loadPrimary);
+ const support=Promise.resolve().then(loadSupport);
+ void support.catch(error=>{if(isCurrent())onSupportError(error)});
+ return primary;
 }
