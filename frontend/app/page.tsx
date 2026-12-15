@@ -342,7 +342,8 @@ export default function App() {
     }});poller.start();poller.wake();const wake=()=>poller.wake();document.addEventListener('visibilitychange',wake);return()=>{poller.stop();document.removeEventListener('visibilitychange',wake)};
   }, [logged,page,filter,reviewFilters,query,questionFilter,questionQuery,questionKind,stores.active,currentUser.id]);
   useEffect(() => {
-    if (!logged || !(page==='Главная' || (page==='Настройки' && settingsTab==='connections'))) return;
+    // Detailed sync status is only rendered in connection settings.
+    if (!logged || page!=='Настройки' || settingsTab!=='connections') return;
     const poller=createBackgroundPoller({load:()=>api('/sync/status'),onValue:setSyncReport,isVisible:()=>document.visibilityState==='visible'});poller.start();const wake=()=>poller.wake();document.addEventListener('visibilitychange',wake);return()=>{poller.stop();document.removeEventListener('visibilitychange',wake)};
   },[logged,page,settingsTab]);
   useEffect(()=>{
@@ -536,8 +537,8 @@ export default function App() {
 
       {page === 'Главная' && <section className="home-dashboard">
         <HomeWelcome busy={busy} onRefresh={()=>runWithResult(async()=>{setHomeChartRefresh(value=>value+1);await refresh()})}/>
-        <OperationsCenter key={currentUser.role==='owner'?'all':stores.active} onAttention={busy?undefined:(id)=>openHomeList(id,'reviews','attention')} initial={system} allMarkets={currentUser.role==='owner'} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
         <HomeIncoming refreshToken={homeChartRefresh} busy={busy} onOpenStore={(id,kind,answered)=>openHomeList(id,kind,answered?'answered':'all')}/>
+        <OperationsCenter key={currentUser.role==='owner'?'all':stores.active} onAttention={busy?undefined:(id)=>openHomeList(id,'reviews','attention')} initial={system} allMarkets={currentUser.role==='owner'} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
       </section>}
 
       {page === 'Сторнирование штрафов' && (currentUser.role==='owner'&&activeStore.provider==='wb'&&activeStore.id?<PenaltyArtifacts key={activeStore.id} storeId={activeStore.id} storeName={activeStore.name}/>:<section className="card"><h1>Сторнирование штрафов</h1><p>Для подготовки финансовых документов выберите магазин Wildberries. Раздел доступен владельцу.</p></section>)}
