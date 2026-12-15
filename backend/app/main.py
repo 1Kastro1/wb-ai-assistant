@@ -2491,6 +2491,7 @@ def get_review_complaint(review_id: str, auth: MARKET_OPERATOR, db: DB):
 
 class ComplaintAutomationInput(Payload):
     enabled: bool
+    semantic_enabled: bool | None = None
     # The settings screen controls every WB store independently of the
     # currently selected marketplace. Keep older single-store clients valid.
     store_id: str | None = Field(default=None, min_length=1, max_length=200)
@@ -2515,7 +2516,11 @@ def complaint_automation_set(body: ComplaintAutomationInput, auth: OWNER, db: DB
     from .complaint_automation import KIND, desired, enqueue
     schedule = setting(db, 'automation_schedule', {}) or {}
     was_enabled = desired(db, store.id, schedule)
-    set_setting(db, config_key(store.id), {'enabled': body.enabled})
+    config = dict(setting(db, config_key(store.id), {}) or {})
+    config['enabled'] = body.enabled
+    if body.semantic_enabled is not None:
+        config['semantic_enabled'] = body.semantic_enabled
+    set_setting(db, config_key(store.id), config)
     db.flush()
     if body.enabled and not was_enabled:
         state = setting(db, state_key(store.id), {}) or {}
