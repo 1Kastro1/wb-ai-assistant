@@ -22,3 +22,16 @@ export function createScrollSaver(save,{setTimer=setTimeout,clearTimer=clearTime
  const flush=()=>{if(timer!==null){clearTimer(timer);timer=null;save()}};
  return {schedule(){if(timer===null)timer=setTimer(flush,delay)},flush};
 }
+
+
+// A permanent archive backlog is not a user's interactive operation.
+// Individual generation/sync flows retain their own direct job polling.
+export function needsFastJobPolling(items,storeId,now=Date.now()/1000){
+ return items.some(job=>{
+  const state=job.result||{};
+  if(!['queued','running'].includes(job.status)||job.cancel_requested||state.account_id!==storeId)return false;
+  if(job.status==='queued'&&Number(state.retry_at||0)>now)return false;
+  return Boolean(state.manual_batch||state.manual_check||state.requested_by||
+   ['single_draft','single_question_draft','wb_publish_prepare','wb_publish_send'].includes(job.kind));
+ });
+}

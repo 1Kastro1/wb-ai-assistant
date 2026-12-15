@@ -188,3 +188,17 @@ def test_database_health_closes_and_personal_scope_is_preserved():
         center.database_outcome(db, True)
         assert center.snapshot(db, 'owner')['active_count'] == 0
         assert center.snapshot(db, 'other')['active_count'] == 1
+
+
+def test_background_notification_snapshot_omits_only_history(client):
+    with Session() as db:
+        center.report_incident(db, 'test-active', 'Active', 'Synthetic')
+        center.report_incident(db, 'test-history', 'History', 'Synthetic')
+        center.resolve_incident(db, 'test-history')
+        db.commit()
+    full = client.get('/notifications').json()
+    compact = client.get('/notifications?history=false').json()
+    for key in ('items', 'active_count', 'unread', 'history_limit'):
+        assert full[key] == compact[key]
+    assert full['history']
+    assert compact['history'] == []

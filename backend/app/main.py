@@ -894,8 +894,8 @@ def add_notification(db, kind, title, message, severity='info', store_id='', use
 
 
 @app.get('/notifications')
-def notifications(auth: AUTH, db: DB, unread: bool = False):
-    return notification_center.snapshot(db, auth['user_id'], unread)
+def notifications(auth: AUTH, db: DB, unread: bool = False, history: bool = True):
+    return notification_center.snapshot(db, auth['user_id'], unread, include_history=history)
 
 
 @app.post('/notifications/read-all')
@@ -1117,8 +1117,8 @@ def auto_replies_status(db,auth=None):
     schedule = normalize_schedule(setting(db, 'automation_schedule', {}))
     enabled = bool(schedule.get('enabled') and schedule.get('drafts_enabled'))
     account_id=active_store(db,auth) if auth else setting(db,'active_store','owner')
-    current_job = db.scalar(select(Job).where(automated_draft_scope(account_id), Job.status.in_(['queued', 'running'])).order_by(Job.created_at.desc()))
-    last_job = db.scalar(select(Job).where(automated_draft_scope(account_id), Job.status.not_in(['queued', 'running'])).order_by(Job.created_at.desc()))
+    current_job = db.scalar(select(Job).where(automated_draft_scope(account_id), Job.status.in_(['queued', 'running'])).order_by(Job.created_at.desc()).limit(1))
+    last_job = db.scalar(select(Job).where(automated_draft_scope(account_id), Job.status.not_in(['queued', 'running'])).order_by(Job.created_at.desc()).limit(1))
     next_run_at = None
     if enabled:
         last_run = float(schedule.get(f'last_drafts:{account_id}', schedule.get('last_drafts', time.time())))
@@ -1944,7 +1944,8 @@ def reviews_paginated(auth: AUTH, db: DB, q: str = '', unanswered: bool = False,
 
 @app.get('/reviews/facets')
 def reviews_available_filters(auth: AUTH, db: DB):
-    return review_facets(db, active_store(db, auth))
+    store = active_store(db, auth)
+    return cached_read(db, ('review-facets', store), lambda: review_facets(db, store), seconds=15)
 
 
 @app.get('/reviews/counts')
@@ -1990,9 +1991,20 @@ def questions_paginated(auth: AUTH, db: DB, q: str = '', unanswered: bool = Fals
     query = select(Review).join(Product).where(*conditions)
     ordered = query.order_by(Review.created_at.desc(), Review.id)
     if kind:
-        matching = [row for row in db.scalars(ordered) if question_intent(row.text) == kind]
-        total = len(matching)
-        rows = matching[offset:offset + limit]
+        # Preserve the exact existing intent classifier and stable ordering.
+        # Read only ID/text while counting; retain only the requested page.
+        # Never instantiate every matching Review and its JSON context.
+        page_ids = []
+        total = 0
+        narrow = ordered.with_only_columns(Review.id, Review.text, maintain_column_froms=True)
+        for rid, body in db.execute(narrow.execution_options(yield_per=1000)):
+            if question_intent(body) != kind:
+                continue
+            if offset <= total < offset + limit:
+                page_ids.append(rid)
+            total += 1
+        found = {row.id: row for row in db.scalars(select(Review).where(Review.id.in_(page_ids)))} if page_ids else {}
+        rows = [found[rid] for rid in page_ids if rid in found]
     else:
         total = db.scalar(select(func.count()).select_from(Review).join(Product).where(*conditions)) or 0
         rows = list(db.scalars(ordered.offset(offset).limit(limit)))
@@ -2005,19 +2017,20 @@ def questions_paginated(auth: AUTH, db: DB, q: str = '', unanswered: bool = Fals
 @app.get('/questions/stats')
 def question_stats(auth: AUTH, db: DB):
     active = active_store(db, auth)
+    return cached_read(db, ('question-stats', active), lambda: _question_stats(db, active), seconds=10)
+
+
+def _question_stats(db, active):
     base = [Review.wb_account_id == active, Review.marketplace.like('%_question')]
-    rows = list(db.scalars(select(Review).where(*base)))
-    types = {}
-    for row in rows:
-        label = question_intent(row.text)
-        types[label] = types.get(label, 0) + 1
-    return {
-        'total': len(rows),
-        'unanswered': sum(not row.is_answered for row in rows),
-        'drafts': sum(row.status in ('draft_ready','pending_confirmation') and not row.is_answered for row in rows),
-        'answered': sum(row.is_answered for row in rows),
-        'types': types,
-    }
+    result = {'total': 0, 'unanswered': 0, 'drafts': 0, 'answered': 0, 'types': {}}
+    query = select(Review.text, Review.is_answered, Review.status).where(*base)
+    for body, answered, status in db.execute(query.execution_options(yield_per=1000)):
+        label = question_intent(body)
+        result['types'][label] = result['types'].get(label, 0) + 1
+        result['total'] += 1
+        result['answered' if answered else 'unanswered'] += 1
+        result['drafts'] += int(not answered and status in ('draft_ready', 'pending_confirmation'))
+    return result
 
 
 @app.get('/products')
