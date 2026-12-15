@@ -6,6 +6,7 @@ import {createBackgroundPoller} from './background-work.mjs';
 import AppIcon from './AppIcon';
 import ProductThumbnail from './ProductThumbnail';
 import ReviewComplaint,{complaintStatuses,type ComplaintStatus,type ComplaintInitial} from './ReviewComplaint';
+import ComplaintHandoff from './ComplaintHandoff';
 import './review-complaint.css';
 
 export type Complaint = {
@@ -123,6 +124,9 @@ export function ComplaintDetails({item,detail}:{item:Complaint;detail:Detail}){
       {draft.source==='automatic'&&<p className="complaint-origin">Подготовлено автоматически · {draft.verification==='two_models'?'проверено двумя моделями · ':draft.verification==='exact_rule'?'проверено строгим правилом · ':''}{status==='draft'?'не отправлено в WB':'локальный статус'}</p>}
       {draft.auto_stale&&<p className="orange" role="status">Покупатель изменил отзыв после подготовки. Сверьте основание перед отправкой.</p>}
       <h4>Описание</h4><p className="complaint-detail-text">{draft.text||'Описание не указано'}</p>
+      {draft.evidence&&<><h4>Подтверждённые обстоятельства</h4><p className="complaint-detail-text">{draft.evidence}</p></>}
+      <ComplaintHandoff key={JSON.stringify([review.id,draft.revision,status,draft.auto_stale,review.external_id,review.product_id])}
+        status={status} article={review.product_id||''} externalId={review.external_id||''} reason={draft.reason||''} text={draft.text||''} stale={draft.auto_stale}/>
       <p className="complaint-source-note"><AppIcon name="shield"/>Статус сохранён в ассистенте. Решение модератора — в кабинете WB.</p>
     </section>
     <section className="complaint-detail-card">
