@@ -17,7 +17,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from .db import Account, Job, Review, Session, Setting, StoreProfile, now, setting, set_setting
 from .review_context import buyer_message
-from . import complaint_agent
+from . import complaint_agent, complaint_semantic
 from .complaint_language import NONRECEIPT, context_available
 
 KIND = 'review_complaint_scan'
@@ -156,10 +156,14 @@ def model_signature():
     return [complaint_agent.COMPLAINT_MODEL, complaint_agent.verifier_model()]
 
 
-def cached_rejection(db, review):
+def cached_rejection(db, review, proposal=None):
+    proposal = proposal or complaint_agent.model_proposal(review)
+    if not proposal:
+        return False
     value = setting(db, verdict_key(review.id), {}) or {}
     return (value.get('state') == 'rejected' and value.get('review_proof') == proof(review)
-            and value.get('policy_version') == complaint_agent.POLICY_VERSION
+            and value.get('policy_version') == proposal['policy_version']
+            and value.get('reason', proposal['reason']) == proposal['reason']
             and value.get('model_signature') == model_signature())
 
 
@@ -187,14 +191,15 @@ def _model_work(job_id, session_factory, current, batch_size):
         for index, review in enumerate(db.scalars(scan_query(store_id, cursor, batch_size))):
             if candidate(review):
                 continue
-            draft = complaint_agent.proposal(review)
-            if not draft or setting(db, 'review-complaint:' + review.id) is not None or cached_rejection(db, review):
+            draft = complaint_agent.model_proposal(review)
+            if not draft or setting(db, 'review-complaint:' + review.id) is not None or cached_rejection(db, review, draft):
                 continue
             # One additional candidate per turn. Later records remain behind
             # the cursor for the next turn. No flood of expensive model calls.
             return index + 1, {
                 'id': review.id, 'store_id': store_id, 'review_proof': proof(review),
-                'reason': draft['reason'], 'message': buyer_message(review).strip(),
+                'reason': draft['reason'], 'policy_version': draft['policy_version'],
+                'message': buyer_message(review).strip(),
                 'model_signature': model_signature(),
             }
     return batch_size, None
@@ -239,7 +244,7 @@ def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_
         more = len(rows) > batch_size
         prepared = reviewed_ai = deferred_ai = 0
         for review in page:
-            if not (candidate(review) or complaint_agent.proposal(review)):
+            if not (candidate(review) or complaint_agent.model_proposal(review)):
                 continue
             if setting(db, 'review-complaint:' + review.id) is not None:
                 continue
@@ -251,13 +256,14 @@ def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_
                 continue
             draft = candidate(latest)
             if not draft:
-                proposal = complaint_agent.proposal(latest)
-                if not proposal or cached_rejection(db, latest):
+                proposal = complaint_agent.model_proposal(latest)
+                if not proposal or cached_rejection(db, latest, proposal):
                     continue
                 outcome = model_outcome or {}
                 matching = (outcome.get('id') == latest.id and outcome.get('store_id') == store_id
                             and outcome.get('review_proof') == proof(latest)
                             and outcome.get('reason') == proposal['reason']
+                            and outcome.get('policy_version') == proposal['policy_version']
                             and outcome.get('model_signature') == model_signature())
                 if not matching or outcome.get('state') == 'deferred':
                     deferred_ai += 1
@@ -272,7 +278,7 @@ def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_
                 if outcome.get('state') == 'rejected':
                     set_setting(db, verdict_key(latest.id), {
                         'state': 'rejected', 'review_proof': proof(latest),
-                        'policy_version': complaint_agent.POLICY_VERSION,
+                        'policy_version': proposal['policy_version'], 'reason': proposal['reason'],
                         'model_signature': model_signature(), 'models': outcome.get('models', []),
                         'checked_at': now(),
                     })
@@ -283,7 +289,8 @@ def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_
                     continue
                 draft = {**proposal, 'revision': 1, 'status': 'draft', 'submitted': False,
                          'updated_at': now(), 'source': 'automatic', 'review_proof': proof(latest),
-                         'verification': 'two_models', 'verification_models': signature}
+                         'verification': (complaint_semantic.METHOD if proposal['policy_version'] == complaint_semantic.POLICY_VERSION
+                                          else 'two_models'), 'verification_models': signature}
             prepared += int(_insert_draft(db, latest, draft))
         previous_checked = state.get('checked', 0) if cursor else 0
         previous_prepared = state.get('prepared', 0) if cursor else 0

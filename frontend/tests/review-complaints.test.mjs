@@ -162,3 +162,14 @@ test('complaint panel distinguishes an unstarted scan from actual processing',()
  assert.match(render({...data,scan_status:'running',scan_attempts:1}),/Проверка выполняется/);
  assert.match(render({...data,scan_attempts:1}),/Ожидает следующей обработки в очереди/);
 });
+
+
+test('semantic candidates visibly require human review rather than confirmed violation',()=>{
+ const row={...item,source:'automatic',verification:'semantic_two_models',status:'draft'};
+ const table=renderToStaticMarkup(e(ComplaintTable,{items:[row],onOpen:noop}));
+ assert.match(table,/Две модели · проверить вручную/);
+ const drawer=renderToStaticMarkup(e(ComplaintDetails,{item:row,detail:{...detail,draft:{...detail.draft,status:'draft',source:'automatic',verification:'semantic_two_models'}}}));
+ assert.match(drawer,/Сверьте полный отзыв и основание вручную/);
+ assert.match(drawer,/не подтверждённое нарушение/);
+ assert.match(drawer,/не отправлено в WB/);
+});
