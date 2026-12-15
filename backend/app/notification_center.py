@@ -268,9 +268,9 @@ def active_items(db, user_id, *, current=None):
     return items
 
 
-def snapshot(db, user_id, unread=False):
+def snapshot(db, user_id, unread=False, *, include_history=True):
     items = active_items(db, user_id)
-    history = [] if unread else [dict(row) for row in db.execute(select(Notification.__table__)
+    history = [] if unread or not include_history else [dict(row) for row in db.execute(select(Notification.__table__)
               .where(visible_to(user_id), ~Notification.kind.like(ACTIVE + '%'))
               .order_by(Notification.created_at.desc(), Notification.id).limit(HISTORY_LIMIT)).mappings()]
     return {'active_count': len(items), 'unread': sum(not item['read'] for item in items),

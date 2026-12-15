@@ -3,34 +3,27 @@ import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState, FormEvent } from 'react';
 import {api,apiAudio,apiDownload,setCsrf} from './client';
 import {createAudioCapture,speechChunks,wavFromAudio} from './voice-utils';
-import CrossCatalog from './CrossCatalog';
 import MarketplaceConnection from './MarketplaceConnection';
 import AddStorePanel from './AddStorePanel';
 import AppSidebar from './AppSidebar';
 import AppIcon from './AppIcon';
 import OperationsCenter from './OperationsCenter';
-import NotificationInbox from './NotificationInbox';
 import {topicLabels} from './operations.mjs';
 import HomeWelcome from './HomeWelcome';
 import HomeIncoming from './HomeIncoming';
 import ReviewFilters from './ReviewFilters';
 import ReviewAnswerTabs from './ReviewAnswerTabs';
 import {emptyReviewFilters,normalizeReviewFilters,negativeProductFilters,reviewFilterParams,reviewFilterCount,legacyReviewFilters,reviewAnswerFilters} from './review-filters.mjs';
-import ActivityHistory from './ActivityHistory';
-import AutomationSettings from './AutomationSettings';
 import ApprovalDialog from './ApprovalDialog';
 import AuthScreen from './AuthScreen';
 import StartupScreen from './StartupScreen';
 import LogoutButton from './LogoutButton';
 import {endSession} from './session-actions.mjs';
 import './startup.css';
-import TeamAccess from './TeamAccess';
 import './access.css';
 import ReviewHeader from './ReviewHeader';
 import {QuestionFilters,FeedbackActions} from './FeedbackControls';
 import ProductThumbnail from './ProductThumbnail';
-import MarketplaceOverview from './MarketplaceOverview';
-import AnalyticsStoreSummary from './AnalyticsStoreSummary';
 import ReviewCard,{GenerationProgress} from './ReviewCard';
 import {waitForDraftJob} from './draft-job.mjs';
 import './review-ui.css';
@@ -45,8 +38,6 @@ import './workspace-header.css';
 import './studio.css';
 import './settings-workspace.css';
 import SettingsHeader from './SettingsHeader';
-import AccountSessions from './AccountSessions';
-import ServerDiagnostics from './ServerDiagnostics';
 import SettingsEditor,{settingsDirty} from './SettingsEditor';
 import './sidebar-controls.css';
 import {AnimatedNumber,WorkspaceBackdrop,WorkspaceTransition} from './WorkspaceMotion';
@@ -55,15 +46,11 @@ import {loadNotificationSnapshot} from './notification-read.mjs';
 import './workspace-motion.css';
 import ActionButton from './ActionButton';
 import QuestionCard from './QuestionCard';
-import ProductKnowledgeOverview from './ProductKnowledgeOverview';
 import ProductLibrary,{ProductFacts,productArticle,trustedProductFact} from './ProductLibrary';
-import MemoryRules from './MemoryRules';
-import ReplyLibraryStatus from './ReplyLibraryStatus';
 import SectionSkeleton from './SectionSkeleton';
 import BatchDraftPanel from './BatchDraftPanel';
-import GenerationMetrics from './GenerationMetrics';
 import {workspaceResources,createWorkspaceLoader,readViewPreferences,restoredWorkspacePage,loadWorkspaceSection} from './workspace-data.mjs';
-import {createBackgroundPoller,createScrollSaver} from './background-work.mjs';
+import {createBackgroundPoller,createScrollSaver,needsFastJobPolling} from './background-work.mjs';
 import {startSelectedDrafts} from './batch-job.mjs';
 import {batchProgressJob} from './batch-progress.mjs';
 import './operations.css';
@@ -71,13 +58,26 @@ import './reviews-workspace.css';
 import './workspace-unified.css';
 import './home-incoming.css';
 import './experience.css';
-import PenaltyArtifacts from './PenaltyArtifacts';
 import './penalty-artifacts.css';
 import ScopeField from './ScopeField';
 import AccessEditor from './AccessEditor';
 import {publicationModeText,permissionLabel,scopeLabel} from './presentation.mjs';
 
 // Heavy, infrequently visited panels are loaded on demand, not in the initial workspace bundle.
+const CrossCatalog=dynamic(()=>import('./CrossCatalog'),{loading:()=> <p className="section-loading" role="status">Загружаем: Кросс-каталог…</p>});
+const ActivityHistory=dynamic(()=>import('./ActivityHistory'),{loading:()=> <p className="section-loading" role="status">Загружаем: История действий…</p>});
+const AutomationSettings=dynamic(()=>import('./AutomationSettings'),{loading:()=> <p className="section-loading" role="status">Загружаем: Автоматизация…</p>});
+const TeamAccess=dynamic(()=>import('./TeamAccess'),{loading:()=> <p className="section-loading" role="status">Загружаем: Команда…</p>});
+const AccountSessions=dynamic(()=>import('./AccountSessions'),{loading:()=> <p className="section-loading" role="status">Загружаем: Сеансы…</p>});
+const ServerDiagnostics=dynamic(()=>import('./ServerDiagnostics'),{loading:()=> <p className="section-loading" role="status">Загружаем: Диагностика…</p>});
+const ProductKnowledgeOverview=dynamic(()=>import('./ProductKnowledgeOverview'),{loading:()=> <p className="section-loading" role="status">Загружаем: Знания о товарах…</p>});
+const MemoryRules=dynamic(()=>import('./MemoryRules'),{loading:()=> <p className="section-loading" role="status">Загружаем: Правила ответов…</p>});
+const ReplyLibraryStatus=dynamic(()=>import('./ReplyLibraryStatus'),{loading:()=> <p className="section-loading" role="status">Загружаем: Библиотека ответов…</p>});
+const PenaltyArtifacts=dynamic(()=>import('./PenaltyArtifacts'),{loading:()=> <p className="section-loading" role="status">Загружаем: Финансовые документы…</p>});
+const MarketplaceOverview=dynamic(()=>import('./MarketplaceOverview'),{loading:()=> <p className="section-loading" role="status">Загружаем: Аналитика…</p>});
+const GenerationMetrics=dynamic(()=>import('./GenerationMetrics'),{loading:()=> <p className="section-loading" role="status">Загружаем: Эффективность генерации…</p>});
+const AnalyticsStoreSummary=dynamic(()=>import('./AnalyticsStoreSummary'),{loading:()=> <p className="section-loading" role="status">Загружаем: Статистика магазина…</p>});
+const NotificationInbox=dynamic(()=>import('./NotificationInbox'),{loading:()=> <p className="section-loading" role="status">Загружаем: Уведомления…</p>});
 const ProductFeedbackInsights=dynamic(()=>import('./ProductFeedbackInsights'),{loading:()=> <SectionSkeleton title="Аналитика товаров"/>});
 const InternetFitment=dynamic(()=>import('./InternetFitment'),{loading:()=> <SectionSkeleton title="Подбор деталей"/>});
 const AiSkills=dynamic(()=>import('./AiSkills'),{loading:()=> <SectionSkeleton title="AI Skills"/>});
@@ -138,8 +138,8 @@ export default function App() {
   const [token, setToken] = useState(''), [connectionConfig,setConnectionConfig]=useState<Row>({}), [memory, setMemory] = useState(''), [brand, setBrand] = useState(''), [brands, setBrands] = useState<Row[]>([]);
   const questionResultsKey=useRef(''),reviewResultsKey=useRef(''),reviewSearchRequest=useRef(0),productSearchRequest=useRef(0),questionSearchRequest=useRef(0),activeJobs=useRef(false);
   const [reviewPage, setReviewPage] = useState<Row>({total:0,offset:0,has_more:false}), [questionPage, setQuestionPage] = useState<Row>({total:0,offset:0,has_more:false}), [jobs, setJobs] = useState<Row[]>([]), [quality, setQuality] = useState<Row>({});
-  activeJobs.current=jobs.some(job=>['queued','running'].includes(job.status));
   const [stores, setStores] = useState<Row>({items:[]}), [storeName, setStoreName] = useState(''), [storeProvider,setStoreProvider]=useState('wb'), [schedule, setSchedule] = useState<Row>({enabled:false,reviews_hours:3,questions_hours:3,products_hours:24,backup_hours:24,drafts_enabled:false,question_drafts_enabled:false,drafts_hours:6,drafts_days:7,auto_propose:false,min_quality:96,max_proposals:100});
+  activeJobs.current=needsFastJobPolling(jobs,stores.active);
   const notificationPoller=useRef<ReturnType<typeof createBackgroundPoller>|null>(null);
   const [notificationError,setNotificationError]=useState('');
   const [notifications,setNotifications]=useState<Row>({items:[],unread:0}),[teamDashboard,setTeamDashboard]=useState<Row>({members:[],totals:{}}),[telegram,setTelegram]=useState<Row>({enabled:false,chat_id:''}),[telegramToken,setTelegramToken]=useState('');
@@ -330,7 +330,12 @@ export default function App() {
   useEffect(() => { let stopped=false;async function initialize(){try{let r;try{r=await api('/auth/session','GET',undefined,12000)}catch(e){if((e as {status?:number}).status!==401)throw e;const status=await api('/auth/status','GET',undefined,12000);if(!stopped){setInitialized(status.initialized);setReady(true)}return}if(stopped)return;setCsrf(r.csrf);setCurrentUser(r.user||{});setLogged(true);setStartupPhase('workspace');if(!r.user?.must_change_password){await refresh('shell',false,r.user?.role)}if(!stopped)setReady(true)}catch(e){if(!stopped)setStartupError(e instanceof Error?e.message:'Не удалось подключиться к серверу.')}}void initialize();return()=>{stopped=true}},[]);
 
   useEffect(()=>{try{const saved=JSON.parse(sessionStorage.getItem('registration-receipt')||'null');if(saved?.receipt&&saved?.username)setRegistrationReceipt(saved)}catch{}if(window.location.hash.startsWith('#invite=')){setUsername('');setRegistering(true)}},[]);
-  useEffect(()=>{if(!logged||!isRegistrationApprover)return;let stopped=false;const load=()=>api('/registration-requests').then(rows=>{if(!stopped){setRegistrationRequests(rows);setRegistrationError('')}}).catch(()=>{if(!stopped)setRegistrationError('Не удалось обновить заявки. Нажмите «Обновить».')});void load();const timer=window.setInterval(()=>{if(document.visibilityState==='visible')void load()},15000);return()=>{stopped=true;clearInterval(timer)}},[logged,isRegistrationApprover]);
+  useEffect(()=>{
+    if(!logged||!isRegistrationApprover)return;
+    const poller=createBackgroundPoller({load:()=>api('/registration-requests'),onValue:(rows:Row[])=>{setRegistrationRequests(rows);setRegistrationError('')},onError:()=>setRegistrationError('Не удалось обновить заявки. Нажмите «Обновить».'),isVisible:()=>!document.hidden,idleDelay:30000,errorDelay:90000});
+    const wake=()=>poller.wake();poller.start();poller.wake();document.addEventListener('visibilitychange',wake);
+    return()=>{poller.stop();document.removeEventListener('visibilitychange',wake)};
+  },[logged,isRegistrationApprover]);
   async function refreshTeam(){const results=await Promise.all([api('/users'),isRegistrationApprover?api('/registration-requests'):Promise.resolve([])]);setUsers(results[0]);setRegistrationRequests(results[1]);setRegistrationError('')}
   useEffect(()=>{if(logged&&currentUser.role==='owner'&&page==='Настройки'&&settingsTab==='team')void refreshTeam().catch(()=>setRegistrationError('Не удалось загрузить команду. Нажмите «Обновить».'))},[logged,currentUser.role,page,settingsTab]);
 
@@ -344,9 +349,9 @@ export default function App() {
   useEffect(()=>{setSelectedQuestions(current=>{const next=current.filter(id=>questions.some(q=>q.id===id&&!q.is_answered));return next.length===current.length?current:next})},[questions]);
   useEffect(()=>{for(const job of jobs)if(!jobStatuses.current[job.id])jobStatuses.current[job.id]=job.status},[jobs]);
   useEffect(() => {
-    if (!logged || !['Настройки','Отзывы','Вопросы'].includes(page)) return;
-    const poller=createBackgroundPoller({load:()=>Promise.all([api('/jobs?compact=true'),api('/auto-replies/status')]),isVisible:()=>document.visibilityState==='visible',isActive:()=>activeJobs.current,onValue:async([items,status]:[Row[],Row])=>{
-      activeJobs.current=items.some((job:Row)=>['queued','running'].includes(job.status));
+    if (!logged || !['Настройки','Отзывы','Вопросы'].includes(page) || (page==='Настройки'&&!['connections','automation'].includes(settingsTab))) return;
+    const poller=createBackgroundPoller({load:()=>Promise.all([api('/jobs?compact=true'),api('/auto-replies/status')]),isVisible:()=>document.visibilityState==='visible',isActive:()=>activeJobs.current,idleDelay:30000,errorDelay:90000,onValue:async([items,status]:[Row[],Row])=>{
+      activeJobs.current=needsFastJobPolling(items,stores.active);
       setBatchJob(current=>batchProgressJob(items,stores.active,current));
       const finished=(items as Row[]).filter(job=>job.result?.account_id===stores.active&&['queued','running'].includes(jobStatuses.current[job.id])&&['completed','failed','interrupted','cancelled'].includes(job.status));
       for(const job of items as Row[])jobStatuses.current[job.id]=job.status;
@@ -354,21 +359,22 @@ export default function App() {
       if(page==='Отзывы'&&finished.some(job=>['drafts','single_draft','draft_recheck','reviews','scheduled_publication','publication_reconcile','wb_publish_send'].includes(job.kind)))await findReviews();
       if(page==='Вопросы'&&finished.some(job=>['question_drafts','single_question_draft','questions','scheduled_publication','publication_reconcile'].includes(job.kind))){await findQuestions();const scope=visibleScope.current;const stats=await api('/questions/stats');if(scope===visibleScope.current)setQuestionStats(stats)}
     }});poller.start();poller.wake();const wake=()=>poller.wake();document.addEventListener('visibilitychange',wake);return()=>{poller.stop();document.removeEventListener('visibilitychange',wake)};
-  }, [logged,page,filter,reviewFilters,query,questionFilter,questionQuery,questionKind,stores.active,currentUser.id]);
+  }, [logged,page,settingsTab,filter,reviewFilters,query,questionFilter,questionQuery,questionKind,stores.active,currentUser.id]);
   useEffect(() => {
     // Detailed sync status is only rendered in connection settings.
     if (!logged || page!=='Настройки' || settingsTab!=='connections') return;
     const poller=createBackgroundPoller({load:()=>api('/sync/status'),onValue:setSyncReport,isVisible:()=>document.visibilityState==='visible'});poller.start();const wake=()=>poller.wake();document.addEventListener('visibilitychange',wake);return()=>{poller.stop();document.removeEventListener('visibilitychange',wake)};
   },[logged,page,settingsTab]);
+  const viewingNotifications=page==='Уведомления';
   useEffect(()=>{
     if(!logged||!ready||!currentUser.id||currentUser.must_change_password)return;
     let stopped=false;
     const visible=()=>!stopped&&document.visibilityState==='visible';
-    const poller=createBackgroundPoller({load:()=>loadNotificationSnapshot(api,{acknowledge:page==='Уведомления',isCurrent:visible,onSnapshot:value=>{setNotifications(value);setNotificationError('')}}),isVisible:visible,idleDelay:15000,onError:()=>setNotificationError('Не удалось обновить уведомления. Повторим автоматически.')});
+    const poller=createBackgroundPoller({load:()=>loadNotificationSnapshot(api,{acknowledge:viewingNotifications,includeHistory:viewingNotifications,isCurrent:visible,onSnapshot:value=>{setNotifications(current=>viewingNotifications?value:{...value,history:current.history||[]});setNotificationError('')}}),isVisible:visible,idleDelay:viewingNotifications?15000:45000,errorDelay:90000,onError:()=>setNotificationError('Не удалось обновить уведомления. Повторим автоматически.')});
     notificationPoller.current=poller;poller.start();poller.wake();
     const wake=()=>poller.wake();document.addEventListener('visibilitychange',wake);
     return()=>{stopped=true;poller.stop();if(notificationPoller.current===poller)notificationPoller.current=null;document.removeEventListener('visibilitychange',wake)};
-  },[logged,ready,currentUser.id,currentUser.must_change_password,page]);
+  },[logged,ready,currentUser.id,currentUser.must_change_password,viewingNotifications]);
   async function logoutAccount(){if(!leaveSettings())return;if(loggingOut)return;setLoggingOut(true);setError('');try{await Promise.all(Array.from(draftFlushers.current.values()).map(flush=>flush()));await endSession(api);try{stopWakeListening();stopSpeaking();const current=recorder.current;if(current){current.stream.getTracks().forEach((track:MediaStreamTrack)=>track.stop());void current.context.close();recorder.current=null;}}catch{}setCsrf('');setCurrentUser({});setLogged(false);try{for(const key of Object.keys(sessionStorage))if(key.startsWith('draft-job:')||key.startsWith('draft-edit:')||key==='registration-receipt')sessionStorage.removeItem(key)}catch{}window.location.replace(window.location.pathname);}catch(e){setError(e instanceof Error?e.message:'Не удалось выйти. Повторите попытку.');setLoggingOut(false)}}
   async function login(e: FormEvent) { e.preventDefault(); await run(async () => { if(!initialized && password !== confirmation) throw new Error('Пароли не совпадают'); const path=registering?'/auth/register':initialized?'/auth/login':'/auth/setup';const payload=registering?{username,password}:initialized?{username,password}:{username,password,confirmation,display_name:'Владелец'};const r = await api(path,'POST',payload); if(registering){setRegistrationReceipt(r);try{sessionStorage.setItem('registration-receipt',JSON.stringify(r))}catch{}setPassword('');setConfirmation('');window.history.replaceState(null,'',window.location.pathname);return;} setCsrf(r.csrf); setCurrentUser(r.user||{}); setCurrentPassword(r.user?.must_change_password?password:''); setPassword(''); setConfirmation(''); setInitialized(true); setLogged(true);if(registering){window.history.replaceState(null,'',window.location.pathname);setInviteToken('');} if(!r.user?.must_change_password){await refresh('shell',false,r.user?.role);} }); }
   async function send(value = input, waitForVoice = false) {

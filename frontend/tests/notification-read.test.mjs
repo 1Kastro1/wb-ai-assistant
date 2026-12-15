@@ -17,3 +17,11 @@ test('failed acknowledgement is not represented as a successful read',async()=>{
  const seen=[];await assert.rejects(loadNotificationSnapshot(async(path)=>{if(path.endsWith('read-all'))throw Error('offline');return {active_count:1,unread:1}},{acknowledge:true,onSnapshot:value=>seen.push(value)}),/offline/);
  assert.equal(seen.length,1);assert.equal(seen[0].unread,1);
 });
+
+
+test('background preview omits history but retains the actual active and unread counts',async()=>{
+ const calls=[],seen=[];
+ await loadNotificationSnapshot(async path=>{calls.push(path);return {active_count:3,unread:2,items:[{id:'one'}],history:[]}},{includeHistory:false,onSnapshot:v=>seen.push(v)});
+ assert.deepEqual(calls,['/notifications?history=false']);
+ assert.equal(seen[0].active_count,3);assert.equal(seen[0].unread,2);
+});
