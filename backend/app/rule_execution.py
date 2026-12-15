@@ -27,8 +27,11 @@ def profile(rule):
 
 
 def empty_positive(review):
+    from .review_context import buyer_message
+    sections = getattr(review, 'sections', None) or {}
     return (getattr(review, 'rating', 0) in (4, 5)
-            and not (getattr(review, 'text', '') or '').strip()
+            and not buyer_message(review).strip()
+            and not sections.get('_context_pending') and not sections.get('supplement')
             and getattr(review, 'risk', 'NORMAL') == 'NORMAL'
             and not getattr(review, 'manual', False)
             and not getattr(review, 'safety_critical', False)
@@ -48,6 +51,11 @@ SCENT_PRAISE_TEXTS = frozenset({
 SIMPLE_PRAISE_TEXTS = frozenset({'', 'все супер', 'все отлично', 'все хорошо', 'отлично', 'супер', 'класс',
     'спасибо', 'рекомендую', 'все понравилось', 'товар хороший', 'хороший товар', 'понравилось',
     'отличные лампочки', 'хорошая штука', 'отличный товар', 'отличное качество', 'хорошее качество',
+    # Complete, unqualified praise only. No claims about fit, reliability,
+    # performance, authenticity, compatibility or delivery.
+    'все замечательно', 'все прекрасно', 'все великолепно', 'всем доволен', 'всем довольна',
+    'покупкой доволен', 'покупкой довольна', 'товар понравился', 'товар отличный', 'спасибо за товар',
+    'хороший товар рекомендую', 'отличный товар рекомендую', 'все отлично рекомендую',
     'оригинал спасибо', 'оригинал. спасибо', 'отригинал. спасибо', 'отригинал спасибо',
     'запах пробивается как оригинал'}) | SCENT_PRAISE_TEXTS
 
@@ -63,10 +71,11 @@ def praise_text(review):
 def praise_parts(review):
     from .review_context import buyer_message
     message = buyer_message(review)
+    sections = getattr(review, 'sections', None) or {}
+    if sections.get('supplement') or sections.get('_context_pending'):
+        return []
     if not message.strip():
         return ['']
-    if (getattr(review, 'sections', None) or {}).get('supplement'):
-        return []
     whole = praise_text(SimpleNamespace(text=message))
     if not whole:
         return []
@@ -103,7 +112,7 @@ def untried_template(review, rules, revision=0, *, product=None):
     from .product_guidance import positive_review_reply
     from .reply_policy import first_impression
     from .safety import validate_reply
-    if not first_impression(review):
+    if (getattr(review, 'sections', None) or {}).get('_context_pending') or not first_impression(review):
         return None
     if not empty_positive(SimpleNamespace(text='', **{key: getattr(review, key, default) for key, default in
             [('rating',0),('risk','NORMAL'),('manual',False),('safety_critical',False),('marketplace','')]})):
@@ -473,6 +482,27 @@ def verification_key(answer, review, product, rules, facts, instruction='', mode
     return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def rule_check_cache_key(answer, review, product, rules, facts, instruction, model_profile, *, verify_context):
+    from .review_context import context_proof
+    base = verification_key(answer, review, product, rules, facts, instruction, model_profile)
+    payload = [base, context_proof(review, answer), verify_context,
+               getattr(review, 'buyer_name', None), getattr(review, 'customer_name', None),
+               getattr(review, 'buyer_name_hidden', None)]
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+def complete_verdict(result):
+    """A transport success, a partial check or a truthy flag is not approval."""
+    if (not isinstance(result, dict) or result.get('checked') is not True
+            or result.get('passed') is not True or result.get('issues')
+            or result.get('violations') or result.get('technical_error')
+            or result.get('continuation')):
+        return False
+    groups = result.get('semantic_groups')
+    return not groups or (type(groups) is int and groups > 0
+                          and result.get('verified_groups') == groups)
+
+
 def cached_verdict(key):
     with _lock:
         item = _verdicts.get(key)
@@ -487,7 +517,7 @@ def cached_verdict(key):
 
 def remember_verdict(key, answer, result):
     # Partial checks, failures and timeouts are never reusable approvals.
-    if result.get('checked') is not True or result.get('passed') is not True or result.get('issues'):
+    if not complete_verdict(result):
         return
     with _lock:
         _verdicts[key] = (monotonic() + CACHE_SECONDS, deepcopy((answer, result)))

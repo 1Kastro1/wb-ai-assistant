@@ -297,6 +297,7 @@ def test_current_exact_verdict_is_reused_without_model_or_rewrite(monkeypatch):
         db.commit()
     async def no_model(*args,**kwargs):raise AssertionError('current proof must be reused')
     monkeypatch.setattr('app.owner_reply_policy.enforce_owner_rules',no_model)
+    monkeypatch.setattr('app.learned_reply_templates.load_template',no_model)
     result=asyncio.run(inspect_review(jid,'r-yandex',Session))
     assert result['status']=='verified' and not result['template_reused']
     with Session() as db:

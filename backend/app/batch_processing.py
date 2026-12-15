@@ -23,6 +23,7 @@ def fast_policy_version(db):
     rules = list(db.execute(select(Memory.id, Memory.scope, Memory.kind, Memory.text)
                            .where(Memory.enabled == True).order_by(Memory.id)))
     value = [rule_execution.VERSION, rule_execution.PROFILES, rule_execution.POSITIVE_BODIES,
+             sorted(rule_execution.SIMPLE_PRAISE_TEXTS),
              [list(row) for row in rules]]
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
@@ -32,6 +33,9 @@ def fast_condition():
     value = func.coalesce(Review.text, '')
     value = func.unicode_casefold(value) if IS_SQLITE else func.lower(value)
     value = func.replace(value, 'ё', 'е')
+    # Only the small audited whole-message vocabulary can enter the fast lane;
+    # Python still performs the complete review, rule and evidence checks.
+    value = func.replace(value, ', ', ' ')
     value = func.trim(value, ' .!…\n\r\t') if IS_SQLITE else func.btrim(value, ' .!…\n\r\t')
     return (value.in_(SIMPLE_PRAISE_TEXTS) & Review.rating.in_((4, 5)) & (Review.risk == 'NORMAL')
             & (Review.manual == False) & (Review.safety_critical == False))

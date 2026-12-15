@@ -24,10 +24,8 @@ def publication_protected(db,review):
 
 
 def completed_rule_proof(proof):
-    return bool(isinstance(proof, dict) and proof.get('checked') is True
-                and proof.get('passed') is True and not proof.get('technical_error')
-                and not proof.get('continuation') and not proof.get('issues')
-                and not proof.get('violations'))
+    from .rule_execution import complete_verdict
+    return complete_verdict(proof)
 
 
 def supervisor_candidate_key(text, review, product, rules, facts):
@@ -161,12 +159,15 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
             expected=(was_published,review.status,review.existing_answer,draft.id if draft else '',draft.revision if draft else 0,answer)
             local_quality=assess(answer)
             defects=list(dict.fromkeys([*((local_quality.get('issues') or []) if not local_quality.get('passed') else []),*local_issues(answer,rules,review)]))
-            learned=None if defects else load_template(db,review,product,rules,facts,assess,exact_answer=answer)
             saved_proof=((draft.quality or {}).get('owner_rules') or {}) if draft and not was_published else {}
-            cached=bool(not defects and saved_proof.get('input_key')==key and saved_proof.get('checked') is True
-                and saved_proof.get('passed') is True and not saved_proof.get('technical_error') and not saved_proof.get('issues'))
-            if cached:
-                learned=(answer,saved_proof)
+            from .review_context import context_current
+            cached=bool(not defects and saved_proof.get('input_key')==key
+                and saved_proof.get('fingerprint')==fingerprint(rules)
+                and completed_rule_proof(saved_proof) and context_current(review,answer,saved_proof))
+            # The exact, current saved proof wins before any library lookup.
+            # A different valid variant is not a reason to rewrite this draft.
+            learned=(answer,saved_proof) if cached else (
+                None if defects else load_template(db,review,product,rules,facts,assess,exact_answer=answer))
             replacement=None
             from .draft_audit import manually_edited
             can_repair=automatic and (was_published or (draft and not manually_edited(draft)))
@@ -204,7 +205,7 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
                         replacement = (saved_text, {**attach_rule_quality(assess(saved_text), saved_verdict),
                             'automatic_repair': repair_meta})
                     resumed_supervisor = True
-            if can_repair and not cached and not resumed_supervisor:
+            if can_repair and not learned and not resumed_supervisor:
                 matched=load_template(db,review,product,rules,facts,assess)
                 if matched:
                     learned=matched
@@ -397,7 +398,8 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
             if template_reused:
                 quality['template_reuse']={'source':verdict.get('template_source',''),
                     'context_key':verdict.get('template_key',''),'at':now()}
-                quality['timing']={'total_seconds':0,'web_seconds':0,'model_seconds':0,'route':'template'}
+                # A library recheck is not a new generation taking zero seconds.
+                # Preserve actual previous measurements; leave unmeasured ones unknown.
             if automatic and quality.get('passed') and verdict.get('checked') and not verdict.get('technical_error'):
                 quality['automatic_audit']={'checked_at':now(),'input_key':key}
             from .review_autonomy import record_evidence, completed_confirmed_repair
@@ -414,6 +416,10 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
             if (quality['passed'] and not quality.get('text_issues') and verdict.get('checked') is True
                     and verdict.get('passed') is True and not verdict.get('technical_error') and not verdict.get('issues')):
                 proof=SimpleNamespace(text=answer,quality=quality,id=rid)
+                if draft and not was_published and draft.text == answer:
+                    # The normal draft object carries the current owner-edit
+                    # candidate revision; confirmation is saved transactionally.
+                    proof=draft
                 approved=remember_template(db,review,product,rules,facts,proof)
                 from .verified_reply_library import remember,text_id
                 if not approved:

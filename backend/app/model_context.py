@@ -58,14 +58,21 @@ def draft_messages(system, payload, rules, facts, limit=6000):
     body = {**payload, 'owner_rules': [], 'verified_facts': []}
     def messages():
         return [{'role': 'system', 'content': system},
-                {'role': 'user', 'content': json.dumps(body, ensure_ascii=False)}]
+                {'role': 'user', 'content': json.dumps(body, ensure_ascii=False, separators=(',', ':'))}]
     # Reserve the provider's variant request and structured output schema.
     if request_tokens(messages(), predict=768) > MAX_CONTEXT - 1024:
         raise ValueError('Правила слишком длинные: исходные данные отзыва превышают контекст модели')
     # Evidence must not be crowded out by editorial policies. Required style
     # stays in the payload; every original rule is still independently checked.
     for name, records in (('verified_facts', facts), ('owner_rules', rules)):
+        seen = set()
         for record in records:
+            # Remove exact duplicate records, not similar facts, clauses,
+            # negations or policies. First occurrence retains its priority.
+            identity = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+            if identity in seen:
+                continue
+            seen.add(identity)
             body[name].append(record)
             if request_tokens(messages(), predict=768) > limit - 1024:
                 body[name].pop()

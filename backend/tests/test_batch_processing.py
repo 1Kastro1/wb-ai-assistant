@@ -40,7 +40,7 @@ def test_fresh_batch_saves_a_review_before_yielding_to_pending_minion(client, se
         assert db.get(Job, 'batch').status == 'queued'
 
 
-@pytest.mark.parametrize('fast_text', ['', 'Отличные лампочки.', 'Хорошая штука'])
+@pytest.mark.parametrize('fast_text', ['', 'Отличные лампочки.', 'Хорошая штука', 'Хороший товар, рекомендую!'])
 def test_fast_answers_finish_while_model_is_blocked_and_new_reviews_join(client, seeded, monkeypatch, fast_text):
     with Session() as db:
         db.get(Review, 'r1').created_at = '2026-01-01'

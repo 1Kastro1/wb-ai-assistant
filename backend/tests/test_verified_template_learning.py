@@ -403,6 +403,9 @@ def test_successful_separate_recheck_is_learned_and_reused_after_new_session(cli
     monkeypatch.setattr(ollama,'reply_variants',no_model)
     with Session() as db: jid,answer=seed(db)
     asyncio.run(recheck_step(jid))
+    # A first preparation with an already proven library hit must not
+    # generate three unused local alternatives.
+    monkeypatch.setattr(services, 'rule_reply', no_model)
     with Session() as db:
         assert db.get(Draft,'saved').quality['passed']
         assert list(db.scalars(select(VerifiedReplyContext)))
