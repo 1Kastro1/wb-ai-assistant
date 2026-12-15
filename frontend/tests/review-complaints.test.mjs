@@ -210,3 +210,16 @@ test('opt-in semantic screening shows separate candidates, local metrics and per
  const handoff=renderToStaticMarkup(e(Handoff,props));
  assert.match(handoff,/Я сверил полный отзыв/);assert.match(handoff,/disabled="">Копировать жалобу/);
 });
+
+
+test('fresh complaint scan shows separate last-slice counts rather than archive totals',()=>{
+ const data={supported:true,submission_supported:false,enabled:true,active:true,checked:400,prepared:3,
+  last_checked_at:'2026-12-11T00:00:00Z',
+  recent_scan:{checked:17,prepared:2,reviewed_ai:1,deferred_ai:0,checked_at:'2026-12-11T01:00:00Z'}};
+ const html=renderToStaticMarkup(e(ComplaintAutomationPanel,{data,busy:false,error:'',onToggle:noop}));
+ assert.match(html,/Проверено: 400/);assert.match(html,/Создано: 3/);
+ assert.match(html,/Последняя приоритетная порция/);
+ assert.match(html,/17 проверено · 2 новых черновиков/);
+ assert.match(html,/Отдельно от архивного прохода/);
+ assert.doesNotMatch(renderToStaticMarkup(e(ComplaintAutomationPanel,{data:{...data,recent_scan:null},busy:false,error:'',onToggle:noop})),/Последняя приоритетная порция/);
+});
