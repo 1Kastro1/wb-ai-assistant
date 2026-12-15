@@ -137,6 +137,15 @@ class QueueVerificationPostgres(unittest.TestCase):
         finally:
             engine.dispose()
 
+    def test_retirement_keeps_current_checks_and_explicit_requests(self):
+        engine = self.engine()
+        try:
+            with sessionmaker(engine)() as db:
+                assert_targeted_retirement(self, db)
+                db.rollback()
+        finally:
+            engine.dispose()
+
 
 def assert_review_minion_rotation(test, db):
     prefix = 'minion-fair-' + uuid4().hex
@@ -407,6 +416,96 @@ class TargetedQueueFairnessSQLite(unittest.TestCase):
             Job.__table__.create(engine)
             with sessionmaker(engine)() as db:
                 assert_targeted_rotation(self, db)
+                db.rollback()
+        finally:
+            engine.dispose()
+
+
+def retirement_fixture(db, prefix):
+    db.add(Product(id=prefix, name='Synthetic item'))
+    db.flush()
+    quality = {'passed': False, 'owner_rules':{'checked':False,'passed':False,
+        'status':'pending','continuation':True,'group_progress':{'completed':[0]}}}
+    approved = {'passed':True,'owner_rules':{'checked':True,'passed':True}}
+    rows = {}
+
+    def add(name, *, revision=5, answered=False, status='draft_ready',
+            q=None, target=5, flags=None, job_fields=None, foreign=False):
+        rid = prefix+name
+        review = Review(id=rid, wb_review_id=rid, product_id=prefix, rating=5,
+            text='Synthetic feedback', wb_account_id=prefix, is_answered=answered,
+            status=status)
+        db.add(review)
+        db.flush()
+        draft = Draft(id=rid, review_id=rid, text='Saved response',
+            original='Original response', revision=revision, quality=q or quality,
+            edits=[{'by':'owner','old':'Original response','new':'Saved response'}])
+        db.add(draft)
+        db.flush()
+        job = Job(id=rid,kind='draft_recheck',result={'account_id':prefix if not foreign else prefix+'other',
+            'target_revision':target,'retry_draft_id':rid,'draft_ids':[rid],
+            'check_only':True,'retry_at':123,'check_retries':2,**(flags or {})},
+            **(job_fields or {}))
+        db.add(job)
+        rows[name] = (job,draft,review)
+
+    add('published', answered=True,status='published')
+    add('stale',revision=6,q=approved)
+    add('current')
+    add('stale-pending',revision=6)
+    add('publishing',answered=True,status='publishing')
+    add('manual',answered=True,status='published',flags={'manual_check':True})
+    add('requested',answered=True,status='published',flags={'requested_by':'operator'})
+    add('repair',answered=True,status='published',flags={'repair_revision':5})
+    add('repair-proof',answered=True,status='published',q={**quality,'confirmed_repair':{'status':'pending'}})
+    add('scan',answered=True,status='published',flags={'policy_scan':True})
+    add('foreign',answered=True,status='published',foreign=True)
+    add('running',answered=True,status='published',job_fields={'status':'running'})
+    add('cancelled',answered=True,status='published',job_fields={'cancel_requested':True})
+    add('future',revision=4,q=approved)
+    add('multi',answered=True,status='published',flags={'draft_ids':[prefix+'multi',prefix+'current']})
+    add('question',answered=False,revision=6,q=approved,status='pending_confirmation')
+    db.flush()
+    rows['question'][2].marketplace='wb_question'
+    db.flush()
+    return rows
+
+
+def assert_targeted_retirement(test, db):
+    from app.recheck_retirement import retire_obsolete
+    import copy
+    prefix='retire-'+uuid4().hex
+    rows=retirement_fixture(db,prefix)
+    saved={name:copy.deepcopy((draft.text,draft.revision,draft.edits,draft.quality,
+            review.status,review.is_answered,job.result)) for name,(job,draft,review) in rows.items()}
+    # Bounded batches are idempotent and preserve the original job records.
+    test.assertEqual(retire_obsolete(db,limit=1,account_id=prefix),1)
+    db.flush()
+    test.assertEqual(retire_obsolete(db,account_id=prefix),1)
+    db.flush()
+    test.assertEqual(retire_obsolete(db,account_id=prefix),0)
+    for name,(job,draft,review) in rows.items():
+        old=saved[name]
+        test.assertEqual((draft.text,draft.revision,draft.edits,draft.quality,
+                          review.status,review.is_answered),old[:6])
+        if name in ('published','stale'):
+            test.assertEqual(job.status,'cancelled')
+            test.assertTrue(job.cancel_requested)
+            test.assertEqual(job.result['retirement_reason'],
+                'already_published' if name=='published' else 'obsolete_revision')
+            test.assertEqual({key:job.result[key] for key in old[6]},old[6])
+        else:
+            test.assertEqual(job.result,old[6])
+            test.assertEqual(job.status,'running' if name=='running' else 'queued')
+
+
+class TargetedRetirementSQLite(unittest.TestCase):
+    def test_retirement_keeps_current_checks_and_explicit_requests(self):
+        engine=create_engine('sqlite://')
+        try:
+            Base.metadata.create_all(engine)
+            with sessionmaker(engine)() as db:
+                assert_targeted_retirement(self,db)
                 db.rollback()
         finally:
             engine.dispose()

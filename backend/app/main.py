@@ -1471,11 +1471,30 @@ async def execute_job(job_id):
         db.commit()
 
 
+_next_recheck_retirement = 0.0
+
+
 async def run_job_queue():
+    global _next_recheck_retirement
     if os.environ.get('WB_BACKGROUND_ROLE') == 'api':
         return  # The persistent worker consumes committed jobs, including after a crash.
     async with job_dispatch_lock:
         while True:
+            if time.monotonic() >= _next_recheck_retirement:
+                _next_recheck_retirement = time.monotonic() + 60
+                # Between slices, under the same lock order as execution.
+                # This is bounded housekeeping, not a model or network task.
+                async with sync_lock, maintenance_lock:
+                    from .recheck_retirement import retire_obsolete
+                    with Session() as db:
+                        try:
+                            retire_obsolete(db)
+                            db.commit()
+                        except Exception as error:
+                            db.rollback()
+                            import logging
+                            logging.getLogger(__name__).warning(
+                                'Targeted recheck retirement deferred: %s', type(error).__name__)
             with Session() as db:
                 job = next_job(db)
                 job_id = job.id if job else None
