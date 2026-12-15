@@ -17,7 +17,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from .db import Account, Job, Review, Session, Setting, StoreProfile, now, setting, set_setting
 from .review_context import buyer_message
-from . import complaint_agent
+from . import complaint_agent, complaint_semantic
 from .complaint_language import NONRECEIPT, context_available
 
 KIND = 'review_complaint_scan'
@@ -65,6 +65,11 @@ def desired(db, store_id, schedule):
     return bool(config.get('enabled', schedule.get('autonomous_reviews', False)))
 
 
+def semantic_enabled(db, store_id):
+    config = setting(db, config_key(store_id), {}) or {}
+    return config.get('semantic_enabled') is True
+
+
 def enabled(db, store, schedule):
     return bool(store and store.provider == 'wb' and desired(db, store.id, schedule)
                 and schedule.get('enabled') and setting(db, 'assistant_enabled', True)
@@ -81,7 +86,10 @@ def stale(review, draft):
     return bool(draft and draft.get('source') == 'automatic'
                 and (draft.get('review_proof') != proof(review)
                      or getattr(review, 'safety_critical', False)
-                     or not context_available(review)))
+                     or not context_available(review)
+                     or (draft.get('verification') == complaint_semantic.METHOD
+                         and (draft.get('policy_version') != complaint_semantic.POLICY_VERSION
+                              or complaint_semantic.proposal(review) is None))))
 
 
 def candidate(review):
@@ -156,10 +164,14 @@ def model_signature():
     return [complaint_agent.COMPLAINT_MODEL, complaint_agent.verifier_model()]
 
 
-def cached_rejection(db, review):
+def cached_rejection(db, review, proposal=None):
+    proposal = proposal or complaint_agent.model_proposal(review)
+    if not proposal:
+        return False
     value = setting(db, verdict_key(review.id), {}) or {}
     return (value.get('state') == 'rejected' and value.get('review_proof') == proof(review)
-            and value.get('policy_version') == complaint_agent.POLICY_VERSION
+            and value.get('policy_version') == proposal['policy_version']
+            and value.get('reason', proposal['reason']) == proposal['reason']
             and value.get('model_signature') == model_signature())
 
 
@@ -184,17 +196,19 @@ def _model_work(job_id, session_factory, current, batch_size):
         if current < float(state.get('model_retry_at', 0)):
             return batch_size, None
         cursor = state.get('cursor') or ''
+        include_semantic = semantic_enabled(db, store_id)
         for index, review in enumerate(db.scalars(scan_query(store_id, cursor, batch_size))):
             if candidate(review):
                 continue
-            draft = complaint_agent.proposal(review)
-            if not draft or setting(db, 'review-complaint:' + review.id) is not None or cached_rejection(db, review):
+            draft = complaint_agent.model_proposal(review, include_semantic=include_semantic)
+            if not draft or setting(db, 'review-complaint:' + review.id) is not None or cached_rejection(db, review, draft):
                 continue
             # One additional candidate per turn. Later records remain behind
             # the cursor for the next turn. No flood of expensive model calls.
             return index + 1, {
                 'id': review.id, 'store_id': store_id, 'review_proof': proof(review),
-                'reason': draft['reason'], 'message': buyer_message(review).strip(),
+                'reason': draft['reason'], 'policy_version': draft['policy_version'],
+                'message': buyer_message(review).strip(),
                 'model_signature': model_signature(),
             }
     return batch_size, None
@@ -205,10 +219,13 @@ async def run_step_with_models(job_id, session_factory=Session, *, current=None,
     limit, work = await asyncio.to_thread(_model_work, job_id, session_factory, current, batch_size)
     outcome = None
     if work:
+        started = time.monotonic()
         verdict = await complaint_agent.verify(work)
+        elapsed_ms = max(0, round((time.monotonic() - started) * 1000))
         # Bind the verdict to the immutable snapshot, not arbitrary fields
         # returned by either model. Do not retain the raw message in the job.
-        outcome = {**{k: v for k, v in work.items() if k != 'message'}, **verdict}
+        outcome = {**{k: v for k, v in work.items() if k != 'message'}, **verdict,
+                   'elapsed_ms': elapsed_ms}
     await asyncio.to_thread(run_step, job_id, session_factory, current=current, batch_size=limit,
                             model_outcome=outcome)
 
@@ -238,8 +255,13 @@ def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_
         page = rows[:batch_size]
         more = len(rows) > batch_size
         prepared = reviewed_ai = deferred_ai = 0
+        include_semantic = semantic_enabled(db, store_id)
+        metrics = {'exact': 0, 'strict': 0, 'semantic': 0, 'rejected': 0}
+        # Do not publish incomplete breakdowns for a legacy, in-progress pass.
+        previous_metrics = state.get('scan_breakdown') if cursor else None
+        metrics_available = not cursor or isinstance(previous_metrics, dict)
         for review in page:
-            if not (candidate(review) or complaint_agent.proposal(review)):
+            if not (candidate(review) or complaint_agent.model_proposal(review, include_semantic=include_semantic)):
                 continue
             if setting(db, 'review-complaint:' + review.id) is not None:
                 continue
@@ -251,13 +273,14 @@ def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_
                 continue
             draft = candidate(latest)
             if not draft:
-                proposal = complaint_agent.proposal(latest)
-                if not proposal or cached_rejection(db, latest):
+                proposal = complaint_agent.model_proposal(latest, include_semantic=include_semantic)
+                if not proposal or cached_rejection(db, latest, proposal):
                     continue
                 outcome = model_outcome or {}
                 matching = (outcome.get('id') == latest.id and outcome.get('store_id') == store_id
                             and outcome.get('review_proof') == proof(latest)
                             and outcome.get('reason') == proposal['reason']
+                            and outcome.get('policy_version') == proposal['policy_version']
                             and outcome.get('model_signature') == model_signature())
                 if not matching or outcome.get('state') == 'deferred':
                     deferred_ai += 1
@@ -270,9 +293,10 @@ def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_
                 reviewed_ai += 1
                 state.update(model_retry_at=0, model_note='')
                 if outcome.get('state') == 'rejected':
+                    metrics['rejected'] += 1
                     set_setting(db, verdict_key(latest.id), {
                         'state': 'rejected', 'review_proof': proof(latest),
-                        'policy_version': complaint_agent.POLICY_VERSION,
+                        'policy_version': proposal['policy_version'], 'reason': proposal['reason'],
                         'model_signature': model_signature(), 'models': outcome.get('models', []),
                         'checked_at': now(),
                     })
@@ -283,8 +307,13 @@ def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_
                     continue
                 draft = {**proposal, 'revision': 1, 'status': 'draft', 'submitted': False,
                          'updated_at': now(), 'source': 'automatic', 'review_proof': proof(latest),
-                         'verification': 'two_models', 'verification_models': signature}
-            prepared += int(_insert_draft(db, latest, draft))
+                         'verification': (complaint_semantic.METHOD if proposal['policy_version'] == complaint_semantic.POLICY_VERSION
+                                          else 'two_models'), 'verification_models': signature}
+            inserted = _insert_draft(db, latest, draft)
+            prepared += int(inserted)
+            if inserted:
+                method = draft['verification']
+                metrics['exact' if method == 'exact_rule' else 'semantic' if method == complaint_semantic.METHOD else 'strict'] += 1
         previous_checked = state.get('checked', 0) if cursor else 0
         previous_prepared = state.get('prepared', 0) if cursor else 0
         checked = previous_checked + len(page)
@@ -295,6 +324,10 @@ def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_
                  'deferred_ai': (state.get('deferred_ai', 0) if cursor else 0) + deferred_ai,
                  'last_checked_at': now(),
                  'pass_complete': not more, 'next_due': current + (SCAN_SECONDS if more else RESCAN_SECONDS)}
+        state['scan_breakdown'] = ({name: int((previous_metrics or {}).get(name, 0)) + value
+                                    for name, value in metrics.items()} if metrics_available else None)
+        if model_outcome and isinstance(model_outcome.get('elapsed_ms'), int):
+            state['last_model_elapsed_ms'] = model_outcome['elapsed_ms']
         if not more:
             state['last_pass_at'] = now()
         set_setting(db, key, state)
@@ -345,6 +378,9 @@ def status(db, store, *, can_configure=False):
             'store_id': store.id, 'name': store.name,
             'enabled': desired(db, store.id, schedule), 'active': active, 'pause_reason': reason,
             'can_configure': can_configure, 'running': bool(scan_job),
+            'semantic_enabled': semantic_enabled(db, store.id),
+            'scan_breakdown': state.get('scan_breakdown'),
+            'last_model_elapsed_ms': state.get('last_model_elapsed_ms'),
             'scan_status': scan_status, 'scan_attempts': scan_job.attempts if scan_job else 0,
             'checked': state.get('checked', 0), 'prepared': state.get('prepared', 0),
             'reviewed_ai': state.get('reviewed_ai', 0), 'deferred_ai': state.get('deferred_ai', 0),

@@ -22,7 +22,7 @@ type View = 'pending'|'resolved'|'draft';
 type Filters = {reason:string;rating:string};
 type Result = {key:string;items:Complaint[];has_more:boolean;error?:string;stale?:boolean};
 type Moderation = {approved:number;rejected:number;source:'local';by_reason?:Record<string,{approved:number;rejected:number}>};
-type Automation = {reviewed_ai?:number;deferred_ai?:number;model_note?:string;moderation?:Moderation;supported:boolean;submission_supported:boolean;store_id?:string;name?:string;enabled?:boolean;active?:boolean;can_configure?:boolean;running?:boolean;scan_status?:'queued'|'running'|'scheduled'|'paused';scan_attempts?:number;pause_reason?:string;checked?:number;prepared?:number;last_checked_at?:string|null;last_pass_at?:string|null;pass_complete?:boolean;next_due?:number|null};
+type Automation = {semantic_enabled?:boolean;scan_breakdown?:{exact:number;strict:number;semantic:number;rejected:number}|null;last_model_elapsed_ms?:number|null;reviewed_ai?:number;deferred_ai?:number;model_note?:string;moderation?:Moderation;supported:boolean;submission_supported:boolean;store_id?:string;name?:string;enabled?:boolean;active?:boolean;can_configure?:boolean;running?:boolean;scan_status?:'queued'|'running'|'scheduled'|'paused';scan_attempts?:number;pause_reason?:string;checked?:number;prepared?:number;last_checked_at?:string|null;last_pass_at?:string|null;pass_complete?:boolean;next_due?:number|null};
 const emptyFilters=():Filters=>({reason:'',rating:''});
 const pageSize=20;
 const views = [['pending','Ждут ответа'],['resolved','Есть ответ']] as const;
@@ -53,21 +53,25 @@ function Product({name,article,image}:{name:string;article:string;image:string})
   return <span className="complaint-product"><ProductThumbnail product={{name,image_url:image}}/><span className="complaint-product-copy"><strong title={name}>{name||'Товар'}</strong><small>Арт. WB: {article||'—'}</small></span></span>;
 }
 
-export function ComplaintAutomationPanel({data,busy,error,onToggle}:{data:Automation|null;busy:boolean;error:string;onToggle:()=>void}){
+export function ComplaintAutomationPanel({data,busy,error,onToggle,onSemanticToggle}:{data:Automation|null;busy:boolean;error:string;onToggle:()=>void;onSemanticToggle?:()=>void}){
   const tone=data?.active?'active':'paused';
   const label=!data?'Проверяем настройки':data.active?'Автоподготовка включена':data.pause_reason||'Автоподготовка на паузе';
   return <section className={'complaint-automation '+tone} aria-label="Автоподготовка жалоб">
     <span className="complaint-automation-icon"><AppIcon name="shield"/></span>
     <div className="complaint-automation-copy">
       <h2>{label}</h2><p>Проверяет отзывы 1–3★: доставка или ПВЗ без оценки товара, явная реклама, прямые оскорбления. Дополнительные основания требуют согласия двух локальных моделей.</p>
+      {data?.semantic_enabled!==undefined&&<><small>Расширенный смысловой отбор: {data.semantic_enabled?'включён · спорные черновики требуют ручной сверки':'выключен · строгие правила и две модели работают как раньше'}</small>{data.can_configure&&onSemanticToggle&&<div className="review-complaint-actions"><button type="button" disabled={busy} aria-pressed={data.semantic_enabled} onClick={onSemanticToggle}>{data.semantic_enabled?'Выключить смысловой отбор':'Включить смысловой отбор'}</button></div>}</>}
       <p className="complaint-automation-note">Автоматическая отправка в WB недоступна через официальный API. Черновики не считаются отправленными.</p>
       {data?.last_checked_at&&<small>Проверено: {Number(data.checked||0).toLocaleString('ru-RU')} · Создано: {Number(data.prepared||0).toLocaleString('ru-RU')} · {dateTime(data.last_checked_at)} МСК{data.pass_complete?' · Проход завершён':''}</small>}
       {data?.last_checked_at&&<small>Проверено моделями: {Number(data.reviewed_ai||0).toLocaleString('ru-RU')} · Отложено: {Number(data.deferred_ai||0).toLocaleString('ru-RU')}</small>}
+      {data?.scan_breakdown&&<small>Текущий проход · строгие правила: {data.scan_breakdown.exact} · две модели: {data.scan_breakdown.strict} · смысловой отбор: {data.scan_breakdown.semantic} · отклонено моделями: {data.scan_breakdown.rejected}</small>}
+      {data?.last_model_elapsed_ms!=null&&<small>Последняя модельная проверка: {(data.last_model_elapsed_ms/1000).toLocaleString('ru-RU',{maximumFractionDigits:1})} с</small>}
       {data?.active&&Boolean(data.deferred_ai)&&data.model_note&&<small className="complaint-model-note" role="status">{data.model_note}</small>}
       {data?.moderation&&<div className="complaint-outcome-summary" aria-label="Локальные результаты модерации">
         <span className="complaint-outcome-approved">Одобрено: <b>{data.moderation.approved.toLocaleString('ru-RU')}</b></span>
         <span className="complaint-outcome-rejected">Отклонено: <b>{data.moderation.rejected.toLocaleString('ru-RU')}</b></span>
         <small>Автоматические черновики · статусы внесены в ассистент, не сверены по API WB.</small>
+        {data.moderation.by_reason&&Object.entries(data.moderation.by_reason).length>0&&<details><summary>Результаты по причинам</summary>{Object.entries(data.moderation.by_reason).map(([reason,counts])=><small key={reason}>{({unrelated:'Не относится к товару',spam:'Спам и реклама',abuse:'Оскорбления',profanity:'Нецензурная лексика',competitor:'Конкуренция',political:'Политика',other:'Другое'} as Record<string,string>)[reason]||'Другое'}: {counts.approved} одобрено · {counts.rejected} отклонено</small>)}</details>}
       </div>}
       {data?.active&&!data.last_checked_at&&<small>Текущий проход: проверено 0 · создано 0</small>}
       {data?.active&&data.running&&<small role="status">{data.scan_status==='running'?'Проверка выполняется':data.scan_status==='queued'&&!data.last_checked_at&&data.scan_attempts===0?'Ожидает первого запуска в очереди':data.scan_status==='queued'?'Ожидает следующей обработки в очереди':'Фоновая проверка запланирована'}</small>}
@@ -85,7 +89,7 @@ export function ComplaintTable({items,onOpen}:{items:Complaint[];onOpen:(item:Co
       <tbody>{items.map(item=><tr key={item.id} onClick={event=>{event.currentTarget.querySelector('button')?.focus({preventScroll:true});onOpen(item)}}>
         <td className="complaint-cell-product"><button className="complaint-open" type="button" aria-haspopup="dialog" aria-label={'Открыть жалобу: '+item.product+', артикул '+item.product_id} onClick={e=>{e.stopPropagation();onOpen(item)}}><Product name={item.product} article={item.product_id} image={item.image_url}/></button></td>
         <td className="complaint-cell-reason"><strong>{item.reason}</strong>{item.status!=='pending'&&<Status status={item.status}/>}
-          {item.source==='automatic'&&<span className="complaint-origin">{item.verification==='two_models'?'Две модели':'Автоматически'}</span>}{item.auto_stale&&<span className="complaint-origin stale">Отзыв изменился</span>}</td>
+          {item.source==='automatic'&&<span className="complaint-origin">{item.verification==='semantic_two_models'?'Требует ручной сверки':item.verification==='two_models'?'Две модели':'Автоматически'}</span>}{item.auto_stale&&<span className="complaint-origin stale">Отзыв изменился</span>}</td>
         <td className="complaint-cell-description"><p title={item.text||undefined}>{item.text||'—'}</p></td>
         <td className="complaint-cell-review"><Stars rating={item.rating}/><small>{dateTime(item.date)}</small></td>
       </tr>)}</tbody>
@@ -121,12 +125,12 @@ export function ComplaintDetails({item,detail}:{item:Complaint;detail:Detail}){
     <section className="complaint-detail-card">
       <div className="complaint-detail-title"><h3>Жалоба</h3><Status status={status}/></div>
       <dl className="complaint-detail-meta"><div><dt>Причина</dt><dd>{reasons[draft.reason]||'Другое'}</dd></div>{draft.updated_at&&<div><dt>Обновлено</dt><dd>{dateTime(draft.updated_at)}</dd></div>}</dl>
-      {draft.source==='automatic'&&<p className="complaint-origin">Подготовлено автоматически · {draft.verification==='two_models'?'проверено двумя моделями · ':draft.verification==='exact_rule'?'проверено строгим правилом · ':''}{status==='draft'?'не отправлено в WB':'локальный статус'}</p>}
+      {draft.source==='automatic'&&<p className="complaint-origin">Подготовлено автоматически · {draft.verification==='semantic_two_models'?'смысловой отбор · требуется ручная сверка · ':draft.verification==='two_models'?'проверено двумя моделями · ':draft.verification==='exact_rule'?'проверено строгим правилом · ':''}{status==='draft'?'не отправлено в WB':'локальный статус'}</p>}
       {draft.auto_stale&&<p className="orange" role="status">Покупатель изменил отзыв после подготовки. Сверьте основание перед отправкой.</p>}
       <h4>Описание</h4><p className="complaint-detail-text">{draft.text||'Описание не указано'}</p>
       {draft.evidence&&<><h4>Подтверждённые обстоятельства</h4><p className="complaint-detail-text">{draft.evidence}</p></>}
       <ComplaintHandoff key={JSON.stringify([review.id,draft.revision,status,draft.auto_stale,review.external_id,review.product_id])}
-        status={status} article={review.product_id||''} externalId={review.external_id||''} reason={draft.reason||''} text={draft.text||''} stale={draft.auto_stale}/>
+        status={status} article={review.product_id||''} externalId={review.external_id||''} reason={draft.reason||''} text={draft.text||''} stale={draft.auto_stale} requiresReview={draft.verification==='semantic_two_models'}/>
       <p className="complaint-source-note"><AppIcon name="shield"/>Статус сохранён в ассистенте. Решение модератора — в кабинете WB.</p>
     </section>
     <section className="complaint-detail-card">
@@ -177,10 +181,10 @@ export default function ReviewComplaintsList({assistantEnabled}:{assistantEnable
     const wake=()=>poller.wake();document.addEventListener('visibilitychange',wake);poller.start();poller.wake();
     return()=>{poller.stop();document.removeEventListener('visibilitychange',wake)};
   },[query,key,selected,configBusy]);
-  async function toggleAutomation(){
+  async function toggleAutomation(semantic=false){
     if(!automation?.can_configure||configBusy)return;
     setConfigBusy(true);setConfigError('');
-    try{const saved=await api('/review-complaints/automation','PATCH',{enabled:!automation.enabled,store_id:automation.store_id});setAutomation(previous=>({...previous,...saved}));setRefresh(n=>n+1)}
+    try{const saved=await api('/review-complaints/automation','PATCH',{enabled:semantic?Boolean(automation.enabled):!automation.enabled,store_id:automation.store_id,...(semantic?{semantic_enabled:!automation.semantic_enabled}:{})});setAutomation(previous=>({...previous,...saved}));setRefresh(n=>n+1)}
     catch(e){setConfigError(e instanceof Error?e.message:'Не удалось сохранить настройку')}
     finally{setConfigBusy(false)}
   }
@@ -189,7 +193,7 @@ export default function ReviewComplaintsList({assistantEnabled}:{assistantEnable
   const loading=!current;
   return <section className="review-complaints-list" aria-label="Жалобы на отзывы Wildberries">
     <div className="complaints-heading"><h1>Жалобы на отзывы</h1><a href={sellerUrl} target="_blank" rel="noopener noreferrer" className="complaint-cabinet-link">Кабинет WB ↗</a></div>
-    <ComplaintAutomationPanel data={automation} busy={configBusy} error={configError} onToggle={()=>void toggleAutomation()}/>
+    <ComplaintAutomationPanel data={automation} busy={configBusy} error={configError} onToggle={()=>void toggleAutomation()} onSemanticToggle={()=>void toggleAutomation(true)}/>
     <div className="complaints-view-row">
       <div className="review-complaints-filters" role="group" aria-label="Статус жалобы">{views.map(([id,label])=><button type="button" key={id} aria-pressed={view===id} onClick={()=>changeView(id)}>{label}</button>)}</div>
       <button type="button" className="complaints-draft-tab" aria-pressed={view==='draft'} onClick={()=>changeView('draft')}>Черновики</button>

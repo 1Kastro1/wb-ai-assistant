@@ -188,3 +188,25 @@ test('manual complaint handoff exposes copy actions without pretending to send o
  assert.match(drawer,/Проверяемое обстоятельство/);
  assert.match(drawer,/Копировать жалобу/);
 });
+
+
+test('opt-in semantic screening shows separate candidates, local metrics and per-reason outcomes',()=>{
+ const data={supported:true,submission_supported:false,enabled:true,active:true,can_configure:true,
+  semantic_enabled:true,scan_breakdown:{exact:4,strict:2,semantic:1,rejected:3},last_model_elapsed_ms:2500,
+  moderation:{approved:3,rejected:1,source:'local',by_reason:{unrelated:{approved:3,rejected:1}}}};
+ const html=renderToStaticMarkup(e(ComplaintAutomationPanel,{data,busy:false,error:'',onToggle:noop,onSemanticToggle:noop}));
+ assert.match(html,/Выключить смысловой отбор/);assert.match(html,/спорные черновики требуют ручной сверки/);
+ assert.match(html,/строгие правила: 4/);assert.match(html,/смысловой отбор: 1/);
+ assert.match(html,/отклонено моделями: 3/);assert.match(html,/Последняя модельная проверка: 2,5 с/);
+ assert.match(html,/Не относится к товару: 3 одобрено · 1 отклонено/);
+ assert.doesNotMatch(renderToStaticMarkup(e(ComplaintAutomationPanel,{data:{...data,can_configure:false},busy:false,error:'',onToggle:noop,onSemanticToggle:noop})),/Выключить смысловой отбор/);
+ const row={...item,source:'automatic',verification:'semantic_two_models',status:'draft'};
+ assert.match(renderToStaticMarkup(e(ComplaintTable,{items:[row],onOpen:noop})),/Требует ручной сверки/);
+ const {default:Handoff,complaintCopyValues}=component(path.resolve('app/ComplaintHandoff.tsx'));
+ const props={status:'draft',article:'1',externalId:'wb-id',reason:'unrelated',text:'Просим проверить наличие нарушения правил публикации отзывов.',requiresReview:true};
+ assert.equal(complaintCopyValues(props).text,'');
+ assert.equal(complaintCopyValues({...props,confirmed:true}).text,props.text);
+ assert.equal(complaintCopyValues({...props,confirmed:true,stale:true}).text,'');
+ const handoff=renderToStaticMarkup(e(Handoff,props));
+ assert.match(handoff,/Я сверил полный отзыв/);assert.match(handoff,/disabled="">Копировать жалобу/);
+});

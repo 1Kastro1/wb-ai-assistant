@@ -37,6 +37,11 @@ def prepare_intent(review, draft):
     if draft.get('reason') not in REASONS or not 50 <= len(draft.get('text') or '') <= 1000:
         raise ValueError('Недопустимое основание или длина жалобы.')
     method = draft.get('verification')
+    # Broader semantic screening creates a candidate for human review, never
+    # an eligible automated transport intent, even if a transport is added.
+    from .complaint_semantic import METHOD as SEMANTIC_METHOD
+    if method == SEMANTIC_METHOD:
+        raise ValueError('Смысловая проверка требует ручной сверки полного отзыва.')
     if method == 'exact_rule' and draft.get('policy_version') == RULE_POLICY:
         expected = candidate(review)
     elif method == 'two_models' and draft.get('policy_version') == AI_POLICY:
