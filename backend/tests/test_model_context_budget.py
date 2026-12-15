@@ -147,3 +147,16 @@ def test_focused_candidate_never_truncates_large_buyer_or_evidence_payload():
     assert after['verified_facts'] == facts
     assert request_tokens(focused, predict=768) > 1500
     assert compact_review_candidate(full, limit=MAX_CONTEXT) is full
+
+
+def test_candidate_prompt_deduplicates_whole_records_without_merging_distinct_rules():
+    from app.model_context import draft_messages
+    first = 'Если упаковка повреждена: предложи проверку.'
+    second = 'Если упаковка не повреждена: не утверждай обратное.'
+    fact = {'text':'Подтверждённое свойство.', 'source':'card'}
+    other = {'text':'Подтверждённое свойство.', 'source':'manufacturer'}
+    payload = {'buyer_message':'Полный отзыв, включая дополнение.', 'rating':2}
+    messages = draft_messages('Соблюдай факты.', payload,
+        [first,first,second], [fact,dict(reversed(list(fact.items()))),other])
+    body = json.loads(messages[-1]['content'])
+    assert body == {**payload,'owner_rules':[first,second],'verified_facts':[fact,other]}

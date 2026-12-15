@@ -151,3 +151,43 @@ def test_employee_variant_is_not_overwritten_by_template_prepass(monkeypatch):
     monkeypatch.setattr('app.owner_reply_policy.enforce_owner_rules',forbidden)
     assert asyncio.run(inspect_review(jid,'b-target',Session,templates_only=True))['status']=='unmatched'
     with Session() as db:assert db.get(Draft,'draft').revision==4
+
+
+def test_equivalent_groups_require_complete_context():
+    from app.equivalent_reviews import review_group
+    with Session() as db:
+        source,target,product,rules,facts,answer,jid=seed(db)
+        assert review_group(target)=='no_scent'
+        target.sections={'supplement':'Флакон протекает'}
+        assert review_group(target) is None
+        assert context_key(target,product,rules,facts,equivalent_group=True) is None
+        target.sections={'_context_pending':'linked-review'}
+        assert review_group(target) is None
+        assert context_key(target,product,rules,facts) is None
+        assert load_template(db,target,product,rules,facts,lambda _: {'passed':True}) is None
+        db.rollback()
+
+
+def test_indexed_proof_does_not_open_legacy_cache_on_exact_hit(monkeypatch):
+    from app import learned_reply_templates as library
+    with Session() as db:
+        source,target,product,rules,facts,answer,jid=seed(db)
+        def forbidden(*args, **kwargs):
+            raise AssertionError('Durable exact hit must not scan legacy settings')
+        monkeypatch.setattr(library, '_variants', forbidden)
+        assert load_template(db,source,product,rules,facts,
+            lambda value:assess_reply(source,product,value,facts))[0]==answer
+
+
+def test_memory_does_not_learn_supervisor_attention_or_pending_context():
+    with Session() as db:
+        source,target,product,rules,facts,answer,jid=seed(db)
+        _,verdict=asyncio.run(enforce_owner_rules(answer,source,product,rules,facts,
+            lambda value:assess_reply(source,product,value,facts)))
+        quality=attach_rule_quality(assess_reply(source,product,answer,facts),verdict)
+        assert quality['passed']
+        for field in ('reply_supervisor','independent_review'):
+            flagged={**quality,field:{'status':'attention','issues':['Требуется проверка']}}
+            assert not remember_template(db,source,product,rules,facts,SimpleNamespace(text=answer,quality=flagged))
+        source.sections={'_context_pending':'linked-review'}
+        assert not remember_template(db,source,product,rules,facts,SimpleNamespace(text=answer,quality=quality))

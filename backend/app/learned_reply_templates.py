@@ -24,15 +24,16 @@ def context_key(review, product, rules, facts, *, praise_group=False, candidate_
     from .reply_policy import TONE_VERSION
     from .shared_marketplaces import POLICY_VERSION
     if (not review or not product or review.marketplace.endswith('_question') or
-        review.manual or review.safety_critical or review.risk != 'NORMAL'):
+        review.manual or review.safety_critical or review.risk != 'NORMAL'
+        or (getattr(review, 'sections', None) or {}).get('_context_pending')):
         return None
     def fields(obj, names):
         return {name: getattr(obj, name, None) for name in names}
     from .review_context import buyer_message
     message = re.sub(r'\s+', ' ', buyer_message(review)).strip()
     if equivalent_group:
-        from .equivalent_reviews import message_group, VERSION as GROUP_VERSION
-        group = message_group(review.text)
+        from .equivalent_reviews import review_group, VERSION as GROUP_VERSION
+        group = review_group(review)
         if not group:return None
         message = GROUP_VERSION + ':' + group
     if candidate_group:
@@ -64,33 +65,38 @@ def context_key(review, product, rules, facts, *, praise_group=False, candidate_
     return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def stored_variants(db, key, kind):
+    """Use indexed durable proofs first; open old settings only on a miss."""
+    from .verified_reply_library import variants
+    yield from variants(db, key, kind)
+    row = db.get(Setting, 'verified-replies:' + key[0])
+    entry = deepcopy((row.value or {}).get(key)) if row else None
+    yield from _variants(entry, db)
+
+
 def load_template(db, review, product, rules, facts, assess, *, previous='', exact_answer=None):
     from .owner_reply_policy import saved_rule_quality, local_issues
     from .safety import validate_reply
-    from .rule_execution import verified_positive_reply
+    from .rule_execution import complete_verdict, verified_positive_reply
     from .review_context import context_current
     for kind in ('exact', 'positive', 'equivalent'):
         grouped = kind == 'positive'
         key = context_key(review, product, rules, facts, praise_group=grouped, equivalent_group=kind=='equivalent')
         if not key:
             continue
-        row = db.get(Setting, 'verified-replies:' + key[0])
-        entry = deepcopy((row.value or {}).get(key)) if row else None
-        from .verified_reply_library import variants
-        for item in variants(db,key,kind) + _variants(entry, db):
+        for item in stored_variants(db, key, kind):
             if not item.get('durable') and time.time()-float(item.get('at',0)) > MAX_AGE:
                 continue
             answer, verdict = item.get('answer',''), item.get('verdict') or {}
             if exact_answer is not None and answer != exact_answer:
                 continue
-            if (verdict.get('library_quarantine') or text_issues(answer) or reusable_context_issues(review, answer) or fact_issues(answer, facts, product) or same_answer(answer, previous) or not verdict.get('checked') or not verdict.get('passed')
-                    or verdict.get('technical_error') or verdict.get('issues')
+            if (verdict.get('library_quarantine') or text_issues(answer) or reusable_context_issues(review, answer) or fact_issues(answer, facts, product) or same_answer(answer, previous) or not complete_verdict(verdict)
                     or not context_current(review, answer, verdict) or not matches_review_tone(review, answer)):
                 continue
             try:
-                from .equivalent_reviews import message_group
+                from .equivalent_reviews import review_group
                 if (grouped and not verified_positive_reply(answer,review,rules,product=product) or
-                    kind=='equivalent' and message_group(review.text)=='untried' and not verified_positive_reply(answer,review,rules,product=product) or
+                    kind=='equivalent' and review_group(review)=='untried' and not verified_positive_reply(answer,review,rules,product=product) or
                     validate_reply(answer) != answer or local_issues(answer,rules,review) or
                     not saved_rule_quality(answer,rules,verdict,review=review)['passed'] or not assess(answer)['passed']):
                     continue
@@ -111,6 +117,8 @@ def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
     from .review_context import buyer_message
     from .reply_policy import analyze_customer_message
 
+    if (getattr(review, 'sections', None) or {}).get('_context_pending'):
+        return None
     edits = setting(db, EDITS_KEY, {})
     if not edits:
         return None
@@ -198,7 +206,8 @@ def shared_review_key(review, product):
     from .verified_reply_library import REVIEW_MARKETS
 
     if (not product or review.marketplace not in REVIEW_MARKETS or review.manual
-            or review.safety_critical or review.risk != 'NORMAL'):
+            or review.safety_critical or review.risk != 'NORMAL'
+            or (getattr(review, 'sections', None) or {}).get('_context_pending')):
         return None
     message = buyer_message(review)
     if vehicle_identifiers(message):
@@ -285,13 +294,15 @@ def _index_shared_reply(db, review, product, rules, answer, verdict, *, verified
 
 def remember_template(db, review, product, rules, facts, draft):
     from .owner_reply_policy import saved_rule_quality
+    from .rule_execution import complete_verdict
     from .review_context import context_current
     key = context_key(review, product, rules, facts)
     quality = draft.quality or {}
     verdict = quality.get('owner_rules') or {}
     if (not key or verdict.get('library_quarantine') or text_issues(draft.text) or reusable_context_issues(review, draft.text) or fact_issues(draft.text, facts, product) or quality.get('passed') is not True or quality.get('text_issues') or
-        verdict.get('checked') is not True or verdict.get('passed') is not True or
-        verdict.get('technical_error') or verdict.get('issues') or
+        not complete_verdict(verdict) or
+        any((quality.get(field) or {}).get('status') == 'attention' or (quality.get(field) or {}).get('issues')
+            for field in ('reply_supervisor', 'independent_review')) or
         not context_current(review, draft.text, verdict) or not matches_review_tone(review, draft.text) or
         not saved_rule_quality(draft.text,rules,verdict,review=review)['passed']):
         return False
@@ -301,8 +312,8 @@ def remember_template(db, review, product, rules, facts, draft):
     similar = context_key(review,product,rules,facts,candidate_group=True)
     if similar: keys.append((similar,'candidate'))
     equivalent = context_key(review,product,rules,facts,equivalent_group=True)
-    from .equivalent_reviews import message_group
-    if equivalent and (message_group(review.text)!='untried' or verified_positive_reply(draft.text,review,rules,product=product)):
+    from .equivalent_reviews import review_group
+    if equivalent and (review_group(review)!='untried' or verified_positive_reply(draft.text,review,rules,product=product)):
         keys.append((equivalent,'equivalent'))
     if verified_positive_reply(draft.text,review,rules,product=product):
         grouped=context_key(review,product,rules,facts,praise_group=True)
@@ -365,7 +376,7 @@ def backfill_equivalent_templates(db):
     from .owner_reply_rules import matching_owner_rules
     from .owner_reply_policy import attach_rule_quality
     from .services import assess_reply,review_verified_facts
-    from .equivalent_reviews import message_group,VERSION
+    from .equivalent_reviews import review_group,VERSION
     from .template_integrity import active
     cursor='';indexed=0;seen=0
     while True:
@@ -378,7 +389,7 @@ def backfill_equivalent_templates(db):
             if (verdict.get('checked') is not True or verdict.get('passed') is not True
                 or verdict.get('technical_error') or verdict.get('issues')):continue
             review=db.get(Review,entry.source_review_id)
-            if not review or not message_group(review.text):continue
+            if not review or not review_group(review):continue
             product=db.get(Product,review.product_id)
             if not product:continue
             rules=matching_owner_rules(db,product)

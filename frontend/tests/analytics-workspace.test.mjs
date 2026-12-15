@@ -75,3 +75,19 @@ test('dashboard emphasizes actionable backlog, not duplicate total counts',()=>{
  const page=fs.readFileSync(path.resolve('app/page.tsx'),'utf8');
  assert.match(page,/answers:\['unanswered'\],ratings:negativeText\?\['1','2','3'\]:\[\],text:negativeText\?\['with_text'\]:\[\]/);
 });
+
+
+test('generation diagnostics distinguish saved library proof, local checking and unfinished verification',()=>{
+ const Metrics=component(path.resolve('app/GenerationMetrics.tsx')).default;
+ const metrics={measured_drafts:10,verification_routes:{library:3,exact_cache:1,local:2,model:1,unconfirmed:2,unknown:1}};
+ const html=renderToStaticMarkup(e(Metrics,{metrics}));
+ assert.match(html,/Как подтверждены ответы/);
+ assert.match(html,/Проверенная библиотека: 3/);
+ assert.match(html,/Повторно использована проверка: 1/);
+ assert.match(html,/Локальные проверки: 2/);
+ assert.match(html,/Проверка моделью: 1/);
+ assert.match(html,/Не подтверждено: 2/);
+ assert.match(html,/Способ не указан: 1/);
+ assert.match(html,/не число запросов к ИИ/);
+ assert.doesNotMatch(renderToStaticMarkup(e(Metrics,{metrics:{measured_drafts:0,verification_routes:{}}})),/Как подтверждены ответы/);
+});

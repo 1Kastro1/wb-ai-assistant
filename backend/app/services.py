@@ -1139,7 +1139,11 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     if fast_only and not learned and (edited or not local_positive):
         raise FastPathUnavailable('Нужна дополнительная проверка правил')
     rule_candidates = []
-    for offset in range(3):
+    # On a first preparation the selected library/positive/scoped template
+    # already overrides all these rule candidates below. Do not generate and
+    # score three unused alternatives. Explicit regeneration keeps its old path.
+    preselected = not initial_draft and bool(learned or edited or shared or local_positive)
+    for offset in range(0 if preselected else 3):
         candidate = rule_reply(review, product, generation_revision + offset, verified_facts)
         if candidate and initial_draft and not specific_case and review.risk == 'NORMAL':
             # Some fact-bound scenarios have one immutable instruction body.
@@ -1236,10 +1240,16 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         from .model_context import draft_messages
         from .reply_policy import generation_policy
         from .owner_reply_policy import context_constraints
+        message = buyer_message(review)
+        analysis = analyze_customer_message(message, review.rating)
+        # The complete message is already a top-level field. Do not send it
+        # twice; retain every other analysis field and all verified evidence.
+        analysis.pop('buyer_text', None)
+        style = context_constraints(memories, review)
         messages = draft_messages(generation_policy(), {
-            'buyer_message': buyer_message(review), 'internal_analysis': analyze_customer_message(buyer_message(review), review.rating),
+            'buyer_message': message, 'internal_analysis': analysis,
             'detected_intent': intent, 'rating': review.rating, 'product': product.name,
-            'required_style': {key: context_constraints(memories, review)[key] for key in ('greeting','greetings','signature')},
+            'required_style': {key: style[key] for key in ('greeting','greetings','signature')},
             'previous_draft': initial_draft.text if initial_draft else '',
             'previous_quality_issues': (previous_quality or {}).get('issues', []),
             'owner_edit_instruction': instruction}, context_memories, facts)

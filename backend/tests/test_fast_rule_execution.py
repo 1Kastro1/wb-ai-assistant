@@ -256,3 +256,69 @@ def test_positive_eligibility_matches_certified_context_exclusions(monkeypatch):
     assert answer
     _, quality = asyncio.run(enforce_owner_rules(answer,review,product,rules,[],lambda _: {'passed':True},allow_fast_positive=True))
     assert quality['verification_method'] == 'local_positive'
+
+
+@pytest.mark.parametrize('message', ['Всё замечательно!', 'Всем довольна.', 'Товар понравился', 'Спасибо за товар'])
+def test_new_complete_praise_variants_use_existing_certified_route(monkeypatch, approved, message):
+    from app.integrations import ollama
+    judge = AsyncMock(side_effect=AssertionError('Certified praise must stay local'))
+    monkeypatch.setattr(ollama, 'structured', judge)
+    row, product = example()
+    row.text = message
+    answer = execution.positive_template(row, approved, product=product)
+    assert answer
+    _, verdict = asyncio.run(enforce_owner_rules(answer, row, product, approved, [],
+        lambda _: {'passed':True}, allow_fast_positive=True, local_only=True))
+    assert verdict['verification_method'] == 'local_positive' and verdict['passed']
+    assert execution.positive_template(row, [*approved, UNKNOWN], product=product) is None
+    judge.assert_not_awaited()
+
+
+@pytest.mark.parametrize('message,sections,rating', [
+    ('Всё замечательно, но товар сломан', {}, 5),
+    ('Товар понравился?', {}, 5),
+    ('Покупкой доволен', {}, 2),
+    ('Всем доволен', {'supplement':'Товар перестал работать'}, 5),
+    ('Всем доволен', {'_context_pending':'linked-review'}, 5),
+    ('', {'_context_pending':'linked-review'}, 5),
+    ('', {'disadvantages':'Товар повреждён'}, 5),
+])
+def test_fast_praise_does_not_hide_unresolved_or_additional_context(approved, message, sections, rating):
+    row, product = example()
+    row.text, row.sections, row.rating = message, sections, rating
+    assert execution.positive_template(row, approved, product=product) is None
+    assert not execution.empty_positive(row)
+
+
+@pytest.mark.parametrize('extra', [
+    {'technical_error':True},
+    {'violations':['Обнаружено нарушение']},
+    {'continuation':True},
+    {'semantic_groups':3,'verified_groups':2},
+    {'checked':1},
+])
+def test_invalid_or_partial_verdict_is_not_reused(extra):
+    result = {'checked':True,'passed':True,'issues':[],**extra}
+    execution.remember_verdict('partial', 'Спасибо за отзыв!', result)
+    assert not execution.complete_verdict(result)
+    assert execution.cached_verdict('partial') is None
+
+
+def test_exact_checker_cache_is_bound_to_full_sections_and_identity(monkeypatch):
+    from app.integrations import ollama
+    judge = AsyncMock(return_value=dict(PASS))
+    monkeypatch.setattr(ollama, 'structured', judge)
+    row, product = example()
+    row.text = 'На удивление хороший аромат'
+    row.sections = {}
+    async def verify():
+        return (await enforce_owner_rules('Добрый день! Спасибо за отзыв.', row, product, [UNKNOWN], [],
+            lambda _: {'passed':True}))[1]
+    assert not asyncio.run(verify())['cache_hit']
+    assert asyncio.run(verify())['cache_hit']
+    row.sections = {'supplement':'Дополнение покупателя'}
+    assert not asyncio.run(verify())['cache_hit']
+    row.buyer_name = 'Тестовое имя'
+    assert not asyncio.run(verify())['cache_hit']
+    assert asyncio.run(verify())['cache_hit']
+    assert judge.await_count == 3

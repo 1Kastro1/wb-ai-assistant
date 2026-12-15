@@ -33,9 +33,31 @@ def phase_stats(values):
             'p95_seconds': round(values[ceil(len(values) * .95) - 1], 2) if values else None}
 
 
+def verification_route(quality):
+    """Describe the stored final rule verdict, not a count of model requests."""
+    from .rule_execution import complete_verdict
+    proof = quality.get('owner_rules')
+    if not isinstance(proof, dict) or not proof:
+        return 'unknown'
+    if quality.get('passed') is not True or not complete_verdict(proof):
+        return 'unconfirmed'
+    method = proof.get('verification_method')
+    if method in ('learned_exact_context', 'learned_equivalent_context', 'learned_positive_group'):
+        return 'library'
+    if method == 'exact_input_cache':
+        return 'exact_cache'
+    if method == 'model':
+        return 'model'
+    if isinstance(method, str) and method.startswith('local_'):
+        return 'local'
+    return 'unknown'
+
+
 def timing_summary(qualities, jobs):
-    timings = [value['timing'] for value in qualities if isinstance(value, dict)
-               and isinstance(value.get('timing'), dict) and value['timing']]
+    measured = [value for value in qualities if isinstance(value, dict)
+                and isinstance(value.get('timing'), dict) and value['timing']]
+    timings = [value['timing'] for value in measured]
+    verification_routes = Counter(verification_route(value) for value in measured)
     routes = Counter(value.get('route', 'rules') for value in timings
                      if isinstance(value.get('route', 'rules'), str))
     reasons = Counter(value['fallback_reason'] for value in timings
@@ -61,7 +83,8 @@ def timing_summary(qualities, jobs):
             'model_samples': phases['model']['samples'],
             'phase_stats': phases,
             'failed_jobs': sum(item.get('status') == 'failed' for item in jobs),
-            'routes': dict(routes), 'fallback_reasons': dict(reasons)}
+            'routes': dict(routes), 'verification_routes': dict(verification_routes),
+            'fallback_reasons': dict(reasons)}
 
 
 def generation_metrics(db, store_id):

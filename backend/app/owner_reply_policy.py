@@ -10,7 +10,7 @@ from time import monotonic, time
 from .plain_text import plain_text
 from .safety import mask_vin, validate_reply
 from .reply_policy import has_redundant_clarification, remove_redundant_clarification, analyze_customer_message, missing_complaints, COMPLAINT_LABELS
-from .rule_execution import select_rules, positive_template, audited_case_template, verified_positive_reply, verification_key, cached_verdict, remember_verdict
+from .rule_execution import select_rules, positive_template, audited_case_template, verified_positive_reply, verification_key, rule_check_cache_key, cached_verdict, remember_verdict
 
 
 QUOTED = r'[«“"\u2018\u2019]([^»”"\u2018\u2019\n]{1,200})[»”"\u2018\u2019]'
@@ -238,7 +238,7 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
     a style model. No rule can turn itself into verified product/catalog evidence.
     """
     from .integrations import ollama
-    from .review_context import buyer_message, context_proof, needs_context_check
+    from .review_context import buyer_message, context_proof, context_current, needs_context_check
     check_started = monotonic()
     adjusted, applied = (reply, []) if check_only else apply_local_preferences(reply, review, rules, style_only=protected)
     if not check_only:
@@ -311,11 +311,14 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
         raise FastPathUnavailable('Нужна дополнительная проверка правил')
     if (semantic or verify_context) and not protected and not result['issues']:
         from .model_router import ModelRouter
-        key = verification_key(adjusted, review, product, rules, facts, instruction, ModelRouter().choose('OWNER_RULES'))
+        key = rule_check_cache_key(adjusted, review, product, rules, facts, instruction,
+                                   ModelRouter().choose('OWNER_RULES'), verify_context=verify_context)
         cached = cached_verdict(key)
         if cached:
             value, verdict = cached
-            if (not check_only or value == reply) and validate_reply(mask_vin(value)) == value and not local_issues(value, rules, review) and assess(value)['passed']:
+            if ((not check_only or value == reply) and (not verify_context or context_current(review, value, verdict))
+                    and validate_reply(mask_vin(value)) == value and not local_issues(value, rules, review)
+                    and assess(value)['passed']):
                 verdict.update(cache_hit=True, verification_method='exact_input_cache',
                                reused_check_seconds=verdict.get('verification_seconds', 0),
                                verification_seconds=round(monotonic() - check_started, 4))
