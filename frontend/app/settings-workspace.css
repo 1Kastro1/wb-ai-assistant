@@ -186,3 +186,10 @@
   .shell .settings-workspace .settings-navigation,
   .shell .settings-workspace .settings-navigation:not(:has(button:nth-child(3))) {grid-template-columns:minmax(0,1fr)}
 }
+
+
+.server-diagnostics .server-request-metrics{margin-top:14px;min-width:0}
+.server-diagnostics .request-metrics-scroll{overflow-x:auto;max-width:100%}
+.server-diagnostics .request-metrics-scroll table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums}
+.server-diagnostics .request-metrics-scroll th,.server-diagnostics .request-metrics-scroll td{padding:9px 10px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
+.server-diagnostics .request-metrics-scroll th[scope="row"]{font-weight:500}
