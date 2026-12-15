@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createDraftAutosaver,acquireDraftAutosaver} from '../app/draft-autosave.mjs';
 import {startSelectedDrafts} from '../app/batch-job.mjs';
 import {workspaceResources,createWorkspaceLoader,readViewPreferences} from '../app/workspace-data.mjs';
@@ -30,8 +31,13 @@ test('text review filter survives reopening a store',()=>{const saved=readViewPr
 test('home loads the combined server overview instead of selected-store analytics',()=>{
  const owner=workspaceResources({page:'Главная',owner:true}).map(([,path])=>path);
  const member=workspaceResources({page:'Главная',owner:false}).map(([,path])=>path);
- assert(owner.includes('/system/status?scope=all'));
- assert(member.includes('/system/status'));
+ // The independently mounted server panel owns the only Home status read.
+ // Verify its all-market owner / selected-store member routes and ensure
+ // the generic workspace loader cannot initiate a duplicate status query.
+ const operations=readFileSync(new URL('../app/OperationsCenter.tsx',import.meta.url),'utf8');
+ assert.match(operations,/load:\(\)=>api\(allMarkets\?'\/system\/status\?scope=all&compact=true':'\/system\/status\?compact=true'/);
+ assert(!owner.some(path=>path.startsWith('/system/status')));
+ assert(!member.some(path=>path.startsWith('/system/status')));
  // Home must not issue analytics queries, regardless of period.
  const isAnalytics=path=>['/analytics','/analytics/marketplaces','/quality-report'].includes(path.split('?')[0]);
  assert(!owner.some(isAnalytics));
