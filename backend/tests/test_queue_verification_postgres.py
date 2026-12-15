@@ -9,7 +9,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 from app.db import Base, Product, Review, Draft, Job
 from app.draft_audit import automatic_check_condition
-from app.queue_policy import next_job, queue_ordering
+from app.queue_policy import next_job, queue_ordering, targeted_background
 
 
 @unittest.skipUnless(os.environ.get('WB_POSTGRES_TEST') == '1', 'Disposable PostgreSQL required')
@@ -124,6 +124,15 @@ class QueueVerificationPostgres(unittest.TestCase):
         try:
             with sessionmaker(engine)() as db:
                 assert_fresh_review_generation_rotation(self, db)
+                db.rollback()
+        finally:
+            engine.dispose()
+
+    def test_large_targeted_backlog_yields_to_overdue_peers(self):
+        engine = self.engine()
+        try:
+            with sessionmaker(engine)() as db:
+                assert_targeted_rotation(self, db)
                 db.rollback()
         finally:
             engine.dispose()
@@ -306,3 +315,98 @@ def assert_fresh_review_generation_rotation(test, db):
     test.assertEqual(pick(), recent.id)
     test.assertEqual(archive.result['checkpoint'], {'processed': 25})
     test.assertEqual(recheck.result['checkpoint'], {'processed': 25})
+
+
+def assert_targeted_rotation(test, db):
+    prefix = 'targeted-fair-' + uuid4().hex
+    current = datetime.now(timezone.utc)
+    def stamp(minutes):
+        return (current - timedelta(minutes=minutes)).isoformat()
+
+    def add(name, kind, minutes, flags=None, **fields):
+        row = Job(id=prefix+name, kind=kind, created_at=stamp(minutes),
+                  result={'account_id':prefix, **(flags or {})}, **fields)
+        db.add(row)
+        return row
+
+    def target(name, minutes, **flags):
+        return add(name, 'draft_recheck', minutes, {
+            'target_revision': 5, 'retry_draft_id':prefix+'draft-'+name,
+            'check_only':True, 'draft_ids':[prefix+'draft-'+name],
+            **flags})
+
+    targets = [target('old-%04d' % i, 1000-i) for i in range(128)]
+    imports = [add('reviews', 'reviews', 40, {'checkpoint':{'processed':100}}),
+               add('questions', 'questions', 30)]
+    minion = add('minion', 'review_minion', 20)
+    send = add('reconcile', 'publication_reconcile', 10)
+    db.flush()
+    pick = lambda: next_job(db, account_ids=[prefix]).id
+    original = dict(targets[0].result)
+    test.assertEqual(pick(), targets[0].id)
+    targets[0].status = 'completed'
+    targets[0].result = {**original, 'last_served_at': current.isoformat()}
+    db.flush()
+
+    # Each overdue peer receives a turn while a recent targeted check exists.
+    # Ordinary jobs retain their existing priority order.
+    peers = {j.id:j for j in [*imports,minion,send]}
+    for _ in range(len(peers)):
+        winner = pick()
+        test.assertIn(winner, peers)
+        row = peers.pop(winner)
+        row.result = {**row.result, 'last_served_at':current.isoformat()}
+        db.flush()
+    # With no overdue peers, don't idle or delay remaining targeted work.
+    test.assertEqual(pick(), targets[1].id)
+    test.assertEqual(imports[0].result['checkpoint'], {'processed':100})
+    test.assertEqual(targets[0].result['draft_ids'], original['draft_ids'])
+    test.assertEqual(targets[1].result['target_revision'], 5)
+
+    # A new overdue peer cannot suspend the archive indefinitely: after
+    # the time window expires, the old target receives another normal turn.
+    imports[0].result = {**imports[0].result,'last_served_at':stamp(20)}
+    targets[0].result = {**original, 'last_served_at':stamp(2)}
+    db.flush()
+    test.assertEqual(pick(), targets[1].id)
+
+    # Backoff or cancellation of the peer cannot suppress the targeted lane.
+    targets[0].result = {**original,'last_served_at':current.isoformat()}
+    imports[0].result = {**imports[0].result,'retry_at':current.timestamp()+3600}
+    db.flush()
+    test.assertEqual(pick(), targets[1].id)
+    imports[0].result = {**imports[0].result,'retry_at':0}
+    imports[0].cancel_requested = True
+    db.flush()
+    test.assertEqual(pick(), targets[1].id)
+
+    # Manual requests, confirmed repairs and streaming scans are not ordinary
+    # targeted checks even when they happen to have a target revision.
+    exceptional = [target('manual', 2000, manual_check=True),
+                   target('repair', 2000, repair_revision=5),
+                   target('scan', 2000, policy_scan=True),
+                   target('regenerate', 2000, policy_regeneration=True),
+                   target('positive', 2000, positive_recheck=True),
+                   target('context', 2000, context_guidance_repair=True)]
+    db.flush()
+    eligible = set(db.scalars(select(Job.id).where(Job.id.startswith(prefix),
+                                                   targeted_background(Job))))
+    test.assertEqual(eligible, {j.id for j in targets})
+    test.assertTrue(all(j.status == 'queued' for j in exceptional))
+    # The existing expedited positive-check band is intentionally unchanged.
+    for row in exceptional[1:]:
+        row.status = 'completed'
+    db.flush()
+    test.assertEqual(pick(), exceptional[0].id)
+
+
+class TargetedQueueFairnessSQLite(unittest.TestCase):
+    def test_large_targeted_backlog_yields_to_overdue_peers(self):
+        engine = create_engine('sqlite://')
+        try:
+            Job.__table__.create(engine)
+            with sessionmaker(engine)() as db:
+                assert_targeted_rotation(self, db)
+                db.rollback()
+        finally:
+            engine.dispose()
