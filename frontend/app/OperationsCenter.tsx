@@ -1,9 +1,11 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import dynamic from 'next/dynamic';
 import {api} from './client';
 import {createBackgroundPoller} from './background-work.mjs';
 import {serverWorkGroups,workStages,stageStatus,marketWorkStatus,minionStatus,lastMovement,relativeTime,marketReviewTotals} from './server-work.mjs';
 import './server-work.css';
+const QueueHistory=dynamic(()=>import('./QueueHistory'),{loading:()=> <p role="status">Загружаем журнал заданий…</p>});
 type Row=Record<string,any>;
 const providers:Row={wb:'Wildberries',yandex:'Яндекс Маркет',ozon:'Ozon'},marks:Row={wb:'W',yandex:'Я',ozon:'O'};
 const n=(v:any)=>Number(v||0).toLocaleString('ru-RU');
@@ -43,7 +45,7 @@ function MarketProcess({group,onAttention}:{group:Row;onAttention?:(id:string)=>
  </article>;
 }
 export default function OperationsCenter({refreshToken,allMarkets,onConnections,onAttention}:{refreshToken:number;allMarkets:boolean;onConnections:()=>void;onAttention?:(id:string)=>void}){
- const [data,setData]=useState<Row>({}),[error,setError]=useState(''),[page,setPage]=useState(0);
+ const [data,setData]=useState<Row>({}),[error,setError]=useState(''),[page,setPage]=useState(0),[showHistory,setShowHistory]=useState(false);
  const currentPoller=useRef<ReturnType<typeof createBackgroundPoller>|null>(null);
  useEffect(()=>{
   const poller=createBackgroundPoller({load:()=>api(allMarkets?'/system/status?scope=all&compact=true':'/system/status?compact=true','GET',undefined,60000),onValue:(v:Row)=>{setData(v);setError('')},onError:()=>setError('Не удалось обновить состояние сервера. Показаны последние полученные данные.'),isVisible:()=>!document.hidden,idleDelay:45000,errorDelay:90000});
@@ -71,6 +73,8 @@ export default function OperationsCenter({refreshToken,allMarkets,onConnections,
   {attention&&<button onClick={onConnections}>Открыть подключения и синхронизацию →</button>}
   <details className="work-technical"><summary>Технические подробности</summary>
    <div className="work-summary"><p>Расписание: {!known?'проверяем…':data.scheduler?.state==='error'?'нужна проверка':data.automation_enabled?'включено':'выключено'}.</p>{!allMarkets&&<>{data.generation_window&&<p>За {data.generation_window.window_minutes} мин. в выбранном магазине: {n(data.generation_window.saved)} обработано, {n(data.generation_window.verified)} прошли проверку.</p>}<p>Обновление отзывов: {currentSync?.toLocaleString('ru-RU')||'нет данных'}.</p></>}</div><p className="muted">Выполняются: {data.running_jobs||0} · в очереди: {data.queued_jobs||0} · отложены на повтор: {data.retry_jobs||0}</p>{typeof data.tasks_total==='number'&&data.tasks_total>tasks.length&&<p className="muted">Показано {n(tasks.length)} из {n(data.tasks_total)} задач. Это ограниченная диагностическая выборка; счётчики выше учитывают всю очередь. Порядок выборки не определяет запуск задач.</p>}<div className="work-technical-list">{tasks.slice(currentPage*5,currentPage*5+5).map((t:Row)=><div key={t.id}><b>{t.label}</b><small>{t.store_name} · {t.status==='running'?'Выполняется':t.retry_pending?'Отложено на автоматический повтор':t.wait_reason==='idle'?'Ожидает работы':t.wait_reason==='disabled'?'Выключено':'Ожидает очереди'}</small><p>{t.reason}</p>{t.retry_pending&&<p>Повтор не раньше {time(new Date(t.retry_at*1000).toISOString())}. Прогресс сохранён.</p>}<small>Обработано: {n(t.processed)}{t.total?' из '+n(t.total):''} · обновлено {time(t.updated_at)}</small></div>)}</div>{totalPages>1&&<div className="work-pagination"><button disabled={!currentPage} onClick={()=>setPage(currentPage-1)}>Назад</button><small>{currentPage+1} / {totalPages}</small><button disabled={currentPage>=totalPages-1} onClick={()=>setPage(currentPage+1)}>Далее</button></div>}
+  <div className="work-history-action"><button type="button" onClick={()=>setShowHistory(value=>!value)} aria-expanded={showHistory}>{showHistory?'Скрыть журнал заданий':'Открыть все задания и историю'}</button></div>
+  {showHistory&&<QueueHistory allMarkets={allMarkets} onClose={()=>setShowHistory(false)}/>}
   {(data.server_backup||data.restore_check)&&<details><summary>Резервная копия сервера</summary>{data.server_backup&&<p>{time(data.server_backup.created_at)} · {data.server_backup.size_mb} МБ · {data.server_backup.catalog_verified?'структура проверена':'ожидает проверки'}{Date.now()-Date.parse(data.server_backup.created_at)>48*3600*1000?' · копия старше двух суток':''}</p>}<p>{data.restore_check?'Пробное восстановление PostgreSQL: '+time(data.restore_check.tested_at)+' · '+data.restore_check.name:'Пробное восстановление PostgreSQL ещё не подтверждено.'}</p></details>}
   </details>
   <small className="work-observed">Обновлено: {known?time(data.observed_at):'загрузка…'}</small>

@@ -52,7 +52,7 @@ def test_background_requires_fresh_heartbeat_from_expected_release(client, monke
 def test_diagnostics_are_owner_only(client):
     response = client.get('/system/diagnostics')
     assert response.status_code == 200
-    assert set(response.json()) == {'observed_at','revision','resources','queue','health'}
+    assert set(response.json()) == {'observed_at','revision','resources','queue','health','request_metrics'}
     user = client.post('/users',json={'username':'diagnostic-member','display_name':'Test member',
                        'password':'temporary-password-123','position':'Менеджер WB'})
     assert user.status_code == 200

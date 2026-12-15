@@ -96,3 +96,11 @@
 .server-work .process-speed>span{font-size:11px;line-height:1.4;color:#687387;overflow-wrap:anywhere}
 .server-work .process-speed strong{font-size:14px;color:#40385e;font-variant-numeric:tabular-nums;white-space:nowrap}
 .server-work .process-speed small{grid-column:1 / -1;font-size:10px;color:#788196;overflow-wrap:anywhere}
+
+
+/* On-demand job pages reuse the existing technical list and pagination. */
+.server-work .work-history-action{margin:12px 0}
+.server-work .work-queue-history{border-top:1px solid var(--line);padding:14px 0;min-width:0}
+.server-work .work-queue-history .card-heading,.server-work .work-queue-controls{flex-wrap:wrap;gap:8px}
+.server-work .work-queue-history h4{margin:0 0 4px}
+.server-work .work-queue-history p{overflow-wrap:anywhere}

@@ -6,12 +6,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from .background_health import background_health
 from .config import DATA
 from .db import Job
 from .read_cache import cached_read
+from .request_latency import request_timings
 
 
 CGROUP = Path('/sys/fs/cgroup')
@@ -70,11 +71,13 @@ def queue_snapshot(db, current):
     due = (Job.status == 'queued') & active & (
         func.coalesce(Job.result['retry_at'].as_float(), 0) <= current.timestamp())
     last_served = func.coalesce(Job.result['last_served_at'].as_string(), Job.created_at)
-    count, oldest = db.execute(select(func.count(), func.min(last_served)).select_from(Job).where(due)).one()
-    running = db.scalar(select(func.count()).select_from(Job).where(Job.status == 'running', active))
-    deferred = db.scalar(select(func.count()).select_from(Job).where(
-        Job.status == 'queued', active,
-        func.coalesce(Job.result['retry_at'].as_float(), 0) > current.timestamp()))
+    count, oldest, running, deferred = db.execute(select(
+        func.sum(case((due, 1), else_=0)),
+        func.min(case((due, last_served))),
+        func.sum(case((Job.status == 'running', 1), else_=0)),
+        func.sum(case(((Job.status == 'queued') &
+            (func.coalesce(Job.result['retry_at'].as_float(), 0) > current.timestamp()), 1), else_=0))
+    ).select_from(Job).where(active, Job.status.in_(('queued', 'running')))).one()
     return {'ready_jobs': count or 0, 'running_jobs': running or 0, 'deferred_jobs': deferred or 0,
             'oldest_ready_age_seconds': seconds_since(oldest, current) if count else None}
 
@@ -96,6 +99,7 @@ def diagnostics_router(owner, database):
 
     @router.get('/diagnostics')
     def diagnostics(auth: dict = Depends(owner), db=Depends(database)):
-        return cached_read(db, ('server-diagnostics-v1',), lambda: snapshot(db), seconds=5)
+        return {**cached_read(db, ('server-diagnostics-v1',), lambda: snapshot(db), seconds=5),
+                'request_metrics': request_timings.snapshot()}
 
     return router

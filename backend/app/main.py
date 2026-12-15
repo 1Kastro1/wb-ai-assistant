@@ -43,6 +43,7 @@ from . import voice
 from .activity_history import activity_page, rule_details
 from .generation_monitor import generation_metrics
 from .read_cache import cached_read, clear_reads
+from .request_latency import ROUTES as TIMED_READ_ROUTES, request_timings
 from . import notification_center
 from .process_lock import ProcessLock
 from .batch_processing import cancellable_batch
@@ -163,6 +164,23 @@ async def boundary(request, call_next):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy'] = 'no-referrer'
     return response
+
+
+@app.middleware('http')
+async def measure_workspace_reads(request, call_next):
+    # Only a fixed route allowlist: never record query parameters, identifiers,
+    # headers, user identity, request bodies or responses.
+    route = request.url.path
+    if request.method != 'GET' or route not in TIMED_READ_ROUTES:
+        return await call_next(request)
+    started = time.perf_counter()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        request_timings.record(route, (time.perf_counter() - started) * 1000, status)
 
 
 @app.exception_handler(ValueError)
@@ -705,6 +723,15 @@ def system_status(auth: AUTH, db: DB, scope: Literal['selected', 'all'] = 'selec
         'startup_recovery': SQLITE_STARTUP_HEALTH,
         **({} if compact else {'notifications_unread': sum(not item['read'] for item in notification_center.active_items(db, auth['user_id']))}),
     }
+
+
+@app.get('/system/queue-page')
+def inspect_queue(auth: AUTH, db: DB, scope: Literal['selected', 'all'] = 'selected',
+                  view: Literal['active', 'history'] = 'active',
+                  offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=50)):
+    from .queue_inspection import queue_page
+    return queue_page(db, auth, active_store(db, auth),
+                      all_stores=scope == 'all', view=view, offset=offset, limit=limit)
 
 
 class Modes(Payload):
