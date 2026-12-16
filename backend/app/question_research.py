@@ -22,7 +22,7 @@ from .vehicle_identifiers import vehicle_identifiers
 from .verified_instructions import manufacturer_articles, instruction_catalog, matching_instructions
 from .reviewed_knowledge import knowledge_catalog, matching_knowledge
 
-VERSION = 'official-question-v2'
+VERSION = 'official-question-v3'
 MAX_BYTES = 1024 * 1024
 MAX_PAGES = 4
 MAX_PRODUCT_QUERIES = 3
@@ -35,6 +35,7 @@ MODEL = 'question-web-1.0'
 FLUID = re.compile(r'моторн\w*\s+масл|масл\w*\s+моторн|engine oil|антифриз|охлаждающ\w*\s+жидкост|coolant|трансмиссионн\w*\s+масл|atf\b|cvtf\b', re.I)
 COOLANT = re.compile(r'антифриз|охлаждающ\w*\s+жидкост|coolant', re.I)
 TECHNICAL = re.compile(r'подойд|подходит|совмест|можно ли|можно.*(?:нанос|мыть|чист|использ|залив)|поможет|очист|отмы|удал[ия]|поверхност|пятн|как.*(?:использ|примен|нанос|развод|установ|откр|работ|мыть|чист)|сколько.*(?:держ|выдерж|ждать)|чем.*отлич|какой.*(?:допуск|вязкост|материал)|куда.*(?:постав|установ|размест)|где.*(?:постав|установ|размест)|аромат.*(?:распростран|сильн)|запах.*(?:распростран|сильн)', re.I)
+USAGE_QUESTION = re.compile(r'снима\w*|снять|срыва\w*|сорвать|вскры\w*|распечата\w*|откле\w*|пленк\w*|мембран\w*|защит\w*|с обеих сторон|с двух сторон|крышк\w*|хран\w*|температур\w*|расход\w*|состав\w*|размер\w*|объ[её]м\w*', re.I)
 CLEANER = re.compile(r'очистител|очищающ|полирол|автошампун|шампун|обезжиривател|cleaner|profoam|scotch remover', re.I)
 PART = re.compile(r'фильтр|колодк|свеч|амортиз|подшип|рычаг|радиатор|стартер|генератор|суппорт|сцеплен|катушк|сошк|рулев|наконечник|шаров|тормозной диск', re.I)
 EXCLUDE = re.compile(r'достав|возврат|гаранти|оплат|цен[ауе]|поступлен|в наличии|в комплекте|комплектуется|подделк|оригинальност|срок годност|дат[ауеы].*(?:выпуска|производства)|серийн', re.I)
@@ -119,7 +120,7 @@ def kind(question, product):
     name = (product.name or '') + ' ' + (product.category or '')
     if FLUID.search(name) and vehicle_identifiers(question.text):
         return 'fluid'
-    if EXCLUDE.search(text) or not TECHNICAL.search(text):
+    if EXCLUDE.search(text) or not (TECHNICAL.search(text) or USAGE_QUESTION.search(text)):
         return ''
     if FLUID.search(name) and re.search(r'подойд|подходит|совмест|залив|для.*(?:авто|машин|двигател)|\b(?:toyota|mazda|kia|hyundai|mitsubishi|тойота|мазда|киа|хендай|митсубиси)\b',text):
         return 'fluid'
@@ -251,6 +252,8 @@ async def discover(db, query, domains):
 def product_queries(product, article, topic, question_text):
     base = '"' + str(product.brand) + '" "' + article + '"'
     topics = []
+    if re.search(r'снима|снять|вскры|распечата|откле|пленк|мембран|защит|сторон|крышк', question_text or '', re.I):
+        topics.append('opening seal lid both sides instructions FAQ')
     for pattern, phrase in (
         (r'пластик|кож|ткан|стекл|резин|поверхност', 'surface material compatibility restrictions'),
         (r'развод|пропорц|концентрац', 'dilution mixing ratio'),
