@@ -40,6 +40,16 @@ class ResearchTests(unittest.TestCase):
                          product('Колодки тормозные',category='Колодки')),'')
         self.assertEqual(research.kind(question('Когда будет доставка?'),oil),'')
 
+    def test_packaging_questions_use_official_research_without_leaking_text(self):
+        p = product('Меловой ароматизатор EIKOSHA A85', 'EIKOSHA', 'A85', 'Ароматизаторы')
+        q = question('Снимать защиту с обеих сторон сразу? Иван 123456789')
+        self.assertEqual(research.kind(q, p), 'product')
+        queries = research.product_queries(p, 'A85', 'product', q.text)
+        self.assertIn('opening seal lid both sides', queries[0])
+        self.assertLessEqual(len(queries), 3)
+        self.assertTrue(all('Иван' not in x and '123456789' not in x for x in queries))
+        self.assertEqual(research.kind(question('Когда будет доставка?'), p), '')
+
     def test_profile_only_uses_known_model_and_missing_vehicle_details(self):
         profile=research.vehicle_profile('Подойдет ли масло для Toyota Camry 2018 2AR-FE, Япония?')
         self.assertTrue(profile['complete'], profile)
