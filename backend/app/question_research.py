@@ -22,10 +22,11 @@ from .vehicle_identifiers import vehicle_identifiers
 from .verified_instructions import manufacturer_articles, instruction_catalog, matching_instructions
 from .reviewed_knowledge import knowledge_catalog, matching_knowledge
 
-VERSION = 'official-question-v1'
+VERSION = 'official-question-v2'
 MAX_BYTES = 1024 * 1024
 MAX_PAGES = 4
-SEARCH_SECONDS = 18
+MAX_PRODUCT_QUERIES = 3
+SEARCH_SECONDS = 75
 TTL = 7 * 86400
 RETRY_SECONDS = 600
 LIMIT = asyncio.Semaphore(2)
@@ -246,6 +247,25 @@ async def discover(db, query, domains):
     return list(dict.fromkeys(url for value in urls if (url := allowed_url(value,domains))))[:MAX_PAGES]
 
 
+# Only fixed topic phrases leave the server; never forward buyer text.
+def product_queries(product, article, topic, question_text):
+    base = '"' + str(product.brand) + '" "' + article + '"'
+    topics = []
+    for pattern, phrase in (
+        (r'пластик|кож|ткан|стекл|резин|поверхност', 'surface material compatibility restrictions'),
+        (r'развод|пропорц|концентрац', 'dilution mixing ratio'),
+        (r'сколько|выдерж|ждать|время', 'application dwell time'),
+        (r'нанос|примен|использ|мыть|чист|пятн', 'directions for use cleaning precautions'),
+        (r'откр|установ|размест|постав|аромат|запах', 'installation placement usage instructions'),
+    ):
+        if re.search(pattern, question_text or '', re.I):
+            topics.append(phrase)
+    queries = [base + ' ' + phrase for phrase in topics[:1]]
+    queries.extend([base + ' ' + TOPICS.get(topic, TOPICS['product']),
+                    base + ' instructions manual FAQ'])
+    return list(dict.fromkeys(queries))[:MAX_PRODUCT_QUERIES]
+
+
 def text_key(value):
     return re.sub(r'[^A-ZА-ЯЁ0-9]','',str(value or '').upper())
 
@@ -393,16 +413,24 @@ async def collect(db,question,product,topic,profile):
     if len({text_key(a) for a in articles})==1 and domains:
         article=sorted(articles)[0]
         if re.fullmatch(r'[A-Za-zА-Яа-яЁё0-9 ._/-]{3,48}',article) and not vehicle_identifiers(article):
-            urls=await discover(db,'"'+str(product.brand)+'" "'+article+'" '+TOPICS.get(topic,TOPICS['product']),domains)
-            for url in urls[:3]:
-                page=await read_page(url,domains)
-                if page and product_page(page,product,article):
-                    snippet=excerpt(page,topic,question.text)
-                    if snippet:
-                        facts.append({'source':page['source'],'text':snippet,'kind':'official_page',
-                                      'scope':'product','title':page['title'],'source_checked_at':now(),
-                                      'verification_status':'VERIFIED','source_type':'manufacturer'})
-                    if len(facts)>=2:break
+            seen = set()
+            for query in product_queries(product, article, topic, question.text):
+                urls = await discover(db, query, domains)
+                for url in urls[:3]:
+                    if url in seen:
+                        continue
+                    seen.add(url)
+                    page = await read_page(url, domains)
+                    if page and product_page(page, product, article):
+                        snippet = excerpt(page, topic, question.text)
+                        if snippet:
+                            facts.append({'source':page['source'],'text':snippet,'kind':'official_page',
+                                          'scope':'product','title':page['title'],'source_checked_at':now(),
+                                          'verification_status':'VERIFIED','source_type':'manufacturer'})
+                    if len(facts) >= 2:
+                        break
+                if len(facts) >= 2:
+                    break
     if topic=='fluid' and profile.get('complete'):
         domains=profile['domains']
         query=' '.join(profile.get(k,'') for k in ('make','model','year','engine','market'))+' owner manual engine oil coolant specifications'
@@ -484,7 +512,7 @@ async def prepare(db,question,product,topic):
     question_words={w[:5] for w in re.findall(r'[а-яё]{5,}',question.text.casefold())
                     if w[:5] not in {'здрав','добры','пожал','подск','можно','товар','средс','подой','исполь'}}
     relevant=any(word in combined for word in question_words)
-    if topic=='fluid' or not facts or not relevant:
+    if topic in ('fluid', 'cleaner', 'product') or not facts or not relevant:
         try:
             async with asyncio.timeout(SEARCH_SECONDS):
                 async with LIMIT:
