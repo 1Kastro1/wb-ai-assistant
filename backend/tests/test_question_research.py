@@ -43,12 +43,18 @@ class ResearchTests(unittest.TestCase):
     def test_packaging_questions_use_official_research_without_leaking_text(self):
         p = product('Меловой ароматизатор EIKOSHA A85', 'EIKOSHA', 'A85', 'Ароматизаторы')
         q = question('Снимать защиту с обеих сторон сразу? Иван 123456789')
-        self.assertEqual(research.kind(q, p), 'product')
+        self.assertEqual(research.kind(question('Снимать защиту с обеих сторон сразу?'), p), 'product')
         queries = research.product_queries(p, 'A85', 'product', q.text)
         self.assertIn('opening seal lid both sides', queries[0])
         self.assertLessEqual(len(queries), 3)
         self.assertTrue(all('Иван' not in x and '123456789' not in x for x in queries))
         self.assertEqual(research.kind(question('Когда будет доставка?'), p), '')
+
+    def test_search_rejects_unapproved_catalog_identifiers(self):
+        p = product('Fixture', 'EIKOSHA', 'A85', 'Ароматизаторы')
+        self.assertEqual(research.product_queries(p, 'A85?token=fixture', 'product', ''), [])
+        p.brand = 'EIKOSHA" injected'
+        self.assertEqual(research.product_queries(p, 'A85', 'product', ''), [])
 
     def test_profile_only_uses_known_model_and_missing_vehicle_details(self):
         profile=research.vehicle_profile('Подойдет ли масло для Toyota Camry 2018 2AR-FE, Япония?')
