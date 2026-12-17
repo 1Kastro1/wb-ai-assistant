@@ -153,11 +153,29 @@ def backfill_suggestions(db):
     return count
 
 
+def publication_wait():
+    """Project the current delivery state without changing the audit or clearing a reservation."""
+    from sqlalchemy import and_, literal
+    from .db import Publication
+    from .publication_reconciliation import KIND, PENDING
+    row = ReviewLibraryAuditRow
+    pending = select(Publication.id).join(Review, Review.id == Publication.review_id).join(
+        Job, Job.id == literal(KIND + ':') + Review.wb_account_id).where(
+        Publication.review_id == row.review_id, Publication.status.in_(PENDING),
+        Job.kind == KIND, Job.status.in_(('queued', 'running')), Job.cancel_requested == False
+    ).correlate(row).exists()
+    return and_(row.status == 'attention',
+                func.coalesce(row.issues[0].as_string(), '') == 'Сохранён статус публикации; требуется личная сверка',
+                pending)
+
+
 def counts(db, job_id):
     values = dict(db.execute(select(ReviewLibraryAuditRow.status, func.count()).where(
         ReviewLibraryAuditRow.job_id == job_id).group_by(ReviewLibraryAuditRow.status)).all())
     verified = sum(values.get(key, 0) for key in ('verified', 'verified_reference'))
-    return {'verified': verified, 'attention': values.get('attention', 0),
+    waiting = db.scalar(select(func.count()).select_from(ReviewLibraryAuditRow).where(
+        ReviewLibraryAuditRow.job_id == job_id, publication_wait())) or 0
+    return {'verified': verified, 'attention': values.get('attention', 0) - waiting, 'reconciling': waiting,
         'retry': values.get('retry', 0), 'blocked': values.get('blocked', 0),
         'technical_stopped':values.get('technical_attention',0),
         'checked': verified + values.get('attention', 0) + values.get('removed', 0)+values.get('technical_attention',0)}
@@ -168,17 +186,22 @@ def cases(db, view='attention', offset=0, limit=20):
     if not job:
         return {'items': [], 'total': 0, 'offset': offset, 'limit': limit}
     states = {'attention': ('attention',), 'retry': ('retry', 'blocked','technical_attention'),
-              'verified': ('verified', 'verified_reference'), 'history': ()}[view]
-    query = select(ReviewLibraryAuditRow, Review, Product, Draft).join(Review, Review.id == ReviewLibraryAuditRow.review_id)
+              'verified': ('verified', 'verified_reference'), 'reconciling': ('attention',), 'history': ()}[view]
+    waiting = publication_wait()
+    query = select(ReviewLibraryAuditRow, Review, Product, Draft, waiting).join(Review, Review.id == ReviewLibraryAuditRow.review_id)
     query = query.outerjoin(Product, Product.id == Review.product_id).outerjoin(Draft, Draft.review_id == Review.id)
     query = query.where(ReviewLibraryAuditRow.job_id == job.id)
     if states:
         query = query.where(ReviewLibraryAuditRow.status.in_(states))
+    if view == 'attention':
+        query = query.where(~waiting)
+    if view == 'reconciling':
+        query = query.where(waiting)
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = db.execute(query.order_by(ReviewLibraryAuditRow.updated_at.desc(), ReviewLibraryAuditRow.review_id)
         .offset(offset).limit(limit)).all()
     items = []
-    for row, review, product, draft in rows:
+    for row, review, product, draft, pending in rows:
         instructions = guidance(row.issues)
         mid = 'case-rule-' + hashlib.sha256((review.product_id + ':' + '\n'.join(instructions)).encode()).hexdigest()[:28]
         rule = None
@@ -190,7 +213,9 @@ def cases(db, view='attention', offset=0, limit=20):
         items.append({'review_id': review.id, 'store_id': review.wb_account_id, 'marketplace': review.marketplace,
             'product': product.name if product else 'Товар не найден', 'review_text': review.text, 'rating': review.rating,
             'answer': review.existing_answer if review.is_answered else draft.text if draft else '',
-            'status': row.status, 'category': 'technical' if row.status=='technical_attention' else category(row.issues), 'issues': row.issues,
+            'status': 'reconciling' if pending else row.status,
+            'category': 'technical' if row.status=='technical_attention' else category(row.issues),
+            'issues': ['Площадка пока не подтвердила публикацию. Ассистент сверяет статус автоматически.'] if pending else row.issues,
             'attempts': row.attempts, 'retry_at': row.retry_at, 'updated_at': row.updated_at,
             'suggestion': {'id': rule.id, 'text': rule.text, 'scope': rule.scope, 'enabled': rule.enabled} if rule else None})
     return {'items': items, 'total': total, 'offset': offset, 'limit': limit}

@@ -11,8 +11,9 @@ DENSO_WIPERS = 'https://www.denso-am.eu/news/wiper-blade-troubleshooting-from-de
 
 def specific_review_case(review, product):
     from .brake_feedback import case as brake_case
+    from .praise_feedback import case as praise_case
     from .review_context import buyer_message, review_details
-    matched = brake_case(review, product)
+    matched = praise_case(review, product) or brake_case(review, product)
     if matched:return matched
     message = buyer_message(review)
     text = ' '.join(message.lower().replace('ё', 'е').split())

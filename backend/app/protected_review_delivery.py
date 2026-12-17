@@ -27,6 +27,12 @@ def canonical(review, product, rules):
         return None
     raw = None
     if review.risk == 'NORMAL' and not review.manual and review.safety_critical:
+        # This lane permits only the fact-free thank-you for first impressions.
+        # Supply-chain claims and technical advice cannot use this path.
+        from .praise_feedback import template as praise_template
+        praise = praise_template(review, product, rules, ())
+        if praise:
+            return praise
         from .rule_execution import simple_positive, low_rating_body
         shadow = SimpleNamespace(text=review.text, sections=review.sections, rating=review.rating,
             marketplace=review.marketplace, risk='NORMAL', manual=False, safety_critical=False,
@@ -85,7 +91,7 @@ def admitted(review, product, draft, rules, facts, schedule):
 
 async def inspect(job_id,rid,session_factory):
     from .generation_control import exclusive_generation
-    from .review_library_audit import publication_protected
+    from .review_library_audit import publication_protected, published
     from .draft_audit import manually_edited
     from .services import assess_reply, review_verified_facts, matching_owner_rules
     from .owner_reply_policy import enforce_owner_rules, attach_rule_quality
@@ -97,7 +103,7 @@ async def inspect(job_id,rid,session_factory):
             review=db.get(Review,rid)
             draft=db.scalar(select(Draft).where(Draft.review_id==rid))
             job=db.get(Job,job_id)
-            if (not review or not draft or not job or job.cancel_requested or review.is_answered
+            if (not review or not draft or not job or job.cancel_requested or published(review)
                     or not active(db,review.marketplace) or publication_protected(db,review)):
                 return {'status':'attention','issues':['Защищённый отзыв недоступен для автообработки']}
             product=db.get(Product,review.product_id)
@@ -125,7 +131,8 @@ async def inspect(job_id,rid,session_factory):
             complete=(checked==answer and verdict.get('checked') is True and verdict.get('passed') is True
                 and not verdict.get('issues') and not verdict.get('violations') and not verdict.get('technical_error'))
             if complete:
-                independent=await certify(review,product,rules,facts,answer)
+                independent=await certify(review,product,rules,facts,answer,
+                                          (draft.quality or {}).get('independent_review'))
                 if independent and independent.get('status')=='unavailable':
                     return {'status':'retry','failure_code':'supervisor_unavailable',
                         'issues':['Независимая модель временно недоступна']}
@@ -135,7 +142,7 @@ async def inspect(job_id,rid,session_factory):
             review=db.scalar(select(Review).where(Review.id==rid).with_for_update())
             draft=db.scalar(select(Draft).where(Draft.review_id==rid).with_for_update())
             job=db.get(Job,job_id)
-            if (not review or not draft or not job or job.cancel_requested or review.is_answered
+            if (not review or not draft or not job or job.cancel_requested or published(review)
                     or not active(db,review.marketplace) or publication_protected(db,review)
                     or (draft.id,draft.revision,draft.text,review.status)!=original):
                 return {'status':'retry','issues':['Отзыв изменился во время проверки']}

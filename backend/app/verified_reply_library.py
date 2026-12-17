@@ -9,6 +9,7 @@ from sqlalchemy import select, delete, func, case, and_, or_
 from sqlalchemy.orm import load_only
 from .db import VerifiedReplyText,VerifiedReplyContext,Setting,Review,Product,IS_SQLITE,setting
 from .template_suitability import POSITIVE_CATEGORIES, POSITIVE_MISMATCH, allows_positive_reply, positive_only
+from .template_integrity import DELETED_PREFIX, active, not_deleted
 
 REVIEW_MARKETS = ('wb', 'ozon', 'yandex')
 EDITS_KEY = 'review-template-edits'
@@ -76,7 +77,6 @@ def template_creation_options(db):
 
 def _template_facets(db, aliases, edits, market, brand, category):
     proof = VerifiedReplyContext
-    from .template_integrity import active
     sources = select(proof.template_id, proof.source_review_id).where(
         active(proof), proof.source_review_id != '',
         proof.source_marketplace.in_(('', *REVIEW_MARKETS))).distinct().subquery()
@@ -129,7 +129,6 @@ def _template_facets(db, aliases, edits, market, brand, category):
 
 def saved_review_templates(db, market='', search='', offset=0, limit=20, *, brand='', category=''):
     from .safety import mask_vin
-    from .template_integrity import active
     from .reply_text_integrity import text_issues
 
     edits = setting(db, EDITS_KEY, {})
@@ -213,6 +212,10 @@ def text_id(answer):
     return hashlib.sha256(normalized.encode()).hexdigest()
 
 
+def deleted_answer(db, answer):
+    return db.get(Setting, DELETED_PREFIX + text_id(answer)) is not None
+
+
 def insert():
     from sqlalchemy.dialects.sqlite import insert as sqlite
     from sqlalchemy.dialects.postgresql import insert as postgres
@@ -233,9 +236,9 @@ def _validated_template_text(answer):
     return answer
 
 
-def _lock_edits(db):
-    db.execute(insert()(Setting).values(key=EDITS_KEY, value={}).on_conflict_do_nothing(index_elements=['key']))
-    return db.scalar(select(Setting).where(Setting.key == EDITS_KEY).with_for_update()
+def _lock_setting(db, key):
+    db.execute(insert()(Setting).values(key=key, value={}).on_conflict_do_nothing(index_elements=['key']))
+    return db.scalar(select(Setting).where(Setting.key == key).with_for_update()
                      .execution_options(populate_existing=True))
 
 
@@ -255,7 +258,7 @@ def _validated_complaint(complaint, category):
 def install_default_complaint_templates(db):
     from .complaint_templates import BATTERY_WARRANTY
 
-    row = _lock_edits(db)
+    row = _lock_setting(db, EDITS_KEY)
     edits = dict(row.value or {})
     installed = {item.get('scenario') for item in edits.values()}
     aliases = _template_aliases(edits)
@@ -263,6 +266,8 @@ def install_default_complaint_templates(db):
         if kind in installed:
             continue
         template_id = text_id(answer)
+        if db.get(Setting, DELETED_PREFIX + template_id):
+            continue
         db.execute(insert()(VerifiedReplyText).values(id=template_id, text=answer)
                    .on_conflict_do_nothing(index_elements=['id']))
         key = aliases.get(template_id, template_id)
@@ -285,7 +290,7 @@ def create_template(db, answer, brand, category, complaint=''):
     if positive_only(answer) and category not in POSITIVE_CATEGORIES:
         raise ValueError(POSITIVE_MISMATCH)
     complaint = _validated_complaint(complaint, category)
-    row = _lock_edits(db)
+    row = _lock_setting(db, EDITS_KEY)
     edits = row.value or {}
     template_id = text_id(answer)
     template_id = _template_aliases(edits).get(template_id, template_id)
@@ -294,26 +299,54 @@ def create_template(db, answer, brand, category, complaint=''):
         raise TemplateConflict('Шаблон с таким текстом уже есть в библиотеке.')
     db.execute(insert()(VerifiedReplyText).values(id=template_id, text=answer)
                .on_conflict_do_nothing(index_elements=['id']))
-    row.value = {**edits, template_id: {**prior, 'text': answer, 'revision': prior.get('revision', -1) + 1,
+    # Explicit recreation starts a new manual card, without reviving old approvals.
+    deleted = setting(db, DELETED_PREFIX + template_id, {})
+    revision = prior.get('revision', deleted.get('revision', -1)) + 1
+    row.value = {**edits, template_id: {**prior, 'text': answer, 'revision': revision,
                                        'manual': True, 'brand': brand, 'category': category,
                                        'complaint': complaint, 'created_at': time.time()}}
     return {'id': template_id, 'text': answer}
 
 
-def edit_template(db, template_id, answer, revision, complaint=None):
-    answer = _validated_template_text(answer)
-    row = _lock_edits(db)
+def _current_template(db, row, template_id, revision):
     edits = row.value or {}
+    aliases = library_aliases(db, edits)
+    family = {template_id} | {key for key, target in aliases.items() if target == template_id}
     proof = VerifiedReplyContext
     exists = db.scalar(select(proof.id).outerjoin(Review, Review.id == proof.source_review_id)
-                       .where(proof.template_id == template_id, _review_market(proof).in_(REVIEW_MARKETS)).limit(1))
+                       .where(active(proof), proof.template_id.in_(family),
+                              _review_market(proof).in_(REVIEW_MARKETS)).limit(1))
     original = db.get(VerifiedReplyText, template_id)
-    aliases = _template_aliases(edits)
     if (not exists and not edits.get(template_id, {}).get('manual')) or not original or template_id in aliases:
         raise LookupError('Шаблон не найден. Обновите список.')
     current = edits.get(template_id, {'revision': 0, 'text': original.text})
     if current['revision'] != revision:
-        raise TemplateConflict('Шаблон изменился. Обновите список и повторите правку.')
+        raise TemplateConflict('Шаблон изменился. Обновите список и повторите действие.')
+    return current, family
+
+
+def delete_template(db, template_id, revision):
+    """Retire the whole displayed card, including previous edits and marketplace aliases."""
+    row = _lock_setting(db, EDITS_KEY)
+    shared = _lock_setting(db, SHARED_ALIASES_KEY)
+    current, family = _current_template(db, row, template_id, revision)
+    if current.get('scenario'):
+        from .complaint_templates import BATTERY_WARRANTY
+        family.add(text_id(BATTERY_WARRANTY[current['scenario']][2]))
+    row.value = {key: value for key, value in row.value.items() if key != template_id}
+    shared.value = {key: target for key, target in shared.value.items()
+                    if key not in family and target not in family}
+    marker = {'revision': revision, 'deleted_at': time.time()}
+    db.execute(insert()(Setting).values([{'key': DELETED_PREFIX + key, 'value': marker} for key in family])
+               .on_conflict_do_update(index_elements=['key'], set_={'value': marker}))
+
+
+def edit_template(db, template_id, answer, revision, complaint=None):
+    answer = _validated_template_text(answer)
+    row = _lock_setting(db, EDITS_KEY)
+    edits = row.value or {}
+    current, _ = _current_template(db, row, template_id, revision)
+    aliases = _template_aliases(edits)
     if current.get('manual') and positive_only(answer) and current['category'] not in POSITIVE_CATEGORIES:
         raise ValueError(POSITIVE_MISMATCH)
     if complaint is not None:
@@ -379,14 +412,14 @@ def remember_shared(db, key, answer, verdict, *, source, marketplace, verified_a
     tid = text_id(answer)
     # Serialize choosing the first reusable wording across workers. The map is
     # for library cards only; source proofs always reference their actual text.
-    db.execute(insert()(Setting).values(key=SHARED_ALIASES_KEY, value={}).on_conflict_do_nothing())
-    row = db.scalar(select(Setting).where(Setting.key == SHARED_ALIASES_KEY).with_for_update()
-                    .execution_options(populate_existing=True))
+    row = _lock_setting(db, SHARED_ALIASES_KEY)
+    if db.get(Setting, DELETED_PREFIX + tid):
+        return False
     aliases = row.value or {}
     edits = setting(db, EDITS_KEY, {})
     protected = set(edits) | set(_template_aliases(edits))
     proof = VerifiedReplyContext
-    from .template_integrity import active, report
+    from .template_integrity import report
     blocked = {item['id'] for item in report(db).get('items', []) if not item.get('active')}
     signature = verdict.get('shared_template_signature', '')
     wording = _shared_wording(answer, signature)
@@ -417,8 +450,9 @@ def remember_shared(db, key, answer, verdict, *, source, marketplace, verified_a
             if entry.id != keep.id:
                 db.delete(entry)
         if keep.template_id != tid:
-            return
+            return True
     remember(db, key, 'shared_candidate', answer, verdict, source, marketplace, verified_at)
+    return True
 
 
 def remember(db,key,kind,answer,verdict,source='',marketplace='',verified_at=None):
@@ -439,7 +473,6 @@ def remember(db,key,kind,answer,verdict,source='',marketplace='',verified_at=Non
 
 def variants(db,key,kind,*,exclude_marketplace=''):
     from .learned_reply_templates import MAX_AGE
-    from .template_integrity import active
     from .reply_text_integrity import text_issues
     kinds = (kind,) if kind == 'shared_candidate' else (kind, 'legacy')
     query=(select(VerifiedReplyContext,VerifiedReplyText.text)
@@ -463,10 +496,13 @@ def variants(db,key,kind,*,exclude_marketplace=''):
 
 
 def statistics(db):
-    proofs = VerifiedReplyContext.kind != 'shared_candidate'
-    aliases = library_aliases(db, setting(db, EDITS_KEY, {}))
+    proofs = (VerifiedReplyContext.kind != 'shared_candidate') & not_deleted(VerifiedReplyContext.template_id)
+    edits = setting(db, EDITS_KEY, {})
+    aliases = library_aliases(db, edits)
+    manual = [key for key, item in edits.items() if item.get('manual')]
     return {'unique_templates':db.scalar(select(func.count()).select_from(VerifiedReplyText)
-            .where(VerifiedReplyText.id.not_in(aliases))) or 0,
+            .where(VerifiedReplyText.id.not_in(aliases),
+                   or_(not_deleted(VerifiedReplyText.id), VerifiedReplyText.id.in_(manual)))) or 0,
         'contexts':db.scalar(select(func.count()).select_from(VerifiedReplyContext).where(proofs)) or 0,
         'markets':dict(db.execute(select(VerifiedReplyContext.source_marketplace,func.count())
             .where(proofs).group_by(VerifiedReplyContext.source_marketplace)).all())}
