@@ -8,7 +8,7 @@ const markets: Record<string,string> = {wb:'Wildberries',ozon:'Ozon',yandex:'Я�
 const pageSize = 20;
 const complaintCategory = 'По описанию жалобы';
 const positiveCategory = 'Положительный отзыв';
-const topicHint = 'Варианты формулировки можно добавить с новой строки.';
+const topicHint = 'Разделяйте варианты точкой с запятой или пишите каждый с новой строки.';
 type Template = {
  id:string; text:string; marketplaces:string[]; verified_at:string|null;
  revision:number; categories:string[]; products:string[]; ratings:number[]; brands?:string[]; manual?:boolean; scope_warning?:string;
