@@ -465,6 +465,10 @@ def assess_reply(review, product, reply, verified_facts=None):
     from .review_context import buyer_message, review_details
     from .rule_execution import scent_praise
     message = buyer_message(review)
+    # A configured greeting and closing line do not change the substance of
+    # a reviewed answer. An unrelated answer still needs its own assessment.
+    from .praise_feedback import matches_body
+    reviewed_praise = matches_body(specific_case, reply)
     short_first_impression = first_impression(review) and any(thanks in reply for thanks in FIRST_IMPRESSION_THANKS)
     audited_praise = (message == review.text and simple_positive(review)) or scent_praise(review) or short_first_impression
     review_words = set(WORDS.findall(message.lower()))
@@ -490,7 +494,8 @@ def assess_reply(review, product, reply, verified_facts=None):
     else:
         issues.append('добавить благодарность')
     if (review.rating <= 3 and message.strip()
-            and (any(x in lowered for x in ('жаль', 'извин', 'сожале')) or (specific_case or {}).get('key') == 'positive_low_rating')):
+            and (any(x in lowered for x in ('жаль', 'извин', 'сожале')) or reviewed_praise
+                 or (specific_case or {}).get('key') == 'positive_low_rating')):
         score += 10
         breakdown['empathy']['score'] = 10
     elif review.rating <= 3 and message.strip():
@@ -502,7 +507,7 @@ def assess_reply(review, product, reply, verified_facts=None):
     analysis = analyze_customer_message(message, review.rating)
     acknowledged = bool(analysis['complaints']) and not missing_complaints(analysis, reply)
     simple_praise = len(message.split()) <= 5 and analysis['sentiment'] == 'positive' and not analysis['complaints']
-    if (overlap or len(review_words) <= 1 or acknowledged or simple_praise or audited_praise
+    if (overlap or len(review_words) <= 1 or acknowledged or simple_praise or audited_praise or reviewed_praise
             or _addresses_review_topic(message, reply) or (specific_case or {}).get('answer') == reply):
         score += 12
         breakdown['relevance']['score'] = 12
@@ -574,6 +579,9 @@ def assess_reply(review, product, reply, verified_facts=None):
             score = min(score, 75)
             issues.append('способ применения не подтверждён сведениями о товаре')
     contradictions = semantic_reply_issues(review, product, reply)
+    if (specific_case or {}).get('key') == 'wiper_rating' and re.search(
+            r'жаль|извин|сожале|недостат|не устроил|полос|развод|повысьте|поставьте пять', lowered):
+        contradictions.append('не придумывать жалобу и не просить повысить оценку')
     if verified_facts is not None:
         from .reply_text_integrity import fact_issues
         contradictions.extend(fact_issues(reply, verified_facts, product))
@@ -1118,6 +1126,10 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     learned = load_template(db, review, product, memories, verified_facts, assess_template,
                             previous=previous_text, exact_answer=edited
                             ) if (edited or buyer_message(review).strip()) and not requested_instruction.strip() else None
+    from .praise_feedback import template as praise_template
+    praise = praise_template(review, product, memories, verified_facts) if not requested_instruction.strip() else None
+    if praise and not edited:
+        learned = None
     local_positive = positive_template(review, memories, generation_revision, product=product) if not requested_instruction.strip() else None
     local_scent_praise = bool(local_positive and scent_praise(review))
     if local_scent_praise and not edited:
@@ -1133,18 +1145,18 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
                     local_positive = variant
                     break
     shared = None
-    if not (learned or edited or requested_instruction.strip() or (initial_draft and local_positive)):
+    if not (praise or learned or edited or requested_instruction.strip() or (initial_draft and local_positive)):
         from .rule_execution import verified_positive_reply
         shared = shared_candidate(db, review, product, memories, assess_template, previous=previous_text)
         if shared and local_positive and not verified_positive_reply(shared, review, memories, product=product):
             shared = None
-    if fast_only and not learned and (edited or not local_positive):
+    if fast_only and not learned and (edited or not (local_positive or praise)):
         raise FastPathUnavailable('Нужна дополнительная проверка правил')
     rule_candidates = []
     # On a first preparation the selected library/positive/scoped template
     # already overrides all these rule candidates below. Do not generate and
     # score three unused alternatives. Explicit regeneration keeps its old path.
-    preselected = not initial_draft and bool(learned or edited or shared or local_positive)
+    preselected = praise or (not initial_draft and bool(learned or edited or shared or local_positive))
     for offset in range(0 if preselected else 3):
         candidate = rule_reply(review, product, generation_revision + offset, verified_facts)
         if candidate and initial_draft and not specific_case and review.risk == 'NORMAL':
@@ -1194,6 +1206,9 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     elif edited:
         reply, forced_model = edited, 'owner-template-1.0'
         selection_note = 'Использована правка владельца. Ответ проверяется по актуальным правилам.'
+    elif praise:
+        reply, forced_model = praise, 'praise-feedback-1.0'
+        selection_note = 'Выбран проверенный ответ по полному тексту отзыва и сведениям конкретного товара.'
     elif shared:
         reply, forced_model = shared, 'shared-review-template-1.0'
         selection_note = 'Подобран шаблон с другой площадки. Ответ проверяется по актуальным правилам магазина.'

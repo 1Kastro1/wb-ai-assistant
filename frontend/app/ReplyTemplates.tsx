@@ -8,7 +8,7 @@ const markets: Record<string,string> = {wb:'Wildberries',ozon:'Ozon',yandex:'Я�
 const pageSize = 20;
 const complaintCategory = 'По описанию жалобы';
 const positiveCategory = 'Положительный отзыв';
-const topicHint = 'Варианты формулировки можно добавить с новой строки.';
+const topicHint = 'Разделяйте варианты точкой с запятой или пишите каждый с новой строки.';
 type Template = {
  id:string; text:string; marketplaces:string[]; verified_at:string|null;
  revision:number; categories:string[]; products:string[]; ratings:number[]; brands?:string[]; manual?:boolean; scope_warning?:string;
@@ -81,6 +81,12 @@ export default function ReplyTemplates(){
  useEffect(()=>{let active=true;api('/review-library/template-integrity').then(data=>{if(active)setIntegrity(data)}).catch(()=>{});return()=>{active=false}},[reload]);
  const [editor,setEditor]=useState<{id:string;text:string;revision:number;complaint?:string}|null>(null);
  const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState('');
+ const [deleting,setDeleting]=useState(false),[deleteError,setDeleteError]=useState('');
+ async function deleteTemplate(item:Template){
+  if(deleting||saving||!window.confirm('Удалить этот шаблон ответа?'))return;
+  setDeleting(true);setDeleteError('');setFeedback('');
+  try{await api('/review-library/templates/'+encodeURIComponent(item.id)+'?revision='+item.revision,'DELETE');setEditor(null);setFeedback('Шаблон удалён.');if(result?.items.length===1&&offset>0)setOffset(Math.max(0,offset-pageSize));setReload(value=>value+1)}catch(error){setDeleteError(error instanceof Error?error.message:'Не удалось удалить шаблон.')}finally{setDeleting(false)}
+ }
  useEffect(()=>{
   let active=true;
   setLoading(true);setError('');
@@ -137,6 +143,7 @@ export default function ReplyTemplates(){
    </div>
   </form>
   <p role="status" className="template-status">{loading?'Загружаем сохранённые шаблоны…':feedback}</p>
+  {deleteError&&<p role="alert" className="save-error">Не удалось удалить шаблон. {deleteError}</p>}
   {error&&<p role="alert">{error} <button onClick={()=>setReload(value=>value+1)}>Повторить</button></p>}
   {!loading&&!error&&total===0&&<div className="empty">Подходящих шаблонов пока нет.</div>}
   {!loading&&!error&&<div className="template-list">{result?.items.map(item=><article className="template-card" key={item.id}>
@@ -167,8 +174,9 @@ export default function ReplyTemplates(){
     <div className="template-footer">
      <small className="muted">{editor.text.length.toLocaleString('ru-RU')} / 5 000</small>
      <div className="button-row">
-      <button type="button" disabled={saving} onClick={()=>{setEditor(null);setSaveError('')}}>Отмена</button>
-      <button className="primary" type="submit" disabled={saving||!editor.text.trim()||(editor.text.trim()===item.text&&(editor.complaint??'')===(item.complaint??''))}>{saving?'Сохраняем…':'Сохранить'}</button>
+      <button type="button" disabled={saving||deleting} onClick={()=>void deleteTemplate(item)}>{deleting?'Удаляем…':'Удалить'}</button>
+      <button type="button" disabled={saving||deleting} onClick={()=>{setEditor(null);setSaveError('')}}>Отмена</button>
+      <button className="primary" type="submit" disabled={saving||deleting||!editor.text.trim()||(editor.text.trim()===item.text&&(editor.complaint??'')===(item.complaint??''))}>{saving?'Сохраняем…':'Сохранить'}</button>
      </div>
     </div>
    </form>:<>
@@ -176,6 +184,7 @@ export default function ReplyTemplates(){
     <div className="template-footer">
      <small className="muted">{item.manual?'Добавлен вручную · проверяется при использовании':item.revision>0?'Изменён владельцем · проверяется при использовании':item.verified_at?`Последняя проверка ${new Date(item.verified_at).toLocaleDateString('ru-RU')}`:''}</small>
      <div className="button-row">
+      <button type="button" disabled={deleting||editor!==null||creating} onClick={()=>void deleteTemplate(item)}>{deleting?'Удаляем…':'Удалить'}</button>
       <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(item.text);setFeedback('Шаблон скопирован.')}catch{setFeedback('Не удалось скопировать. Текст можно выделить вручную.')}}}>Копировать</button>
       <button className="template-edit-button" type="button" disabled={editor!==null||creating}
        onClick={()=>{setEditor({id:item.id,text:item.text,revision:item.revision,

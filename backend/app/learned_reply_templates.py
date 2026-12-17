@@ -67,11 +67,13 @@ def context_key(review, product, rules, facts, *, praise_group=False, candidate_
 
 def stored_variants(db, key, kind):
     """Use indexed durable proofs first; open old settings only on a miss."""
-    from .verified_reply_library import variants
+    from .verified_reply_library import deleted_answer, variants
     yield from variants(db, key, kind)
     row = db.get(Setting, 'verified-replies:' + key[0])
     entry = deepcopy((row.value or {}).get(key)) if row else None
-    yield from _variants(entry, db)
+    for item in _variants(entry, db):
+        if not deleted_answer(db, item['answer']):
+            yield item
 
 
 def load_template(db, review, product, rules, facts, assess, *, previous='', exact_answer=None):
@@ -186,10 +188,8 @@ def similar_candidate(db, review, product, rules, facts, assess, *, previous='')
     key = context_key(review, product, rules, facts, candidate_group=True)
     if not key:
         return None
-    row = db.get(Setting, 'verified-replies:' + key[0])
-    from .verified_reply_library import variants
     from .local_similarity import rank_candidates
-    candidates = variants(db,key,'candidate') + _variants((row.value or {}).get(key) if row else None, db)
+    candidates = list(stored_variants(db, key, 'candidate'))
     for item in rank_candidates(db, review, candidates):
         verdict, answer = item.get('verdict') or {}, item.get('answer', '')
         if (not verdict.get('library_quarantine') and not text_issues(answer) and not reusable_context_issues(review, answer) and not fact_issues(answer, facts, product) and (item.get('durable') or time.time()-float(item.get('at',0)) <= MAX_AGE) and not same_answer(answer, previous)
@@ -287,9 +287,8 @@ def _index_shared_reply(db, review, product, rules, answer, verdict, *, verified
     if name and re.search(r'(?<!\w)' + re.escape(name) + r'(?!\w)', anonymous_opening(answer), re.I):
         return False
     proof = {**verdict, 'shared_template_signature': constraints(rules)['signature']}
-    remember_shared(db, key, answer, proof, source=review.id,
-                    marketplace=review.marketplace, verified_at=verified_at)
-    return True
+    return remember_shared(db, key, answer, proof, source=review.id,
+                           marketplace=review.marketplace, verified_at=verified_at)
 
 
 def owner_edit_candidate(db, review, product, rules, facts, draft, actor_id):
@@ -331,8 +330,9 @@ def remember_template(db, review, product, rules, facts, draft):
         not context_current(review, draft.text, verdict) or not matches_review_tone(review, draft.text) or
         not saved_rule_quality(draft.text,rules,verdict,review=review)['passed']):
         return False
-    from .verified_reply_library import remember
-    from .rule_execution import verified_positive_reply
+    from .verified_reply_library import deleted_answer, remember
+    if deleted_answer(db, draft.text):
+        return False
     keys = [(key,'exact')]
     similar = context_key(review,product,rules,facts,candidate_group=True)
     if similar: keys.append((similar,'candidate'))

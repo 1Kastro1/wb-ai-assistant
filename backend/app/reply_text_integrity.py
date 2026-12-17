@@ -44,6 +44,14 @@ def technical_claims(reply):
 
 
 def fact_issues(reply, facts, product=None):
+    if re.search(r'первые руки после японии', reply, re.I):
+        return ['прямые поставки из Японии не подтверждены']
+    if re.search(r'дистрибьют[ое]р\w*[^.!?]*на рынке аз\b', reply, re.I):
+        from .praise_feedback import confirmed_disc, SUPPLY
+        if not confirmed_disc(product) or not any(
+                f.get('verification_status') == 'VERIFIED' and f.get('policy') == 'advics_e6f200b'
+                and f.get('text') == SUPPLY for f in (facts or [])):
+            return ['сведения о дистрибуции не подтверждены для данного товара']
     claims = technical_claims(reply)
     if not claims:
         return []
