@@ -60,14 +60,19 @@ export function restoredWorkspacePage(previousScope,currentPage,savedPage,allowe
 }
 
 
-/** Start the visible list first. A slow auxiliary report cannot keep its
- * section behind the full-page skeleton. Handle every rejection immediately.
+/** Give the visible feedback list the first request slot. Do not start a
+ * burst of support reads until it settles, and never wait for those reads
+ * before releasing the list. An abandoned section starts no new requests.
  * @param {any} options
  */
 export async function loadWorkspaceSection({loadPrimary,loadSupport,onSupportError=()=>{},isCurrent=()=>true}){
  if(!loadPrimary)return loadSupport();
- const primary=Promise.resolve().then(loadPrimary);
- const support=Promise.resolve().then(loadSupport);
- void support.catch(error=>{if(isCurrent())onSupportError(error)});
- return primary;
+ try{
+  return await loadPrimary();
+ }finally{
+  if(isCurrent()){
+   void Promise.resolve().then(()=>{if(isCurrent())return loadSupport()})
+    .catch(error=>{if(isCurrent())onSupportError(error)});
+  }
+ }
 }

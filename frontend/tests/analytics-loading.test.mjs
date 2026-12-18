@@ -59,3 +59,35 @@ test('obsolete auxiliary errors cannot replace the current section state',async(
  await new Promise(resolve=>setImmediate(resolve));
  assert.deepEqual(errors,[]);
 });
+
+
+test('a pending feedback list starts no competing auxiliary requests',async()=>{
+ let resolve,finish;
+ const events=[];
+ const primary=new Promise(r=>resolve=r),support=new Promise(r=>finish=r);
+ const result=loadWorkspaceSection({loadPrimary:()=>{events.push('list');return primary},
+  loadSupport:()=>{events.push('support');return support}});
+ await new Promise(r=>setImmediate(r));
+ assert.deepEqual(events,['list']);
+ resolve({items:[1]});
+ assert.deepEqual(await result,{items:[1]});
+ assert.deepEqual(events,['list','support']);
+ finish({});
+});
+
+test('leaving a slow feedback section does not initiate any obsolete support reads',async()=>{
+ let resolve,current=true,supportCalls=0;
+ const result=loadWorkspaceSection({loadPrimary:()=>new Promise(r=>resolve=r),
+  loadSupport:()=>{supportCalls++;return Promise.resolve({})},isCurrent:()=>current});
+ current=false;resolve({items:[]});
+ await result;
+ await new Promise(r=>setImmediate(r));
+ assert.equal(supportCalls,0);
+});
+
+test('a failed primary list still loads current auxiliary status without swallowing its error',async()=>{
+ let called=0;
+ await assert.rejects(loadWorkspaceSection({loadPrimary:async()=>{throw Error('offline')},
+  loadSupport:()=>{called++;return Promise.resolve({})}}),/offline/);
+ assert.equal(called,1);
+});
