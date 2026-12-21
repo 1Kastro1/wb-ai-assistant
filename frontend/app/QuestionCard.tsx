@@ -8,6 +8,13 @@ import RuleDetails from './RuleDetails';
 import SkillTrace from './SkillTrace';
 import {vehicleIdentifiers} from './vehicleIdentifiers';
 type Row=Record<string,any>;
+const researchNotices:Record<string,string>={
+ missing_manufacturer_article:'В карточке нет подтверждённого артикула производителя. Сведения о похожих товарах не использованы.',
+ ambiguous_manufacturer_article:'В карточке указаны разные артикулы производителя. Точный вариант не подтверждён.',
+ mixed_product_scope:'Для набора или комплекта нужны проверенные сведения обо всех нужных компонентах.',
+ no_official_evidence:'Не найден официальный источник с достаточными данными для точного артикула.',
+ incomplete_official_evidence:'Официальных сведений недостаточно, чтобы ответить на весь вопрос.',
+};
 export default function QuestionCard({question:q,checked,toggle,busy,assistantEnabled,canManage,generating,generationError,generate,save,publish,onRegister,storageKey,generationPhase='running',automatic=false}:{question:Row;checked:boolean;toggle:()=>void;busy:boolean;assistantEnabled:boolean;canManage:boolean;generating:boolean;generationError:string;generate:(instruction?:string)=>void;save:(text:string,revision:number)=>Promise<Row>;publish:()=>Promise<void>;onRegister?:(id:string,flush:(()=>Promise<any>)|null)=>void|(()=>void);storageKey:string;generationPhase?:string;automatic?:boolean}){
  const [open,setOpen]=useState(false),[opened,setOpened]=useState(false),[dirty,setDirty]=useState(false),[copy,setCopy]=useState(''),[localError,setLocalError]=useState('');
  const flusher=useRef<(()=>Promise<any>)|null>(null),quality=q.draft?.quality||{},fit=quality.fitment||{},research=quality.question_research||{};
@@ -30,7 +37,7 @@ export default function QuestionCard({question:q,checked,toggle,busy,assistantEn
      {generating&&<GenerationProgress phase={generationPhase}/>}
      {q.draft&&<details className="reply-details"><summary>Проверка и источники ответа</summary><SkillTrace trace={quality.skill_engine} supervisor={quality.reply_supervisor} quality={quality}/>{quality.issues?.length>0&&<p className="orange">{quality.issues.join('; ')}</p>}<p className="muted">Оценка текста: {quality.score??'—'}/100 · {q.draft.model}</p>{quality.analysis_summary&&<p>{quality.analysis_summary}</p>}{quality.sources?.map((source:Row,i:number)=><div className="source-row" key={i}><b>{source.verification_status==='VERIFIED'?'Подтверждено':'Нужна проверка'}</b><p>{source.text||source.snippet}</p>{/^https:\/\//.test(source.source||source.url||'')?<a href={source.source||source.url} target="_blank" rel="noopener noreferrer">Открыть источник ↗</a>:<small>{source.source||source.url}</small>}</div>)}</details>}
     </div>}</div>
-    {research.status&&<div className={'fitment-result '+(researchPending?'unconfirmed':'confirmed')}><b>{researchPending?'Проверка официальных сведений':'Ответ проверен по официальным источникам'}</b><p>{researchPending?'Ассистент повторит поиск и проверку перед отправкой.':research.method==='clarification'?'Запрошены только недостающие данные автомобиля.':`Проверено материалов: ${research.sources?.length||0}. Источники и дата проверки — в деталях ответа.`}</p></div>}
+    {research.status&&<div className={'fitment-result '+(researchPending?'unconfirmed':'confirmed')}><b>{researchPending?'Проверка официальных сведений':'Ответ проверен по официальным источникам'}</b><p>{researchPending?(researchNotices[research.reason]||'Ответ пока не подтверждён официальными сведениями. Публикация недоступна.'):research.method==='clarification'?'Запрошены только недостающие данные автомобиля.':`Проверено материалов: ${research.sources?.length||0}. Источники и дата проверки — в деталях ответа.`}</p></div>}
     {fit.status&&<div className={'fitment-result '+(confirmed?'confirmed':'unconfirmed')}><div className="fitment-steps"><span className={ids.length?'done':''}>1 · Автомобиль</span><span className={(confirmed||fit.oe_number||fit.internet?.oem_candidates?.length)?'done':''}>2 · Проверка каталога</span><span className={confirmed?'done':''}>3 · Наш товар</span></div><b>{confirmed?'Совместимость подтверждена':fit.status==='UNAVAILABLE'?'Подходящего товара нет в подтверждённой выборке':'Подбор требует уточнения'}</b><p>{fit.pending_reason||fit.text||'Основания подбора доступны в источниках ответа.'}</p></div>}
     {!q.is_answered&&!research.status&&(fit.status||ids.length>0)&&<InternetFitment question={q} initial={fit.internet} canManage={canManage} onSaved={()=>generate()}/>}
    </>}
