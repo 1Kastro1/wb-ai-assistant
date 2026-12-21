@@ -16,6 +16,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from .db import Notification, now, setting
+from . import import_recovery
 
 ACTIVE = 'incident:'
 RESOLVED = 'resolved:'
@@ -151,7 +152,8 @@ def job_outcome(db, job, store_id, error=None):
             report_incident(db, key, 'API маркетплейса отклонил доступ',
                             label + ': проверьте подключение и разрешения API.',
                             'error', store_id, touch=True)
-        elif kind in IMPORTS | PUBLICATIONS and is_connection_error(error, detail):
+        elif (kind in IMPORTS | PUBLICATIONS and is_connection_error(error, detail)) or (
+                kind in IMPORTS and result.get('scheduled') and import_recovery.temporary(error or detail)):
             report_incident(db, key, 'Маркетплейс недоступен',
                             label + ': соединение не восстановилось после повторных попыток.',
                             'error', store_id, touch=True)
@@ -284,6 +286,14 @@ def pending_telegram(db):
     return [dict(row) for row in db.execute(select(Notification.__table__).where(Notification.kind.like(ACTIVE + '%'),
         Notification.severity == 'error', Notification.telegram_sent == False)
         .order_by(Notification.created_at, Notification.id).limit(10)).mappings()]
+
+
+def still_pending_telegram(db, incident):
+    # A previous message in the same batch can take time to send. Check that
+    # this incident is still active and critical before starting its send.
+    return db.scalar(select(Notification.id).where(Notification.id == incident['id'],
+        Notification.kind == incident['kind'], Notification.severity == 'error',
+        Notification.telegram_sent == False)) is not None
 
 
 def mark_telegram_sent(db, incident):

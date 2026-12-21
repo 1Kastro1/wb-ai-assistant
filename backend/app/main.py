@@ -44,7 +44,7 @@ from .activity_history import activity_page, rule_details
 from .generation_monitor import generation_metrics
 from .read_cache import cached_read, clear_reads
 from .request_latency import ROUTES as TIMED_READ_ROUTES, request_timings
-from . import notification_center
+from . import import_recovery, notification_center
 from .process_lock import ProcessLock
 from .batch_processing import cancellable_batch
 from .automation_schedule import normalize_schedule, enqueue_due_jobs, enqueue_generation
@@ -1291,6 +1291,17 @@ async def execute_job(job_id):
             return
         if job.status != 'queued':
             return
+        initial = job.result or {}
+        if job.kind in import_recovery.IMPORT_KINDS and initial.get('scheduled') and initial.get('import_recovery_attempts'):
+            if float(initial.get('retry_at', 0)) > time.time():
+                return
+            schedule = normalize_schedule(setting(db, 'automation_schedule', {}))
+            if not import_recovery.enabled(schedule, job.kind) or not db.get(Account, initial.get('account_id') or 'owner'):
+                job.status = 'cancelled'
+                job.result = {**initial, 'finished_at': now(),
+                              'message': 'Отложенный импорт отменён: расписание выключено или магазин отключён'}
+                db.commit()
+                return
         started_clock = time.monotonic()
         queue_seconds = max(0, time.time() - datetime.fromisoformat((job.result or {}).get('queued_at') or job.created_at).timestamp())
         previous_timing = (job.result or {}).get('timing') or {}
@@ -1468,9 +1479,23 @@ async def execute_job(job_id):
             job = db.get(Job, job_id)
             failure_attempts = int((job.result or {}).get('failure_attempts', 0)) + 1
             job.result = {**(job.result or {}), 'failure_attempts': failure_attempts}
-            if failure_attempts < min(job.max_attempts, 5) and not job.cancel_requested:
-                job.status, job.result = 'queued', {**(job.result or {}), 'message': 'Ожидает повторной попытки', 'account_id': account_id, 'detail': (str(error) or type(error).__name__)[:500], 'retry_at': time.time() + min(300, 30 * 2 ** min(job.attempts - 1, 3))}
-                job.result = {**job.result, 'wait_reason': 'retry'}
+            scheduled_import = kind in import_recovery.IMPORT_KINDS and job.result.get('scheduled')
+            access_denied = scheduled_import and notification_center.is_access_error(error)
+            short_retry = failure_attempts < min(job.max_attempts, 5) and not access_denied
+            recovery_delay = (import_recovery.delay(job.result, error)
+                              if scheduled_import and not access_denied and not short_retry else None)
+            if not job.cancel_requested and (short_retry or recovery_delay is not None):
+                retry_delay = recovery_delay or min(300, 30 * 2 ** min(job.attempts - 1, 3))
+                result = {**job.result, 'message': 'Ожидает повторной попытки', 'account_id': account_id,
+                          'detail': (str(error) or type(error).__name__)[:500],
+                          'retry_at': time.time() + retry_delay, 'wait_reason': 'retry'}
+                if recovery_delay is not None:
+                    result['import_recovery_attempts'] = int(result.get('import_recovery_attempts', 0)) + 1
+                    result['message'] = 'Маркетплейс временно недоступен. Импорт повторится автоматически.'
+                    # Offsets and cursors can go stale during a long pause or key rotation.
+                    # Start a new scan; committed rows are kept and upserted, not deleted.
+                    result.pop('checkpoint', None)
+                job.status, job.result = 'queued', result
             else:
                 default_message = 'Автоответы не завершены. Проверьте локальную модель и повторите задание.' if kind in ('drafts','question_drafts','single_draft','single_question_draft') else 'Синхронизация не завершена.'
                 if kind == 'scheduled_publication': default_message = 'Автоматическая выгрузка не завершена. Проверьте состояние магазинов.'
@@ -1606,13 +1631,6 @@ async def scheduler_maintenance():
                 set_setting(db, 'portable_sync', latest)
                 db.commit()
         with Session() as db:
-            pending_notifications = notification_center.pending_telegram(db)
-            for notification in pending_notifications:
-                store = db.get(StoreProfile, notification['store_id']) if notification['store_id'] else None
-                context = (store.name + '\n') if store else ''
-                if await send_telegram(db, notification['title'] + '\n' + context + notification['message']):
-                    notification_center.mark_telegram_sent(db, notification)
-                    db.commit()
             set_setting(db, 'scheduler_status', {'state': 'ok', 'checked_at': now(), 'last_error': ''})
             db.commit()
     except Exception as error:
@@ -1621,12 +1639,36 @@ async def scheduler_maintenance():
             db.commit()
 
 
+async def scheduler_telegram():
+    """Critical alerts must not wait for backup, indexing or model work."""
+    try:
+        with Session() as db:
+            pending = notification_center.pending_telegram(db)
+        for notification in pending:
+            with Session() as db:
+                if not notification_center.still_pending_telegram(db, notification):
+                    continue
+                store = db.get(StoreProfile, notification['store_id']) if notification['store_id'] else None
+                context = (store.name + '\n') if store else ''
+                if not await send_telegram(db, notification['title'] + '\n' + context + notification['message']):
+                    return
+                notification_center.mark_telegram_sent(db, notification)
+                db.commit()
+    except Exception as error:
+        # Keep the incident pending; recover on a later tick without taking
+        # down either the import scheduler or routine maintenance.
+        import logging
+        logging.getLogger(__name__).warning('Telegram incident delivery deferred: %s', type(error).__name__)
+
+
 async def scheduler_loop():
-    maintenance_task = None
+    maintenance_task = telegram_task = None
     try:
         while True:
             await asyncio.sleep(30)
             scheduler_state = 'ok'
+            if telegram_task is None or telegram_task.done():
+                telegram_task = asyncio.create_task(scheduler_telegram())
             try:
                 queue_scheduled_jobs()
                 # Backups may wait for the batch lock for a long time. Their
@@ -1659,9 +1701,10 @@ async def scheduler_loop():
                 set_setting(db, 'worker_heartbeat', heartbeat)
                 db.commit()
     finally:
-        if maintenance_task:
-            maintenance_task.cancel()
-            await asyncio.gather(maintenance_task, return_exceptions=True)
+        tasks = [task for task in (maintenance_task, telegram_task) if task is not None]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 @app.post('/jobs/sync/{kind}')
@@ -1886,6 +1929,11 @@ async def retry_job(jid: str, background: BackgroundTasks, auth: MARKET_OPERATOR
     elif auth['role'] != 'owner':
         raise HTTPException(403, 'Это задание доступно только владельцу')
     job.status, job.cancel_requested, job.progress, job.attempts = 'queued', False, 0, 0
+    if job.kind in import_recovery.IMPORT_KINDS and (job.result or {}).get('scheduled'):
+        result = {**job.result, 'scheduled': False, 'retry_at': 0, 'failure_attempts': 0}
+        for field in ('import_recovery_attempts', 'checkpoint', 'wait_reason', 'finished_at'):
+            result.pop(field, None)
+        job.result = result
     if job.kind == 'review_minion':
         from .review_minions import restart
         restart(job)

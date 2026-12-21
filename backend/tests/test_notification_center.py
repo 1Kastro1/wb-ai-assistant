@@ -202,3 +202,51 @@ def test_background_notification_snapshot_omits_only_history(client):
         assert full[key] == compact[key]
     assert full['history']
     assert compact['history'] == []
+
+
+def test_telegram_dispatch_is_independent_of_maintenance_lock(client, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    send = AsyncMock(side_effect=(ValueError('synthetic temporary failure'), True))
+    monkeypatch.setattr(main, 'send_telegram', send)
+    with Session() as db:
+        center.report_incident(db, 'critical', 'Проверьте ключ', 'Доступ отклонён', 'error', 'owner')
+        db.commit()
+
+    async def scenario():
+        async with main.maintenance_lock:
+            await asyncio.wait_for(main.scheduler_telegram(), timeout=1)
+            with Session() as db:
+                assert len(center.pending_telegram(db)) == 1
+            await asyncio.wait_for(main.scheduler_telegram(), timeout=1)
+            await asyncio.wait_for(main.scheduler_telegram(), timeout=1)
+
+    asyncio.run(scenario())
+    assert send.await_count == 2
+    with Session() as db:
+        assert center.pending_telegram(db) == []
+        assert center.snapshot(db, 'owner')['items'][0]['telegram_sent']
+
+
+def test_telegram_does_not_send_an_incident_resolved_during_the_batch(client, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    with Session() as db:
+        center.report_incident(db, 'first', 'Первый', 'Ошибка', 'error', 'owner')
+        center.report_incident(db, 'second', 'Второй', 'Ошибка', 'error', 'other')
+        db.commit()
+        first, second = center.pending_telegram(db)
+
+    async def deliver(db, text):
+        with Session() as other:
+            center.resolve_incident(other, second['kind'].removeprefix('incident:'), second['store_id'])
+            other.commit()
+        return True
+
+    send = AsyncMock(side_effect=deliver)
+    monkeypatch.setattr(main, 'send_telegram', send)
+    asyncio.run(main.scheduler_telegram())
+    send.assert_awaited_once()
+    assert first['title'] in send.await_args.args[1]
+    with Session() as db:
+        assert center.pending_telegram(db) == []

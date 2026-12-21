@@ -189,10 +189,11 @@ def enqueue_due_jobs(db, schedule, current):
     if not schedule.get('enabled'):
         return
     stores = list(db.scalars(select(StoreProfile).join(Account, Account.id == StoreProfile.id).order_by(StoreProfile.created_at)))
+    from .import_recovery import IMPORT_KINDS, enabled as import_enabled
     for store in stores:
         if schedule.get('sync_enabled', True):
-            for kind in ('products', 'reviews', 'questions'):
-                if kind != 'products' and not schedule.get(kind + '_sync_enabled', schedule.get('sync_enabled', True)):
+            for kind in IMPORT_KINDS:
+                if not import_enabled(schedule, kind):
                     continue
                 hours = schedule.get(kind + '_hours', schedule.get('sync_hours', 3)) if kind != 'products' else schedule.get('products_hours', 24)
                 key = f'last_{kind}:{store.id}'
