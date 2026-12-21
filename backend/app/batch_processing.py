@@ -60,6 +60,11 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
         job = db.get(Job, job_id)
         initial = dict(job.result or {})
         kind = job.kind
+    from .automation_schedule import (auto_review_eligible, missing_review_conditions,
+        retry_review_after_failure, review_preparation_enabled)
+    event_driven = kind == 'drafts' and bool(initial.get('review_auto_event'))
+    scheduled_review = kind=='drafts' and bool(event_driven or initial.get('scheduled') and any(
+        initial.get(key) for key in ('since','archive','import_receipt_since','autonomy_missing_draft_recovery')))
     single = kind in ('single_draft', 'single_question_draft')
     questions = kind in ('question_drafts', 'single_question_draft')
     account = initial['account_id']
@@ -133,8 +138,6 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
         skipped += obsolete_count
         failures = [x for x in failures if x['review_id'] not in obsolete]
 
-    from .automation_schedule import missing_review_conditions
-
     def query():
         conditions = [Review.wb_account_id == account, Review.is_answered == False,
                       Review.status != 'publishing',
@@ -162,7 +165,7 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
 
     def snapshot(clear=False):
         with session_factory() as db:
-            job = db.get(Job, job_id)
+            job = db.scalar(select(Job).where(Job.id==job_id).with_for_update())
             remaining = db.scalar(query().with_only_columns(func.count(), maintain_column_froms=True)) or 0
             if single:
                 remaining = 0 if processed else min(1, remaining)
@@ -223,8 +226,17 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
         finally:
             batch_context.reset(token)
 
+    class PreparationPaused(Exception):
+        pass
+
+    def stop_after_current(db, job):
+        return bool((job.result or {}).get('review_auto_stop_after_current')
+                    or scheduled_review and not review_preparation_enabled(db))
+
     async def generate_one_scoped(info):
         with session_factory() as db:
+            if kind=='drafts' and stop_after_current(db,db.get(Job,job_id)):
+                raise PreparationPaused()
             if recovery:
                 store = recovery_store(db, account)
                 if (not store or store.provider != recovery_provider
@@ -244,6 +256,13 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
             review = db.get(Review, info['review_id'])
             return draft, bool(review and review.status == 'manual_review')
 
+    def back_off(review_id, *, transient):
+        if event_driven:
+            with session_factory() as db:
+                if db.scalar(query().with_only_columns(Review.id).where(Review.id==review_id)):
+                    retry_review_after_failure(db,review_id,transient=transient)
+                    db.commit()
+
     def collect(task, info):
         nonlocal processed, failed, skipped, attention, manual_errors, last_draft, accounted_outcomes, accounted_attention
         rid = info['review_id']
@@ -257,6 +276,8 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
                     accounted_outcomes += 1
                     accounted_attention += int(outcome.attention)
             retries.pop(rid, None)
+        except PreparationPaused:
+            pass
         except FastPathUnavailable:
             slow_ids.add(rid)  # No model request is allowed on the fast lane.
         except GenerationBusy:
@@ -266,6 +287,7 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
                 raise
             if business_skip(error):
                 skipped += 1
+                back_off(rid,transient=True)
                 excluded.add(rid)
                 retries.pop(rid, None)
                 return
@@ -274,6 +296,7 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
                 retries[rid] = {'attempts': attempts, 'next_at': time.time() + RETRY_DELAYS[attempts - 1]}
                 return
             category = 'technical' if transient(error) else 'manual'
+            back_off(rid,transient=category=='technical')
             if category == 'technical':
                 failed += 1
             else:
@@ -309,15 +332,19 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
             if completed_any:
                 snapshot()
             with session_factory() as db:
-                if db.get(Job, job_id).cancel_requested:
+                current_job=db.get(Job,job_id)
+                if current_job.cancel_requested:
                     raise asyncio.CancelledError
+                soft_stop=stop_after_current(db,current_job) if kind=='drafts' else False
                 if recovery:
                     store = recovery_store(db, account)
                     if not store or store.provider != recovery_provider:
                         raise asyncio.CancelledError
+            if soft_stop and not active and between_task is None:
+                raise asyncio.CancelledError
             if single and processed:
                 break
-            if completed_any and (completed_model or 'model' not in active) and not single and between_task is None:
+            if not soft_stop and completed_any and (completed_model or 'model' not in active) and not single and between_task is None:
                 between_task = asyncio.create_task(between_reviews())
             from .queue_policy import other_waiting
             with session_factory() as db:
@@ -328,7 +355,7 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
                 break
             started_any = False
             for lane in (('fast', 'model') if fast_supported else ('model',)):
-                if lane not in active and (not yield_due or not may_yield
+                if not soft_stop and lane not in active and (not yield_due or not may_yield
                         or lane == 'fast' and 'model' in active):
                     # Imports run in their own session/task. A slow marketplace
                     # must not stop either generation lane while it awaits I/O.

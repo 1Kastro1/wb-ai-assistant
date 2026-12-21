@@ -3,7 +3,7 @@ import re
 from types import SimpleNamespace
 from sqlalchemy import select
 from .db import Draft, Job, Product, Review, ReviewLibraryAuditRow, now
-from .review_autonomy import active, enabled, evidence_key, record_evidence, certify
+from .review_autonomy import active, delivery_checks_enabled, evidence_key, record_evidence, certify
 from .review_context import buyer_message, context_current
 from .owner_reply_policy import apply_local_preferences, apply_signature, local_issues
 from .safety import validate_reply
@@ -68,7 +68,7 @@ def canonical(review, product, rules):
 
 
 def admitted(review, product, draft, rules, facts, schedule):
-    if not enabled(schedule,review.marketplace) or not protected(review):
+    if not delivery_checks_enabled(schedule,review.marketplace) or not protected(review):
         return False
     expected = canonical(review,product,rules)
     if not expected or expected != draft.text:

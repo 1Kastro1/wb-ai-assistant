@@ -132,6 +132,12 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
         missing=not published(review) and not draft
         if missing and templates_only:return {'status':'unmatched'}
         if missing:
+            from .automation_schedule import review_preparation_enabled
+            if not review_preparation_enabled(db):
+                # The archive may still verify saved answers. A missing
+                # answer is resumable work, not permission to draft on pause.
+                return {'status':'retry','failure_code':'review_preparation_paused',
+                        'deferred_seconds':300,'issues':['Автоподготовка отзывов выключена']}
             token=batch_context.set({'job_id':job_id,'suppress_rule_retry':True})
             try:await generate_draft(db,rid,skip_existing=True)
             except ReviewSkipped:pass
@@ -610,7 +616,9 @@ async def step(job_id,session_factory=Session,limit=40,seconds=25):
             learn_case = row.status=='attention'
             if not from_retry:stage['cursor']=rid
             if outcome['status'] in ('retry','blocked'):
-                delay=0 if outcome.get('continuation') else retry_delay(row.attempts) if outcome['status']=='retry' else 3600
+                delay=(outcome.get('deferred_seconds') or
+                       (0 if outcome.get('continuation') else retry_delay(row.attempts)
+                        if outcome['status']=='retry' else 3600))
                 row.retry_at=time.time()+delay
                 state.update(current_review=rid,detail='; '.join(row.issues)[:500])
             else:

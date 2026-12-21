@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from sqlalchemy import select, func, or_, and_
-from .db import Job, StoreProfile, Account, Review, Draft, Publication, setting
+from .db import Job, StoreProfile, Account, Review, Draft, Publication, GenerationClaim, GenerationOutcome, now, setting
 
 DEFAULTS = {'enabled': False, 'reviews_hours': 3, 'questions_hours': 3,
             'products_hours': 24, 'backup_hours': 24, 'drafts_enabled': False,
@@ -37,7 +37,7 @@ def pending(db, kind, account_id, archive=None):
 def schedule_status(db, schedule, store_id, current):
     result = {}
     for kind, enabled_key, hours_key in (('reviews', 'reviews_sync_enabled', 'reviews_hours'),
-        ('questions', 'questions_sync_enabled', 'questions_hours'), ('drafts', 'drafts_enabled', 'drafts_hours'),
+        ('questions', 'questions_sync_enabled', 'questions_hours'),
         ('question_drafts', 'question_drafts_enabled', 'question_drafts_hours')):
         running = pending(db, kind, store_id)
         completed = db.scalar(select(Job).where(Job.kind == kind, Job.status == 'completed',
@@ -48,31 +48,63 @@ def schedule_status(db, schedule, store_id, current):
         result[kind] = {'enabled': enabled, 'pending_job': running,
             'last_success': ((completed.result or {}).get('finished_at') or completed.created_at) if completed else None,
             'next_eligible_at': datetime.fromtimestamp(due, timezone.utc).isoformat() if enabled and not running else None}
+    running = db.scalar(select(Job.id).where(review_automation_scope(store_id),
+        Job.status.in_(('queued','running')), Job.cancel_requested==False,
+        Job.result['archive'].as_boolean().is_not(True)).limit(1))
+    completed = db.scalar(select(Job).where(Job.kind == 'drafts', Job.status == 'completed',
+        Job.result['account_id'].as_string() == store_id,
+        Job.result['scheduled'].as_boolean().is_(True),
+        Job.result['archive'].as_boolean().is_not(True)).order_by(Job.created_at.desc()).limit(1))
+    result['drafts'] = {'enabled': review_preparation_enabled(db, schedule), 'pending_job': running,
+        'last_success': ((completed.result or {}).get('finished_at') or completed.created_at) if completed else None,
+        'next_eligible_at': None, 'trigger': 'incoming_reviews'}
     return result
 
 
-AUTONOMOUS_RECOVERY_SECONDS = 15 * 60
-AUTONOMOUS_RECOVERY_LIMIT = 25
+REVIEW_RETRY_OWNER = 'automatic-review-draft-backoff'
+REVIEW_RETRY_SECONDS = 15 * 60
+REVIEW_ATTENTION_SECONDS = 24 * 3600
+REVIEW_JOB_BACKOFF_SECONDS = 5 * 60
 
 
-def fresh_review_boundary(db, schedule, current):
-    # Receipt belongs to the live lane until a draft exists. Advancing this
-    # boundary on each attempt would strand a late, old-dated review.
-    if not schedule.get('fresh_received_since'):
-        schedule['fresh_received_since'] = db.scalar(select(func.min(Review.received_at)).where(
-            Review.received_at > '')) or datetime.fromtimestamp(current-86400, timezone.utc).isoformat()
-    since = (datetime.fromtimestamp(current, timezone.utc) -
-             timedelta(days=int(schedule.get('drafts_days', 7)))).isoformat()
-    return since, schedule['fresh_received_since']
+def cutoff_at(current, seconds):
+    return datetime.fromtimestamp(current - seconds, timezone.utc).isoformat()
 
+
+def review_preparation_enabled(db, schedule=None):
+    if schedule is None:
+        schedule = setting(db, 'automation_schedule', {})
+    return bool(schedule.get('enabled') and schedule.get('drafts_enabled')
+                and setting(db, 'assistant_enabled', True))
+
+
+def retry_review_after_failure(db, review_id, *, transient):
+    # This is one durable backoff entry per review, not a successful outcome
+    # (and not a job). Repeated failures do not grow the historical job ledger.
+    db.merge(GenerationOutcome(job_id=REVIEW_RETRY_OWNER, review_id=review_id,
+        category='review_retry' if transient else 'review_attention', created_at=now()))
+
+
+def auto_review_eligible(current):
+    waiting = select(GenerationOutcome.review_id).where(
+        GenerationOutcome.job_id==REVIEW_RETRY_OWNER, GenerationOutcome.review_id==Review.id,
+        or_(and_(GenerationOutcome.category=='review_retry',
+                 GenerationOutcome.created_at > cutoff_at(current, REVIEW_RETRY_SECONDS)),
+            and_(GenerationOutcome.category=='review_attention',
+                 GenerationOutcome.created_at > cutoff_at(current, REVIEW_ATTENTION_SECONDS)))
+    ).correlate(Review).exists()
+    claimed = select(GenerationClaim.review_id).where(GenerationClaim.review_id==Review.id,
+        GenerationClaim.expires_at>=current).correlate(Review).exists()
+    return ~waiting & ~claimed
 
 def missing_review_conditions(store_id, provider):
+    from .negative_review_priority import nonblank
     return (
         Review.wb_account_id == store_id, Review.marketplace == provider,
         Review.is_answered == False, Review.status.not_in(('publishing', 'published',
             'answer_pending', 'pending_confirmation')),
         Draft.id.is_(None),
-        ~and_(Review.marketplace == 'ozon', func.trim(Review.text) == ''),
+        ~and_(Review.marketplace == 'ozon', ~nonblank(Review.text)),
         ~select(Publication.id).where(Publication.review_id == Review.id).exists(),
     )
 
@@ -86,119 +118,97 @@ def recovery_store(db, store_id):
     return None
 
 
-def enqueue_missing_review_recovery(db, schedule, store, current, *, during_refresh=False):
-    """Bounded extra draft batch between the normal generation intervals.
-
-    Called under the existing schedule transaction. The per-store probe is
-    durable even if there is no work, and cannot change the normal archive
-    cadence or authorize publication. A normal batch remains the fallback
-    for the full backlog.
-    """
-    from .review_autonomy import enabled
-    if not enabled(schedule, store.provider):
-        return False
-    if not db.get(Account, store.id) or not setting(db, 'assistant_enabled', True):
-        return False
-    if pending(db, 'drafts', store.id, archive=False):
-        return False
-    # A full history refresh has a separate cursor/cadence. It can take days,
-    # and must not suppress the recovery of missing complaint drafts.
-    key = (f'last_autonomy_negative_refresh_probe:{store.id}' if during_refresh
-           else f'last_autonomy_draft_probe:{store.id}')
-    if current - float(schedule.get(key, 0)) < AUTONOMOUS_RECOVERY_SECONDS:
-        return False
-    schedule[key] = current
-    since, received_since = fresh_review_boundary(db, schedule, current)
-    # Use the same receipt boundary as ordinary live generation; include
-    # old-dated reviews imported late. Do not retry an already answered,
-    # reserved, or unsupported marketplace item.
-    query = (select(Review.id, Review.created_at).outerjoin(Draft, Draft.review_id == Review.id)
-        .where(*missing_review_conditions(store.id, store.provider)))
-    all_negative_history = bool(during_refresh and schedule.get('drafts_all_history'))
-    if during_refresh:
-        from .negative_review_priority import textual_negative
-        query = query.where(textual_negative())
-    if not all_negative_history:
-        query = query.where(or_(Review.created_at >= since, Review.received_at >= received_since))
-    # Rotate through the eligible backlog so persistent failures in one
-    # batch cannot prevent the remaining reviews from receiving a turn.
-    cursor_key = (f'autonomy_negative_refresh_cursor:{store.id}' if during_refresh
-                  else f'autonomy_draft_probe_cursor:{store.id}')
-    cursor = schedule.get(cursor_key)
-    bounded = query.order_by(Review.created_at.asc(), Review.id.asc()).limit(AUTONOMOUS_RECOVERY_LIMIT)
-    if isinstance(cursor, list) and len(cursor) == 2 and all(isinstance(value, str) for value in cursor):
-        rows = list(db.execute(bounded.where(or_(Review.created_at > cursor[0],
-            and_(Review.created_at == cursor[0], Review.id > cursor[1])))))
-        if not rows:
-            rows = list(db.execute(bounded))
-    else:
-        rows = list(db.execute(bounded))
-    if not rows:
-        schedule.pop(cursor_key, None)
-        return False
-    schedule[cursor_key] = [rows[-1].created_at, rows[-1].id]
-    db.add(Job(id=str(uuid4()), kind='drafts', priority=250, result={
-        'account_id':store.id, 'scheduled':True, 'fresh_reviews':True,
-        'autonomy_missing_draft_recovery':True, 'selected_ids':[row.id for row in rows],
-        'since':'' if all_negative_history else since, 'received_since':received_since,
-        'negative_refresh_recovery':during_refresh,
-        'message':('Подготовка отсутствующих ответов на отзывы 1–3★ с текстом'
-                   if during_refresh else 'Автономный повтор подготовки отсутствующих черновиков')}))
-    return True
+def review_automation_scope(account_id=None):
+    clause = and_(Job.kind=='drafts', Job.result['manual_batch'].as_boolean().is_not(True),
+                  Job.result['manual_requested'].as_boolean().is_not(True))
+    if account_id is not None:
+        clause = and_(clause, func.coalesce(Job.result['account_id'].as_string(), 'owner')==account_id)
+    return clause
 
 
-def enqueue_generation(db, schedule, store, kind, current, *, import_started_at=''):
-    enabled = schedule.get('question_drafts_enabled') if kind == 'question_drafts' else schedule.get('drafts_enabled')
-    if not schedule.get('enabled') or not enabled or not setting(db, 'assistant_enabled', True):
+def stop_automatic_review_jobs(db, account_id=None):
+    for job in db.scalars(select(Job).where(review_automation_scope(account_id),
+            Job.status.in_(('queued', 'running')), Job.cancel_requested == False).with_for_update()):
+        if job.status == 'queued':
+            job.status, job.cancel_requested = 'cancelled', True
+            job.result = {**(job.result or {}), 'message':'Автоподготовка отзывов выключена'}
+        else:
+            # Do not discard an answer already in its save/verification flow.
+            # The worker stops before taking another review, even if reenabled.
+            job.result = {**(job.result or {}), 'review_auto_stop_after_current':True}
+
+
+def enqueue_review_generation(db, schedule, store, current):
+    if not review_preparation_enabled(db, schedule) or store.provider not in ('wb','ozon','yandex'):
         return False
-    refreshing = kind == 'drafts' and db.scalar(select(Job.id).where(Job.kind == 'draft_recheck',
-            Job.status.in_(('queued','running')), Job.cancel_requested == False,
-            Job.result['account_id'].as_string() == store.id,
-            Job.result['policy_regeneration'].as_boolean() == True).limit(1))
-    last_key = f'last_{kind}:{store.id}'
-    last = float(schedule.get(last_key, schedule.get('last_' + kind, 0) if store.id == 'owner' else 0))
-    hours = schedule.get('question_drafts_hours', schedule.get('drafts_hours', 6)) if kind == 'question_drafts' else schedule.get('drafts_hours', 6)
-    if pending(db, kind, store.id, archive=False):
-        return False
-    if current - last < max(1, int(hours)) * 3600:
-        if kind == 'drafts' and import_started_at:
-            from .negative_review_priority import textual_review
-            # Only a genuinely new, unanswered receipt accelerates the normal
-            # timetable. Repeating an unchanged import or re-reading an old
-            # provider timestamp cannot create another expensive history job.
-            incoming = db.scalar(select(Review.id).outerjoin(Draft, Draft.review_id == Review.id)
-                .where(*missing_review_conditions(store.id, store.provider),
-                       Review.received_at >= import_started_at, textual_review()).limit(1))
-            if incoming:
-                db.add(Job(id=str(uuid4()), kind='drafts', priority=250, result={
-                    'account_id':store.id, 'scheduled':True, 'fresh_reviews':True,
-                    'import_receipt_since':import_started_at,
-                    'message':'Подготовка ответов после поступления новых отзывов с текстом'}))
-                # Leave the regular sweep interval intact. Its retries still
-                # cover other eligible records if no further import occurs.
-                return True
-        if kind == 'drafts':
-            return enqueue_missing_review_recovery(db, schedule, store, current,
-                                                   during_refresh=bool(refreshing))
-        return False
-    result = {'account_id': store.id, 'scheduled': True,
-              'message': 'Плановая подготовка ответов на вопросы' if kind == 'question_drafts' else 'Плановая подготовка ответов на отзывы'}
-    result.update(fresh_reviews=True)
+
+    candidates = select(Review.id).outerjoin(Draft, Draft.review_id==Review.id).where(
+        *missing_review_conditions(store.id, store.provider), auto_review_eligible(current))
+    since = cutoff_at(current, int(schedule.get('drafts_days', 7))*86400)
+    # Once seen by this event-driven worker, a receipt remains eligible after
+    # a long outage. Older inventory stays in its independent archive lane.
+    received_since = min(since, schedule.setdefault(f'review_event_received_since:{store.id}', since))
+    recent = or_(Review.created_at >= since, Review.received_at >= received_since)
+    enqueued = False
+    for archive in (False, True):
+        # Manual page selections and history sweeps cannot block fresh work.
+        if db.scalar(select(Job.id).where(review_automation_scope(store.id),
+            Job.status.in_(('queued','running')), Job.cancel_requested==False,
+            func.coalesce(Job.result['archive'].as_boolean(),False)==archive).limit(1)):
+            continue
+        if archive:
+            if not schedule.get('drafts_all_history'):
+                continue
+            if db.scalar(select(Job.id).where(Job.status.in_(('queued','running')), Job.cancel_requested==False,
+                or_(Job.kind=='review_library_audit', and_(Job.kind=='draft_recheck',
+                      Job.result['account_id'].as_string()==store.id,
+                      Job.result['policy_regeneration'].as_boolean().is_(True)))).limit(1)):
+                continue
+        # A job can fail before it reaches any review. Bound those retries too,
+        # without throttling the successful/empty path or any other store.
+        if db.scalar(select(Job.id).where(review_automation_scope(store.id), Job.status=='failed',
+            Job.result['review_auto_event'].as_boolean().is_(True),
+            func.coalesce(Job.result['archive'].as_boolean(),False)==archive,
+            Job.result['finished_at'].as_string() > cutoff_at(current, REVIEW_JOB_BACKOFF_SECONDS)).limit(1)):
+            continue
+        if not db.scalar(candidates.where(~recent if archive else recent).limit(1)):
+            continue
+        result={'account_id':store.id, 'scheduled':True, 'review_auto_event':True,
+                'archive':archive, 'fresh_reviews':not archive,
+                'message':('Подготовка ответов на архив отзывов' if archive
+                           else 'Автоматическая подготовка ответов на новые отзывы')}
+        if not archive:
+            result.update(since=since, received_since=received_since)
+        else:
+            result.update(review_archive_before=since, review_archive_received_before=received_since)
+        db.add(Job(id=str(uuid4()),kind='drafts',priority=400 if archive else 250, result=result))
+        enqueued = True
+    return enqueued
+
+
+def enqueue_generation(db, schedule, store, kind, current):
     if kind == 'drafts':
-        result['since'], result['received_since'] = fresh_review_boundary(db, schedule, current)
-        # Avoid an immediate extra attempt after the ordinary scheduled batch.
-        from .review_autonomy import enabled as autonomous_enabled
-        if autonomous_enabled(schedule, store.provider):
-            schedule[f'last_autonomy_draft_probe:{store.id}'] = current
-        archive_audit=db.scalar(select(Job.id).where(Job.kind=='review_library_audit',
-            Job.status.in_(('queued','running')),Job.cancel_requested==False).limit(1))
-        if schedule.get('drafts_all_history') and not refreshing and not archive_audit and not pending(db, kind, store.id, archive=True):
-            db.add(Job(id=str(uuid4()), kind=kind, priority=400, result={
-                'account_id':store.id, 'scheduled':True, 'archive':True, 'since':'',
-                'message':'Подготовка ответов на архив отзывов'}))
-    db.add(Job(id=str(uuid4()), kind=kind, priority=250, result=result))
-    schedule[last_key] = current
+        return enqueue_review_generation(db, schedule, store, current)
+    # Legacy drafts_hours may supply older question settings only. It never
+    # controls review preparation, which is triggered by eligible work.
+    if not schedule.get('enabled') or not schedule.get('question_drafts_enabled') or not setting(db,'assistant_enabled', True):
+        return False
+    last_key = f'last_question_drafts:{store.id}'
+    last = float(schedule.get(last_key, schedule.get('last_question_drafts',0) if store.id=='owner' else 0))
+    hours = schedule.get('question_drafts_hours',schedule.get('drafts_hours',6))
+    if pending(db,'question_drafts',store.id,archive=False) or current-last < max(1,int(hours))*3600:
+        return False
+    db.add(Job(id=str(uuid4()),kind='question_drafts',priority=250,result={
+        'account_id':store.id,'scheduled':True,'fresh_reviews':True,
+        'message':'Плановая подготовка ответов на вопросы'}))
+    schedule[last_key]=current
     return True
+
+
+def enqueue_review_work_for_connected_stores(db, schedule, current):
+    if review_preparation_enabled(db,schedule):
+        for store in db.scalars(select(StoreProfile).join(Account,Account.id==StoreProfile.id)):
+            enqueue_review_generation(db,schedule,store,current)
 
 
 def enqueue_due_jobs(db, schedule, current):

@@ -205,6 +205,9 @@ def test_owner_can_publish_verified_positive_reviews_during_archive_audit(client
     with Session() as db:
         set_setting(db, 'review_library_maintenance', True)
         db.get(Review, 'ownerreview').rating = 2
+        # The review worker only queues work when a draft is actually missing.
+        db.add(Review(id='new-undrafted',wb_review_id='new-undrafted',wb_account_id='owner',
+                      product_id='owner',marketplace='wb',rating=2,text='Не подошло'))
         db.get(Draft, 'yareview').quality = {'passed': True, 'owner_rules': {'checked': False, 'passed': False}}
         db.commit()
     enable(client, publication_questions=False, publication_low_ratings=False,
@@ -564,3 +567,43 @@ def test_autonomous_recheck_does_not_bypass_remaining_gates(client, ready, monke
                 assert not draft.quality['passed']
         assert not db.scalar(select(Job.id).where(Job.kind == automatic.KIND, Job.status == 'queued'))
     assert ready == []
+
+
+@pytest.mark.parametrize('proof_state',['exact','missing','stale'])
+def test_review_draft_pause_preserves_send_gate_on_exact_saved_reply(client,ready,monkeypatch,proof_state):
+    from app.review_autonomy import EVIDENCE_STALE, record_evidence
+    from app.review_context import context_proof
+    from app.owner_reply_policy import fingerprint
+    monkeypatch.setattr('app.model_router.SUPERVISOR_MODEL','')
+    monkeypatch.setattr(services,'assess_reply',lambda *_a,**_k:{'passed':True,'issues':[]})
+    enable(client,enabled=True,drafts_enabled=True,autonomous_reviews=True,
+           publication_reviews=False,publication_questions=False,publication_low_ratings=True,
+           publication_all_low_ratings=True)
+    rid='ownerreview'
+    with Session() as db:
+        review,draft=db.get(Review,rid),db.get(Draft,rid)
+        review.rating,review.text=2,'Товар не подошёл'
+        draft.text=draft.original='Добрый день! Спасибо за отзыв. Сожалеем, что товар Вам не подошёл.'
+        proof={'fingerprint':fingerprint([]),'checked':True,'passed':True,
+               'review_context_proof':context_proof(review,draft.text)}
+        quality={'passed':True,'owner_rules':proof}
+        if proof_state!='missing':
+            product=db.get(Product,review.product_id)
+            record_evidence(quality,review,product,[],services.review_verified_facts(db,review,product,[]),draft.text)
+        if proof_state=='stale':
+            draft.text='Добрый день! Спасибо за отзыв. Нам жаль, что товар Вам не подошёл.'
+            proof['review_context_proof']=context_proof(review,draft.text)
+        draft.quality=quality
+        schedule=setting(db,'automation_schedule')
+        consent=schedule['publication_authorization']
+        publication_job=db.scalar(select(Job.id).where(Job.kind==automatic.KIND,
+            Job.result['account_id'].as_string()=='owner'))
+        db.commit()
+    assert client.patch('/settings/schedule',json={'drafts_enabled':False}).status_code==200
+    with Session() as db:
+        schedule=setting(db,'automation_schedule')
+        assert schedule['publication_authorization']==consent and schedule['publication_enabled']
+        verdict=automatic.eligibility_reason(db,db.get(Review,rid),db.get(Draft,rid),schedule)
+        assert verdict==('' if proof_state=='exact' else EVIDENCE_STALE)
+    asyncio.run(automatic.run_step(publication_job))
+    assert [row[1] for row in ready]==([rid] if proof_state=='exact' else [])

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {scheduleValues,schedulePayload,autonomousReviewProfile} from '../app/automation-settings.mjs';
+import {scheduleValues,schedulePayload,scheduleChanges,autonomousReviewProfile} from '../app/automation-settings.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
@@ -66,10 +66,10 @@ test('workspace header keeps notification access without duplicate account and a
 });
 test('legacy schedules preserve both groups and payload contains no hidden service settings',()=>{
  const values=scheduleValues({enabled:true,reviews_hours:4,questions_hours:8,drafts_hours:12,drafts_enabled:true});
- assert.deepEqual(schedulePayload(values),{reviews_hours:4,questions_hours:8,drafts_hours:12,question_drafts_hours:12,reviews_sync_enabled:true,questions_sync_enabled:true,drafts_enabled:true,question_drafts_enabled:false,drafts_all_history:false,autonomous_reviews:false,publication_enabled:false,publication_hours:1,publication_reviews:true,publication_questions:true,publication_low_ratings:false,publication_all_low_ratings:false,publication_markets:{wb:true,ozon:true,yandex:true}});
+ assert.deepEqual(schedulePayload(values),{reviews_hours:4,questions_hours:8,question_drafts_hours:12,reviews_sync_enabled:true,questions_sync_enabled:true,drafts_enabled:true,question_drafts_enabled:false,drafts_all_history:false,autonomous_reviews:false,publication_enabled:false,publication_hours:1,publication_reviews:true,publication_questions:true,publication_low_ratings:false,publication_all_low_ratings:false,publication_markets:{wb:true,ozon:true,yandex:true}});
  assert.equal(scheduleValues({enabled:false,drafts_enabled:true}).drafts_enabled,false);
  const separate=schedulePayload({...values,reviews_sync_enabled:false,question_drafts_enabled:true,question_drafts_hours:2});
- assert.equal(separate.questions_sync_enabled,true);assert.equal(separate.question_drafts_hours,2);assert.equal(separate.drafts_hours,12);
+ assert.equal(separate.questions_sync_enabled,true);assert.equal(separate.question_drafts_hours,2);assert.equal('drafts_hours' in separate,false);
 });
 
 test('complaints have independent, immediately saved per-WB-store switches in automation settings',()=>{
@@ -87,22 +87,24 @@ test('complaints have independent, immediately saved per-WB-store switches in au
  assert.match(cards[0],/Автоподготовка включена/);assert.match(cards[0],/checked=""/);assert.match(cards[0],/role="switch"/);
  assert.match(cards[1],/Выключена/);assert.doesNotMatch(cards[1],/checked=""/);
  assert.match(cards[2],/Ассистент выключен/);assert.match(cards[2],/checked=""/);assert.doesNotMatch(cards[2],/automation-complaint-state is-on/);
- assert.match(render([on],true),/role="switch"[^>]*disabled=""/);
+ assert.match(render([on],true),/role="switch"[^>]*disabled=""[^>]*aria-label="Автоматические жалобы — Основной WB"/);
  assert.match(render([]),/Добавьте магазин Wildberries/);
  assert.match(render(undefined),/Настройки жалоб пока недоступны/);
- assert.doesNotMatch(render(undefined),/role="switch"/);
+ assert.doesNotMatch(render(undefined),/aria-label="Автоматические жалобы — /);
  assert(!('complaint_automation' in schedulePayload(scheduleValues({enabled:true,complaint_automation:[on]}))));
 });
 
 test('intervals reject empty values, fractions and values outside one week',()=>{
  const values=scheduleValues({enabled:false});
- for(const key of ['reviews_hours','questions_hours','drafts_hours','question_drafts_hours','publication_hours'])for(const value of ['',0,169,1.5,'abc'])assert.throws(()=>schedulePayload({...values,[key]:value}));
+ for(const key of ['reviews_hours','questions_hours','question_drafts_hours','publication_hours'])for(const value of ['',0,169,1.5,'abc'])assert.throws(()=>schedulePayload({...values,[key]:value}));
  assert.equal(schedulePayload({...values,reviews_hours:'3'}).reviews_hours,3);
 });
 test('reviews and questions each have independent update and generation controls',()=>{
  const Panel=component(path.resolve('app/AutomationSettings.tsx')).default;
  const markup=renderToStaticMarkup(React.createElement(Panel,{schedule:{enabled:false},onSave:async()=>{}}));
- assert.equal((markup.match(/type="number"/g)||[]).length,5);
+ assert.equal((markup.match(/type="number"/g)||[]).length,4);
+ assert.equal((markup.match(/role="switch"[^>]*aria-label="Автоматически готовить ответы на отзывы"/g)||[]).length,1);
+ assert.equal((markup.match(/Интервал, отзывы/g)||[]).length,1);
  assert.equal((markup.match(/type="checkbox"/g)||[]).length,9);
  assert.match(markup,/aria-label="Отзывы"/);assert.match(markup,/aria-label="Вопросы"/);
  assert.match(markup,/Обновление данных/);assert.match(markup,/Генерация ответов/);
@@ -190,7 +192,9 @@ test('compact automation keeps every schedule field reachable without saving on 
  assert.match(markup,/Параметры отправки/);
  assert.match(markup,/Состояние магазинов/);
  assert.doesNotMatch(markup,/<details[^>]*\sopen(?:[\s=>]|$)/);
- assert.equal((markup.match(/type="number"/g)||[]).length,5);
+ assert.equal((markup.match(/type="number"/g)||[]).length,4);
+ assert.equal((markup.match(/role="switch"[^>]*aria-label="Автоматически готовить ответы на отзывы"/g)||[]).length,1);
+ assert.equal((markup.match(/Интервал, отзывы/g)||[]).length,1);
  assert.equal((markup.match(/aria-label="Автоматическая выгрузка: Wildberries"/g)||[]).length,1);
  assert.match(markup,/Подключено: 2 из 2/);
  assert.match(markup,/Первый WB/);
@@ -547,4 +551,11 @@ test('active library audit banner does not describe review preparation as paused
  assert.match(source,/settingsTab==='automation'&&\['queued','running'\]\.includes\(libraryState\.job\?\.status\)/);
  assert.match(source,/Архив проверяется порциями в фоне.*Свежие отзывы с текстом обрабатываются в приоритете.*Перед отправкой ответы проходят проверку/);
  assert.doesNotMatch(source,/Обновление и массовая генерация на паузе/);
+});
+
+test('saving only review preparation does not send unchanged publication consent or intervals',()=>{
+ const saved=scheduleValues({enabled:true,drafts_enabled:false,drafts_hours:23,
+  publication_enabled:true,publication_hours:5,question_drafts_hours:2});
+ assert.deepEqual(scheduleChanges({...saved,drafts_enabled:true},saved),{drafts_enabled:true});
+ assert.equal('drafts_hours' in schedulePayload(saved),false);
 });

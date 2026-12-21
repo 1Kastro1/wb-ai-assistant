@@ -128,7 +128,7 @@ def test_prepare_all_unanswered_drafts_job(client, seeded):
 def test_auto_replies_start_runs_now_and_can_be_paused(client, seeded):
     started = client.post('/auto-replies/start').json()
     assert started['enabled'] is True
-    assert started['next_run_at'] is not None
+    assert started['next_run_at'] is None and started['trigger'] == 'incoming_reviews'
     job = client.get('/jobs/' + started['job']['id']).json()
     assert job['status'] == 'completed'
     with Session() as db:

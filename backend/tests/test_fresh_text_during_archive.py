@@ -32,7 +32,7 @@ def test_api_import_lets_fresh_text_go_before_resumable_archive(client, monkeypa
         db.add(Product(id=sid+'-product', name='Sample'))
         db.flush()
         for rid in ('z-old-1','z-old-2'):
-            add_review(db,sid,market,rid,3,'История')
+            add_review(db,sid,market,rid,3,'История',received='2025-01-01')
         db.flush()
         archive=review_library_audit.start(db)
         if market=='wb':  # existing active job created before the upgrade
@@ -196,9 +196,9 @@ def test_new_text_does_not_override_disabled_drafting_or_existing_reservations()
         db.add(Publication(id='reserved-send',review_id='reserved',action_id='',status='uncertain'))
         db.commit()
         schedule=normalize_schedule({'enabled':True,'drafts_enabled':False,'last_drafts:'+sid:current})
-        assert not enqueue_generation(db,schedule,db.get(StoreProfile,sid),'drafts',current,import_started_at=receipt)
+        assert not enqueue_generation(db,schedule,db.get(StoreProfile,sid),'drafts',current)
         schedule['drafts_enabled']=True
-        assert not enqueue_generation(db,schedule,db.get(StoreProfile,sid),'drafts',current,import_started_at=receipt)
+        assert not enqueue_generation(db,schedule,db.get(StoreProfile,sid),'drafts',current)
 
 
 def test_long_import_queues_already_committed_reviews_before_last_page(client, monkeypatch):
@@ -245,5 +245,5 @@ def test_long_import_queues_already_committed_reviews_before_last_page(client, m
         import_job=db.get(Job,import_id)
         assert import_job.status=='queued' and import_job.result['checkpoint']['page']=='next'
         fresh=next_job(db)
-        assert fresh.kind=='drafts' and fresh.result['import_receipt_since']
+        assert fresh.kind=='drafts' and fresh.result['review_auto_event']
         assert fresh.result['account_id']==sid
