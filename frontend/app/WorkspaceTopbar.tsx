@@ -6,7 +6,7 @@ import './notification-center.css';
 
 type Row=Record<string,any>;
 type Props={
- page:string;approver:boolean;requestCount:number;registrationError:string;pending:number;
+ page:string;activeStore?:string;approver:boolean;requestCount:number;registrationError:string;pending:number;
  assistantEnabled:boolean;busy:boolean;unread:number;testMode:boolean;safeMode:boolean;modeKnown?:boolean;realPublishEnabled?:boolean;
  notifications?:Row;stores?:Row[];notificationError?:string;
  onTeam:()=>void;onApproval:()=>void;onNotifications:()=>void;onPreview?:()=>void;
@@ -28,9 +28,10 @@ export function NotificationPreview({data={},stores=[],error='',onOpen,onClose,i
   <button type="button" className="notification-preview-all" onClick={onOpen}>Все уведомления <span aria-hidden="true">→</span></button>
  </section>;
 }
-export default function WorkspaceTopbar({page,approver,requestCount,registrationError,pending,assistantEnabled,busy,unread,testMode,safeMode,modeKnown,realPublishEnabled,notifications,stores,notificationError,onTeam,onApproval,onNotifications,onPreview}:Props){
+export default function WorkspaceTopbar({page,activeStore,approver,requestCount,registrationError,pending,assistantEnabled,busy,unread,testMode,safeMode,modeKnown,realPublishEnabled,notifications,stores,notificationError,onTeam,onApproval,onNotifications,onPreview}:Props){
  const [open,setOpen]=useState(false),id=useId();
  const mode=publicationBadge({known:modeKnown===true,testMode,safeMode,realPublishEnabled:realPublishEnabled===true});
+ const selectedStore=stores?.find(store=>store.id===activeStore);
  const trigger=useRef<HTMLButtonElement>(null),popover=useRef<HTMLDivElement>(null);
  useEffect(()=>{setOpen(false)},[page]);
  useEffect(()=>{
@@ -42,7 +43,10 @@ export default function WorkspaceTopbar({page,approver,requestCount,registration
   return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape)};
  },[open]);
  return <header className="workspace-header experience-topbar">
-  <div className="workspace-breadcrumb"><span className="muted">Рабочее пространство</span><span className="crumb">/</span><b>{page==='Память'?'Правила ответов':page}</b></div>
+  <div className="workspace-location">
+   <div className="workspace-breadcrumb"><span className="muted">Рабочее пространство</span><span className="crumb" aria-hidden="true">/</span><b>{page==='Память'?'Правила ответов':page}</b></div>
+   {selectedStore&&<small className="workspace-active-store" title={selectedStore.name}><span aria-hidden="true"/><span>Выбран: {selectedStore.name}</span></small>}
+  </div>
   <div className="header-status">
    {approver&&<button type="button" className="approval-button" onClick={onTeam}>{registrationError?'Заявки: обновить':'Заявки пользователей ('+requestCount+')'}</button>}
    {pending>0&&<button type="button" className="approval-button" onClick={onApproval}>На подтверждение ({pending})</button>}
