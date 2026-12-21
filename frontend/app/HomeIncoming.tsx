@@ -91,6 +91,8 @@ export function TrafficPlot({buckets,period,mode}:{buckets:Bucket[];period:Perio
  </div>;
 }
 
+function StoreArrow(){return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8h9m-3.5-3.5L12 8l-3.5 3.5"/></svg>}
+
 export default function HomeIncoming({refreshToken,busy,onOpenStore}:{
  refreshToken:number;busy:boolean;onOpenStore:(storeId:string,kind:'reviews'|'questions',answered:boolean)=>void;
 }){
@@ -163,15 +165,18 @@ export function IncomingActivityView({period,mode,data,displayStores,busy,error,
   {error&&data&&<p className="incoming-error" role="status">Не удалось обновить график. Показаны последние данные.
    <button type="button" onClick={onRetry}>Повторить</button></p>}
   {data?<TrafficPlot key={key} buckets={data.buckets} period={period} mode={mode}/>:<div className="incoming-loading" role="status">{error?<span className="incoming-error">График временно недоступен. <button type="button" onClick={onRetry}>Повторить</button></span>:answered?'Загружаем публикации…':'Загружаем обращения…'}</div>}
-  {displayStores.length>0&&<div className="incoming-market-grid" aria-label="Обращения по магазинам" aria-busy={!data&&!error}>
+  {displayStores.length>0&&<section className="incoming-stores" aria-labelledby="incoming-stores-heading" aria-busy={!data&&!error}>
+   <h3 id="incoming-stores-heading">По магазинам</h3>
+   <div className="incoming-market-grid">
    {displayStores.map(store=><article className="incoming-market" key={store.id}>
     <div className="incoming-market-title"><span className={'incoming-market-mark '+store.provider} aria-hidden="true">{providerMarks[store.provider]||'•'}</span><div><b>{providerNames[store.provider]||store.provider}</b><small>{store.name}</small></div></div>
     <div className="incoming-market-values">
-     <button type="button" disabled={busy||!data} onClick={()=>onOpenStore(store.id,'reviews',answered)} aria-label={`Открыть ${answered?'отвеченные ':''}отзывы магазина ${store.name} за все время`}><i className="incoming-dot reviews"/><span>Отзывы</span><strong><AnimatedNumber key={key+':reviews'} value={data?store.reviews:null}/></strong><span aria-hidden="true">↗</span></button>
-     <button type="button" disabled={busy||!data} onClick={()=>onOpenStore(store.id,'questions',answered)} aria-label={`Открыть ${answered?'отвеченные ':''}вопросы магазина ${store.name} за все время`}><i className="incoming-dot questions"/><span>Вопросы</span><strong><AnimatedNumber key={key+':questions'} value={data?store.questions:null}/></strong><span aria-hidden="true">↗</span></button>
+     <button type="button" disabled={busy||!data} onClick={()=>onOpenStore(store.id,'reviews',answered)} aria-label={`Открыть ${answered?'отвеченные ':''}отзывы магазина ${store.name} за все время`}><i className="incoming-dot reviews"/><span>Отзывы</span><strong><AnimatedNumber key={key+':reviews'} value={data?store.reviews:null}/></strong><StoreArrow/></button>
+     <button type="button" disabled={busy||!data} onClick={()=>onOpenStore(store.id,'questions',answered)} aria-label={`Открыть ${answered?'отвеченные ':''}вопросы магазина ${store.name} за все время`}><i className="incoming-dot questions"/><span>Вопросы</span><strong><AnimatedNumber key={key+':questions'} value={data?store.questions:null}/></strong><StoreArrow/></button>
     </div>
    </article>)}
-  </div>}
+   </div>
+  </section>}
   {data&&<footer className="incoming-footer">
    {data&&<details><summary>Данные по {period==='today'?'часам':'дням'}</summary>
     <div className="incoming-table"><table><thead><tr><th scope="col">{period==='today'?'Время':'Дата'}</th><th scope="col">Отзывы</th><th scope="col">Вопросы</th></tr></thead>

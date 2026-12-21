@@ -25,3 +25,15 @@ test('connection-only sync polling does not add background requests to home',()=
  assert.match(operations,/idleDelay:45000,errorDelay:90000/);
  assert.match(source,/refreshToken=\{homeChartRefresh\} allMarkets=/);
 });
+
+test('dashboard presents its data separately from its refresh action and names the store breakdown',()=>{
+ const welcome=fs.readFileSync(new URL('../app/HomeWelcome.tsx',import.meta.url),'utf8');
+ const activity=fs.readFileSync(new URL('../app/HomeIncoming.tsx',import.meta.url),'utf8');
+ assert.match(welcome,/<h1>Обзор маркетплейсов<\/h1>/);
+ assert.match(welcome,/<ActionButton\b[^>]*onAction=\{onRefresh\}/);
+ assert.match(activity,/<section className="incoming-stores" aria-labelledby="incoming-stores-heading"/);
+ assert.match(activity,/<h3 id="incoming-stores-heading">По магазинам<\/h3>/);
+ assert.match(activity,/onOpenStore\(store.id,'reviews',answered\)/);
+ assert.match(activity,/onOpenStore\(store.id,'questions',answered\)/);
+ assert.match(activity,/<svg[^>]*role="img"[\s\S]*?onKeyDown=\{moveSelection\}/);
+});
