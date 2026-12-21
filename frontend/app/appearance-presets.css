@@ -238,3 +238,63 @@
 .shell.experience-shell.workspace-design[data-appearance=graphite] .notification-popover :is(.notification-popover-heading,.notification-preview-all,.notification-preview-item) {
  background:var(--theme-paper);border-color:var(--theme-line);color:var(--theme-ink);
 }
+
+/* Pair the account surfaces with their own foregrounds; legacy sidebar ink
+   otherwise remains on the optional light surfaces. */
+.shell.experience-shell.workspace-design .sidebar {
+  --account-paper:var(--theme-paper,#193831);
+  --account-ink:var(--theme-ink,#f4faf8);
+  --account-muted:var(--theme-muted,#b8cec5);
+  --account-fill:var(--theme-soft,#23453c);
+  --account-hover:var(--theme-nav-hover,#315c50);
+  --account-focus:var(--theme-focus,#d7eea2);
+  --account-line:var(--theme-line,#54756a);
+}
+.shell.experience-shell.workspace-design .experience-topbar {
+  --account-ink:var(--theme-ink,#243550);
+  --account-fill:var(--theme-soft,#f1f5fb);
+  --account-hover:var(--theme-nav-hover,#e2edfd);
+  --account-focus:var(--theme-focus,#335b9b);
+  --account-line:var(--theme-line,#cbd9ed);
+}
+.shell.experience-shell.workspace-design .sidebar .profile-menu .profile-options {
+  background:var(--account-paper);border-color:var(--account-line);
+}
+.shell.experience-shell.workspace-design .sidebar .profile-options p {
+  color:var(--account-muted);
+}
+.shell.experience-shell.workspace-design .sidebar .profile-menu summary :is(small,.profile-chevron) {
+  color:var(--account-muted);
+}
+.shell.experience-shell.workspace-design :is(
+  .sidebar .profile-menu .profile-options button,
+  .sidebar .sidebar-brand-row .sidebar-mobile-logout,
+  .experience-topbar .review-tools-menu-panel .compact-review-logout
+) {
+  color:var(--account-ink);background:var(--account-fill);
+  border:1px solid var(--account-line);box-shadow:none;
+  min-height:40px;font-weight:650;
+}
+.shell.experience-shell.workspace-design :is(
+  .sidebar .profile-menu .profile-options button:not(:disabled),
+  .sidebar .sidebar-brand-row .sidebar-mobile-logout:not(:disabled),
+  .experience-topbar .review-tools-menu-panel .compact-review-logout:not(:disabled),
+  .sidebar .profile-menu summary,
+  .experience-topbar .review-tools-menu>summary
+):is(:hover,:focus-visible) {
+  color:var(--account-ink);background:var(--account-hover);box-shadow:none;
+}
+.shell.experience-shell.workspace-design :is(
+  .sidebar .profile-menu .profile-options button,
+  .sidebar .sidebar-brand-row .sidebar-mobile-logout,
+  .experience-topbar .review-tools-menu-panel .compact-review-logout,
+  .sidebar .profile-menu summary,
+  .experience-topbar .review-tools-menu>summary
+):focus-visible {
+  outline:2px solid var(--account-focus);outline-offset:-3px;
+}
+.shell.experience-shell.workspace-design :is(
+  .sidebar .profile-menu .profile-options button,
+  .sidebar .sidebar-brand-row .sidebar-mobile-logout,
+  .experience-topbar .review-tools-menu-panel .compact-review-logout
+):disabled {opacity:1;cursor:wait}
