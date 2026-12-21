@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useId,useRef,useState} from 'react';
+import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import AppIcon from './AppIcon';
 import {publicationBadge} from './presentation.mjs';
 import './notification-center.css';
@@ -10,6 +10,7 @@ type Props={
  page:string;activeStore?:string;approver:boolean;requestCount:number;registrationError:string;pending:number;
  assistantEnabled:boolean;busy:boolean;unread:number;testMode:boolean;safeMode:boolean;modeKnown?:boolean;realPublishEnabled?:boolean;
  notifications?:Row;stores?:Row[];notificationError?:string;
+ reviewTools?:{storePicker:ReactNode;sectionPicker:ReactNode;search?:ReactNode;state?:ReactNode;logout:()=>void;loggingOut:boolean};
  reviewSections?:{complaints:boolean;onChange:(complaints:boolean)=>void};
  onTeam:()=>void;onApproval:()=>void;onNotifications:()=>void;onPreview?:()=>void;
 };
@@ -32,14 +33,14 @@ export function NotificationPreview({data={},stores=[],error='',onOpen,onClose,i
 }
 const marketplaceBrand:Record<string,{mark:string;name:string}>={wb:{mark:'W',name:'Wildberries'},ozon:{mark:'O',name:'Ozon'},yandex:{mark:'Я',name:'Яндекс Маркет'}};
 
-export default function WorkspaceTopbar({page,activeStore,approver,requestCount,registrationError,pending,assistantEnabled,busy,unread,testMode,safeMode,modeKnown,realPublishEnabled,notifications,stores,notificationError,reviewSections,onTeam,onApproval,onNotifications,onPreview}:Props){
- const [open,setOpen]=useState(false),id=useId();
+export default function WorkspaceTopbar({page,activeStore,approver,requestCount,registrationError,pending,assistantEnabled,busy,unread,testMode,safeMode,modeKnown,realPublishEnabled,notifications,stores,notificationError,reviewSections,reviewTools,onTeam,onApproval,onNotifications,onPreview}:Props){
+ const [open,setOpen]=useState(false),[pointerOpen,setPointerOpen]=useState(false),id=useId();
  const mode=publicationBadge({known:modeKnown===true,testMode,safeMode,realPublishEnabled:realPublishEnabled===true});
  const selectedStore=stores?.find(store=>store.id===activeStore);
  const reviews=page==='Отзывы';
  const marketplace=selectedStore&&marketplaceBrand[selectedStore.provider];
- const trigger=useRef<HTMLButtonElement>(null),popover=useRef<HTMLDivElement>(null);
- useEffect(()=>{setOpen(false)},[page]);
+ const trigger=useRef<HTMLButtonElement>(null),popover=useRef<HTMLDivElement>(null),reviewMenu=useRef<HTMLDetailsElement>(null),reviewMenuToggle=useRef<HTMLElement>(null);
+ useEffect(()=>{setOpen(false);if(reviewMenu.current)reviewMenu.current.open=false},[page,activeStore]);
  useEffect(()=>{
   if(!open)return;
   popover.current?.querySelector<HTMLButtonElement>('.notification-popover-close')?.focus({preventScroll:true});
@@ -48,7 +49,16 @@ export default function WorkspaceTopbar({page,activeStore,approver,requestCount,
   document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);
   return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape)};
  },[open]);
- return <header className={"workspace-header experience-topbar"+(reviews?" review-operations-topbar":"")}>
+ const statusControls=<>
+   {approver&&<button type="button" className="approval-button" onClick={onTeam}>{registrationError?'Заявки: обновить':'Заявки пользователей ('+requestCount+')'}</button>}
+   {pending>0&&<button type="button" className="approval-button" onClick={onApproval}>На подтверждение ({pending})</button>}
+   <span className="pill green">● СВОЙ СЕРВЕР</span>
+   <span className={'pill publication-mode is-'+mode.tone} role="status">{mode.label}</span>
+   {testMode&&mode.label!=='Тестовый режим'&&<span className="pill amber">Тестовый режим</span>}
+   {!assistantEnabled&&<span className="pill amber">Ассистент приостановлен</span>}
+   {safeMode&&mode.label!=='Отправка заблокирована'&&<span className="pill">Отправка заблокирована</span>}
+ </>;
+ return <header className={"workspace-header experience-topbar"+(reviews?" review-operations-topbar"+(reviewTools?" compact-review-topbar":""):"")}>
   {reviews?<div className="workspace-location review-store-location">
    {selectedStore&&<div className="review-topbar-store" title={selectedStore.name}>
     {marketplace&&<span className="review-topbar-store-mark" role="img" data-marketplace={selectedStore.provider} aria-label={marketplace.name}>{marketplace.mark}</span>}
@@ -62,16 +72,15 @@ export default function WorkspaceTopbar({page,activeStore,approver,requestCount,
    <button type="button" aria-pressed={!reviewSections.complaints} onClick={()=>reviewSections.onChange(false)}>Отзывы</button>
    <button type="button" aria-pressed={reviewSections.complaints} onClick={()=>reviewSections.onChange(true)}>Мои жалобы</button>
   </div>:<b className="review-topbar-section review-topbar-section-single">Отзывы</b>)}
+  {reviews&&reviewTools&&<>{reviewTools.search&&<div className="review-topbar-search">{reviewTools.search}</div>}<div className="review-mobile-store">{reviewTools.storePicker}</div><nav className="review-mobile-section" aria-label="Разделы приложения">{reviewTools.sectionPicker}</nav></>}
   <div className="header-status">
-   {approver&&<button type="button" className="approval-button" onClick={onTeam}>{registrationError?'Заявки: обновить':'Заявки пользователей ('+requestCount+')'}</button>}
-   {pending>0&&<button type="button" className="approval-button" onClick={onApproval}>На подтверждение ({pending})</button>}
-   <span className="pill green">● СВОЙ СЕРВЕР</span>
-   <span className={'pill publication-mode is-'+mode.tone} role="status">{mode.label}</span>
-   {testMode&&mode.label!=='Тестовый режим'&&<span className="pill amber">Тестовый режим</span>}
-   {!assistantEnabled&&<span className="pill amber">Ассистент приостановлен</span>}
-   {safeMode&&mode.label!=='Отправка заблокирована'&&<span className="pill">Отправка заблокирована</span>}
-   <button ref={trigger} type="button" className="notification-button" aria-label={'Уведомления: '+unread+' непрочитанных'} aria-expanded={open} aria-haspopup="dialog" aria-controls={open?id:undefined} onClick={()=>{setOpen(value=>!value);if(!open)onPreview?.()}}><AppIcon name="Уведомления"/>{unread>0&&<span className="notification-bell-count">{unread>99?'99+':unread}</span>}</button>
+   {reviews&&reviewTools?<span className={'pill publication-mode compact-review-mode is-'+mode.tone} role="status">{mode.label}</span>:statusControls}
+   {reviews&&reviewTools&&<details className="review-tools-menu" ref={reviewMenu} onToggle={event=>{if(event.currentTarget.open)setOpen(false)}} onKeyDown={event=>{if(event.key==='Escape'&&event.currentTarget.open){event.preventDefault();event.stopPropagation();event.currentTarget.open=false;reviewMenuToggle.current?.focus();}}}>
+    <summary ref={event=>{reviewMenuToggle.current=event}} aria-label="Статусы и действия" title="Статусы и действия"><span aria-hidden="true">···</span></summary>
+    <div className="review-tools-menu-panel" onClick={event=>{if((event.target as HTMLElement).closest('.approval-button')&&reviewMenu.current)reviewMenu.current.open=false}}>{statusControls}{reviewTools.state}<button type="button" className="compact-review-logout" disabled={reviewTools.loggingOut} onClick={reviewTools.logout}><AppIcon name="logout"/>{reviewTools.loggingOut?'Выходим…':'Выйти из аккаунта'}</button></div>
+   </details>}
+   <button ref={trigger} type="button" className="notification-button" aria-label={'Уведомления: '+unread+' непрочитанных'} aria-expanded={open} aria-haspopup="dialog" aria-controls={open?id:undefined} onClick={event=>{setOpen(value=>!value);if(!open){if(reviewMenu.current)reviewMenu.current.open=false;setPointerOpen(event.detail>0);onPreview?.()}}}><AppIcon name="Уведомления"/>{unread>0&&<span className="notification-bell-count">{unread>99?'99+':unread}</span>}</button>
   </div>
-  {open&&<div className="notification-popover-anchor" ref={popover}><NotificationPreview id={id} data={notifications} stores={stores} error={notificationError} onClose={()=>{setOpen(false);trigger.current?.focus()}} onOpen={()=>{setOpen(false);onNotifications()}}/></div>}
+  {open&&<div className={pointerOpen?"notification-popover-anchor motion-from-trigger":"notification-popover-anchor"} ref={popover}><NotificationPreview id={id} data={notifications} stores={stores} error={notificationError} onClose={()=>{setOpen(false);trigger.current?.focus()}} onOpen={()=>{setOpen(false);onNotifications()}}/></div>}
  </header>;
 }

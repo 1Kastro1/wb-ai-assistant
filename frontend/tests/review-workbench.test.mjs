@@ -10,7 +10,7 @@ test('navigation keeps each existing route, grouped for desktop and mobile',()=>
   const declared=[...shell.slice(shell.indexOf('const groups='),shell.indexOf('as const;')).matchAll(/\['([^']+)',\[([^\]]+)\]\]/g)].flatMap(m=>[...m[2].matchAll(/'([^']+)'/g)].map(v=>v[1])).sort();
   assert.deepEqual(declared,current);
   assert.match(shell,/<optgroup/);
-  assert.match(shell,/user\.role==='owner'/);
+  assert.match(shell,/visibleWorkspaceNav[^\n]*role==='owner'/);
 });
 
 test('open review and select for bulk operations are not the same state',()=>{
@@ -18,9 +18,8 @@ test('open review and select for bulk operations are not the same state',()=>{
   assert.match(bench,/useState<string\|null>\(null\)/);
   assert.match(bench,/checked=\{selected\.includes\(review\.id\)\}/);
   assert.match(bench,/disabled=\{!canManage\|\|review\.is_answered\}/);
-  assert.match(bench,/onClick=\{\(\)=>open\(review\.id\)\}/);
+  assert.match(bench,/onClick=\{event=>open\(review\.id,event.detail>0\)\}/);
   assert.match(page,/<ReviewWorkbench key=\{stores\.active\}/);
   assert.match(page,/<ReviewCard key=\{r\.id\} detail/);
   assert.match(card,/await flusher\.current\?\.\(\);await publish\?\.\(\)/);
 });
-

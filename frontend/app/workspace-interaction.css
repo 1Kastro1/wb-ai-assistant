@@ -1,0 +1,181 @@
+
+/* Workspace controls share one ink, surface and interaction language. */
+.shell.experience-shell.workspace-design {
+  --studio-ink:#18283d;
+  --studio-muted:#495e79;
+  --studio-accent:#274b86;
+  --studio-focus:#335b9b;
+  --studio-line:#d8e1ed;
+  --studio-panel:#f3f6fb;
+  --studio-ease:cubic-bezier(.23,1,.32,1);
+}
+.shell.experience-shell.workspace-design .sidebar {
+  --workspace-nav-ink:#f7faff;
+  --workspace-nav-dim:#b5c5db;
+  background:#142842;
+  border-color:#223b59;
+}
+.shell.experience-shell.workspace-design .sidebar .workbench-nav-caption {color:#b5c5db}
+.shell.experience-shell.workspace-design .sidebar .workspace-nav-group+.workspace-nav-group,
+.shell.experience-shell.workspace-design .sidebar .sidebar-bottom {border-color:#35506d}
+.shell.experience-shell.workspace-design .sidebar :is(.profile-menu summary,.market-switcher button) {
+  background:#1b3554;border-color:#365473;color:#f7faff;
+}
+.shell.experience-shell.workspace-design .sidebar .market-switcher button.active {
+  background:#294767;border-color:#7591b1;
+}
+.shell.experience-shell.workspace-design .sidebar .market-switcher button:hover {background:#315476}
+.shell.experience-shell.workspace-design .sidebar nav button:not(.active) {color:#e0eaf8}
+.shell.experience-shell.workspace-design .sidebar nav button:hover:not(.active) {background:#243e5e}
+.shell.experience-shell.workspace-design .sidebar nav button.active {
+  background:#dce9ff;color:#203e6c;
+}
+.shell.experience-shell.workspace-design .sidebar nav button.active::before {background:#4b6ea5}
+.shell.experience-shell.workspace-design .sidebar .workspace-mobile-navigation select {
+  color:#f7faff;background:#203d60;border-color:#7192b7;
+}
+.shell.experience-shell.workspace-design .sidebar .workspace-mobile-navigation select option {background:#203d60;color:#f7faff}
+
+.shell.experience-shell.workspace-design>.main>header.experience-topbar,
+.shell.experience-shell.workspace-design>.main>header.experience-topbar.review-operations-topbar {
+  background:#fff;border-bottom-color:var(--studio-line);box-shadow:none;
+  min-height:58px;
+}
+.shell.experience-shell.workspace-design .experience-topbar:not(.review-operations-topbar)>.workspace-location {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;
+}
+.shell.experience-shell.workspace-design .experience-topbar .workspace-breadcrumb :is(.muted,.crumb) {display:none}
+.shell.experience-shell.workspace-design .experience-topbar .workspace-breadcrumb b {color:var(--studio-ink)}
+.shell.experience-shell.workspace-design .experience-topbar .workspace-active-store {
+  background:#edf2fa;color:#314c70;min-height:28px;padding:4px 8px;border-radius:6px;
+}
+.shell.experience-shell.workspace-design .experience-topbar .workspace-active-store span:first-child {background:#3e649b}
+.shell.experience-shell.workspace-design .experience-topbar .review-topbar-section {background:#edf3fb;border-color:var(--studio-line)}
+.shell.experience-shell.workspace-design .experience-topbar.review-operations-topbar .review-topbar-section button[aria-pressed=true] {
+  background:var(--studio-accent);border-color:var(--studio-accent);color:#fff;
+}
+.shell.experience-shell.workspace-design .experience-topbar.review-operations-topbar .review-topbar-section button[aria-pressed=false]:hover {background:#dce9fc}
+.shell.experience-shell.workspace-design .experience-topbar .review-topbar-section-single,
+.shell.experience-shell.workspace-design .experience-topbar .review-topbar-store {color:var(--studio-ink)}
+.shell.experience-shell.workspace-design .experience-topbar:not(.review-operations-topbar) .header-status .notification-button,
+.shell.experience-shell.workspace-design .experience-topbar.review-operations-topbar .header-status .notification-button {
+  background:#eff5ff;color:var(--studio-accent);border-color:#cddced;
+}
+.shell.experience-shell.workspace-design .experience-topbar .header-status .approval-button {background:#eff5ff;color:var(--studio-accent);border-color:#cfddf0}
+.shell.experience-shell.workspace-design .experience-topbar .header-status .approval-button:hover {background:#e2edfd;border-color:#b3cae8}
+.shell.experience-shell.workspace-design .workspace-section-guide {
+  padding:7px 10px;border-color:var(--studio-line);box-shadow:none;background:#f5f8fc;
+}
+.shell.experience-shell.workspace-design .workspace-section-guide .workspace-section-icon {background:#e3edfc;color:#345a8e}
+.shell.experience-shell.workspace-design .workspace-section-guide b {color:var(--studio-ink)}
+.shell.experience-shell.workspace-design .workspace-section-guide p {color:var(--studio-muted)}
+.shell.experience-shell.workspace-design .body .question-filter-tabs button:is([aria-pressed=true],[aria-selected=true],.active),
+.shell.experience-shell.workspace-design .body .notification-tabs button:is([aria-pressed=true],[aria-selected=true],.active),
+.shell.experience-shell.workspace-design .body .library-tabs button:is([aria-pressed=true],[aria-selected=true],.active),
+.shell.experience-shell.workspace-design .body .analytics-period button:is([aria-pressed=true],[aria-selected=true],.active) {
+  background:#e4edfb;color:#244372;border-color:#c7d8ed;
+}
+
+.shell.experience-shell.workspace-design .body[data-section="Отзывы"] {
+  --workbench-ink:var(--studio-ink);
+  --workbench-muted:var(--studio-muted);
+  --workbench-line:var(--studio-line);
+  --workbench-accent:var(--studio-accent);
+  --workbench-tint:#edf4ff;
+}
+.shell.experience-shell.workspace-design .body[data-section="Отзывы"] .reviews-workspace:has(.review-workbench) .reviews-heading {
+  background:transparent;border:0;border-bottom:1px solid var(--studio-line);border-radius:0;
+  padding:2px 0 12px;margin:0 0 12px;
+}
+.shell.experience-shell.workspace-design .body[data-section="Отзывы"] .reviews-workspace:has(.review-workbench) .reviews-heading h1 {
+  font-size:clamp(1.6rem,3vw,2.1rem);letter-spacing:-.037em;
+}
+.shell.experience-shell.workspace-design .body[data-section="Отзывы"] .reviews-workspace:has(.review-workbench) .review-total {background:#e4eefc;color:#2b4d80}
+.shell.experience-shell.workspace-design .review-workbench {
+  grid-template-columns:minmax(320px,.9fr) minmax(0,1.6fr);align-items:start;gap:14px;
+}
+.shell.experience-shell.workspace-design .workbench-panel-heading {background:#eff4fc;border-color:var(--studio-line)}
+.shell.experience-shell.workspace-design .workbench-tools {
+  display:grid;gap:6px;min-width:0;padding:9px 10px;
+  background:#f7fafd;border-bottom:1px solid var(--studio-line);
+}
+.shell.experience-shell.workspace-design .body[data-section="Отзывы"] .workbench-tools .reviews-filter-bar {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:5px;margin:0;padding:0;
+  background:none;border:0;box-shadow:none;
+}
+.shell.experience-shell.workspace-design .body[data-section="Отзывы"] .workbench-tools .reviews-filter-bar .review-answer-tabs {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;width:100%;margin:0;
+  padding:2px;gap:2px;background:#e8eef8;border-color:#dbe4f3;
+}
+.shell.experience-shell.workspace-design .workbench-tools .review-answer-tabs button {
+  justify-content:center;text-align:center;padding:5px 3px;white-space:normal;
+  min-height:36px;font-size:.75rem;line-height:1.15;
+}
+.shell.experience-shell.workspace-design .body[data-section="Отзывы"] .workbench-tools .review-answer-tabs button:is([aria-pressed=true],.selected) {
+  background:#fff;color:#294a83;border-color:#c9d8ee;
+}
+.shell.experience-shell.workspace-design .body[data-section="Отзывы"] .workbench-tools .reviews-filter-bar .review-search-toolbar {
+  display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:5px;margin:0;padding:0;align-items:center;
+}
+.shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar input {
+  grid-column:1;grid-row:1;min-width:0;padding:7px 8px;border-color:#c9d6e8;color:var(--studio-ink);
+}
+.shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar input::placeholder {color:#4d627e}
+.shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar>.review-filters {display:contents}
+
+.shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar .filter-trigger {grid-column:2;grid-row:1}
+.shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar>.action-button {grid-column:3;grid-row:1}
+.shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar>.review-filters>.filter-tags {grid-column:1/-1;grid-row:2}
+.shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar>.review-filters>.link {grid-column:1/-1;grid-row:3;justify-self:start}
+.shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar :is(.filter-trigger,.action-button) {min-height:38px;padding:4px 8px}
+@media (max-width:1075px) {
+  .shell.experience-shell.workspace-design .body[data-section="Отзывы"] .workbench-tools .reviews-filter-bar .review-search-toolbar {grid-template-columns:minmax(0,1fr) auto}
+  .shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar>input {grid-column:1/-1}
+  .shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar .filter-trigger {grid-column:1;grid-row:2;justify-self:start}
+  .shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar>.action-button {grid-column:2;grid-row:2}
+  .shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar>.review-filters>.filter-tags {grid-row:3}
+  .shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar>.review-filters>.link {grid-row:4}
+}
+
+.shell.experience-shell.workspace-design .workbench-tools .review-attention-filter {margin:0}
+.shell.experience-shell.workspace-design .workbench-tools .feedback-manual {margin:0}
+.shell.experience-shell.workspace-design .review-workbench .workbench-row[data-current=true] {box-shadow:inset 3px 0 var(--studio-accent)}
+.shell.experience-shell.workspace-design .workbench-open-review:hover {background:#eaf2ff}
+.shell.experience-shell.workspace-design .workbench-rating:not([data-low=true]) {color:#344e79}
+.shell.experience-shell.workspace-design .workbench-detail .review-open-detail .customer-review {border-color:#d9e3f2;background:#f2f6fc}
+.shell.experience-shell.workspace-design .workbench-detail .primary {background:var(--studio-accent);border-color:var(--studio-accent)}
+.shell.experience-shell.workspace-design .workbench-detail .primary:not(:disabled):hover {background:#1b3d73}
+.shell.experience-shell.workspace-design .workbench-detail .workbench-back {color:var(--studio-accent);border-color:#c1d0e7}
+
+.shell.experience-shell.workspace-design :is(.experience-topbar,.workbench-navigation,.workbench-tools,.workbench-detail) button:focus-visible,
+.shell.experience-shell.workspace-design .workbench-tools input:focus-visible {
+  outline:2px solid var(--studio-focus);outline-offset:2px;
+}
+.shell.experience-shell.workspace-design .workbench-navigation button:focus-visible {outline-color:#a9c6fb}
+@media (min-width:761px) and (max-width:1075px) {
+  .shell.experience-shell.workspace-design .review-workbench {grid-template-columns:minmax(245px,.85fr) minmax(0,1.15fr);gap:10px}
+}
+@media (max-width:760px) {
+  .shell.experience-shell.workspace-design .review-workbench {display:block}
+  .shell.experience-shell.workspace-design .workbench-tools .review-answer-tabs button,
+  .shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar :is(.filter-trigger,.action-button) {min-height:44px}
+}
+@media (prefers-reduced-motion:no-preference) {
+  html:not([data-motion=off]) .shell.experience-shell.workspace-design :is(.experience-topbar,.workbench-navigation,.review-workbench) button:not(:disabled) {
+    transition:background-color 130ms ease,border-color 130ms ease,color 130ms ease,transform 120ms var(--studio-ease);
+  }
+  html:not([data-motion=off]) .shell.experience-shell.workspace-design :is(.experience-topbar,.workbench-navigation,.review-workbench) button:not(:disabled):is(:focus-visible,:hover) {
+    transform:none;
+  }
+  html:not([data-motion=off]) .shell.experience-shell.workspace-design :is(.experience-topbar,.workbench-navigation,.review-workbench) button:not(:disabled):active:not(:focus-visible) {
+    transform:scale(.982);
+  }
+  html:not([data-motion=off]) .shell.experience-shell.workspace-design .notification-popover-anchor.motion-from-trigger {
+    transform-origin:top right;
+    animation:workspace-notification-enter 145ms var(--studio-ease) both;
+  }
+}
+@keyframes workspace-notification-enter {
+  from {opacity:.5;transform:translateY(-3px) scale(.985)}
+  to {opacity:1;transform:translateY(0) scale(1)}
+}
