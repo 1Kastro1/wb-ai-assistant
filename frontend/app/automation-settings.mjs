@@ -16,13 +16,12 @@ export function scheduleValues(schedule={}){
   publication_markets:Object.fromEntries(['wb','ozon','yandex'].map(provider=>[provider,schedule.publication_markets?.[provider]??true])),
   reviews_hours:schedule.reviews_hours??schedule.sync_hours??3,
   questions_hours:schedule.questions_hours??schedule.sync_hours??3,
-  drafts_hours:schedule.drafts_hours??6,
   question_drafts_hours:schedule.question_drafts_hours??schedule.drafts_hours??6,
  };
 }
 export function schedulePayload(values){
  const payload={};
- for(const key of ['reviews_hours','questions_hours','drafts_hours','question_drafts_hours','publication_hours']){
+ for(const key of ['reviews_hours','questions_hours','question_drafts_hours','publication_hours']){
   const value=Number(values[key]);
   if(!Number.isInteger(value)||value<1||value>168)throw new Error('Укажите целое число часов от 1 до 168.');
   payload[key]=value;
@@ -31,6 +30,14 @@ export function schedulePayload(values){
  payload.publication_markets=Object.fromEntries(['wb','ozon','yandex'].map(provider=>[provider,Boolean(values.publication_markets?.[provider]??true)]));
  if(payload.publication_enabled&&!payload.publication_reviews&&!payload.publication_questions&&!payload.publication_low_ratings)throw new Error('Выберите ответы на отзывы или вопросы для автоматической выгрузки.');
  return payload;
+}
+
+export function scheduleChanges(values,saved){
+ const next=schedulePayload(values);
+ return Object.fromEntries(Object.entries(next).filter(([key,value])=>{
+  const previous=typeof value==='number'?Number(saved[key]):saved[key];
+  return JSON.stringify(value)!==JSON.stringify(previous);
+ }));
 }
 
 export function autonomousReviewProfile(values){

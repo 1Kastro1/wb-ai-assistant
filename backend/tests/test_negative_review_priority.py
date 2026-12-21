@@ -70,9 +70,9 @@ def test_refresh_does_not_block_missing_textual_negative_drafts(client):
         assert enqueue_generation(db,schedule,store,'drafts',current)
         db.flush()
         job=db.scalar(select(Job).where(Job.kind=='drafts'))
-        assert job.result['negative_refresh_recovery'] is True
-        assert job.result['selected_ids']==['old-negative','recent-negative']
-        assert job.result['since']==''
+        assert job.result['review_auto_event'] is True
+        assert job.result['fresh_reviews'] and not job.result['archive']
+        assert job.result['since'] < receipt
         assert schedule['last_drafts:owner']==current-60
         assert db.get(Job,'long-refresh').status=='queued'
         assert not enqueue_generation(db,schedule,store,'drafts',current+1)

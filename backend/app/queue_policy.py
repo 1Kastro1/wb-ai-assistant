@@ -49,6 +49,17 @@ def targeted_background(job):
             & state['context_guidance_repair'].as_boolean().is_not(True))
 
 
+def fresh_review_generation(job):
+    return ((job.kind == 'drafts') & job.result['fresh_reviews'].as_boolean().is_(True)
+            & job.result['archive'].as_boolean().is_not(True))
+
+
+def ready_fresh_reviews(db):
+    return bool(db.scalar(select(Job.id).where(fresh_review_generation(Job), Job.status == 'queued',
+        Job.cancel_requested == False,
+        func.coalesce(Job.result['retry_at'].as_float(), 0) <= time.time()).limit(1)))
+
+
 def queue_ordering():
     # Direct clicks first, then the owner's priority WB recovery. A retry whose
     # backoff has not expired stays out of the queue; imports can use that gap.
@@ -101,7 +112,13 @@ def queue_ordering():
         peer_served >= cutoff).correlate(None).exists()
     background_turn = overdue_generation & archive_generation(Job) & live_recent & ~background_recent
     approved_send = overdue_send & (Job.kind != 'scheduled_publication')
-    priority_aged = aged & (~(fresh_waiting | expedited_waiting) | approved_send | direct_request)
+    library = Job.kind == 'review_library_audit'
+    ready_review = ready_expedited(fresh_review_generation(Job))
+    # A legacy priority=1 archive is not urgent. Give fresh reviews the
+    # first turn, then let an aged library slice run even when other archive
+    # jobs are continuously ready. last_served_at prevents repeated turns.
+    library_due = library & overdue_generation & (~ready_review | live_recent)
+    priority_aged = aged & ~library & (~(fresh_waiting | expedited_waiting) | approved_send | direct_request)
     # Persistent handoffs must not starve other review minions or leave
     # newly imported reviews without a draft. After the existing five-minute
     # aging threshold, give those ready jobs a turn in the same oldest-served
@@ -109,7 +126,7 @@ def queue_ordering():
     # of historical rechecks must not flood this expedited band.
     # Manual requests, approved delivery, backoff and cancellation rules
     # remain unchanged.
-    fresh_review_batch = (Job.kind == 'drafts') & Job.result['fresh_reviews'].as_boolean().is_(True)
+    fresh_review_batch = fresh_review_generation(Job)
     peer_review_turn = or_(Job.kind == 'review_minion', fresh_review_batch) & overdue_generation & handoff_waiting
     # The complaint scanner is not an unlimited archive recheck. Its
     # bounded page must receive a turn even when continuous minion handoffs
@@ -142,11 +159,13 @@ def queue_ordering():
                        (complaint_due, -9),
                        (yield_targeted, 4),
                        (priority_aged, -8), (direct_delivery, -7),
-                       (or_(minion_handoff_pending(), peer_review_turn), -6), (background_turn, -5),
-                       (fresh_due, -4), (aged, -3), (urgent_positive, -1),
+                       (or_(minion_handoff_pending(), peer_review_turn, library_due), -6),
+                       (background_turn & ~library, -5),
+                       (fresh_due, -4), (aged & ~library, -3), (urgent_positive, -1),
                        (Job.kind.in_(('single_draft', 'single_question_draft')), 0),
                        (manual_check, 1),
-                       (Job.kind == 'wb_excluded_recovery', 2), else_=3)
+                       (Job.kind == 'wb_excluded_recovery', 2), (fresh_review_batch, 2),
+                       (library, 5), else_=3)
     requested_check = case((Job.result['retry_draft_id'].as_string().is_not(None),
         func.coalesce(Job.result['requested_check_at'].as_string(), Job.created_at)), else_='')
     return (interactive, case((aged, ''), else_=requested_check).desc(), served, Job.priority, Job.created_at, Job.id)

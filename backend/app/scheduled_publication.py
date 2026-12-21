@@ -140,9 +140,9 @@ def eligibility_reason(db, review, draft, schedule):
     if not store or provider != store.provider or provider not in PROVIDERS:
         return 'Маркетплейс обращения не совпадает с магазином.'
     from .protected_review_delivery import protected, admitted
-    from .review_autonomy import enabled, EVIDENCE_STALE
+    from .review_autonomy import delivery_checks_enabled, enabled, EVIDENCE_STALE
     if protected(review):
-        if question or not enabled(schedule,review.marketplace):
+        if question or not delivery_checks_enabled(schedule,review.marketplace):
             return 'Нужна личная проверка или этот тип ответов выключен.'
         product=db.get(Product,review.product_id)
         from .services import review_verified_facts

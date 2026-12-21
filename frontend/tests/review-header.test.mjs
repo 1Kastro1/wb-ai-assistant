@@ -20,7 +20,8 @@ test('review heading shows automation status without a manual publication action
   const html=renderToStaticMarkup(React.createElement(Header,{automation,count:30,total:100,publicationState}));
   assert(html.includes('Автоответы: '+expectedStatus));
   assert(html.includes(expectedPolicy));
-  assert(html.includes('Расписание автоответов'));
+  assert(html.includes('Подготовка ответов'));
+  assert(!html.includes('Следующая проверка'));
   assert(html.includes('Показано 30'));
   assert.doesNotMatch(html,/<button\b|reviews-heading-actions|export-trigger|Выгрузить положительные отзывы/);
  }

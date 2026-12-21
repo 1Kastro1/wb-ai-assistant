@@ -50,11 +50,13 @@ def start(db):
     # Starting an archive scan must not revoke the owner's independent schedule
     # or discard running imports/checks/publications. Each reply keeps its gates.
     stages=[]
+    archive_received_before=now()
     for market in ORDER:
         stores=list(db.scalars(select(StoreProfile).where(StoreProfile.provider==market).order_by(StoreProfile.id)))
         for store in stores:
             total,last=db.execute(select(func.count(),func.max(Review.id)).where(
-                Review.wb_account_id==store.id,Review.marketplace==market)).one()
+                Review.wb_account_id==store.id,Review.marketplace==market,
+                Review.received_at<=archive_received_before)).one()
             stages.append({'account_id':store.id,'marketplace':market,'total':total,'last_id':last or '',
                 'cursor':'','checked':0,'verified':0,'attention':0})
     library=migrate_legacy(db)
@@ -62,6 +64,7 @@ def start(db):
         'stages':stages,'stage':0,'checked':0,'verified':0,'attention':0,'fair_markets':True,
         'total':sum(s['total'] for s in stages),'account_id':stages[0]['account_id'] if stages else '',
         'policy_version':policy_version(db),'schedule_before':before,'library':library,
+        'archive_received_before':archive_received_before,
         'automated_repair':True,'repair_version':REPAIR_VERSION,
         'message':'Проверка архива порциями: Яндекс Маркет, Wildberries и Ozon'})
     db.add(job)
@@ -129,6 +132,12 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
         missing=not published(review) and not draft
         if missing and templates_only:return {'status':'unmatched'}
         if missing:
+            from .automation_schedule import review_preparation_enabled
+            if not review_preparation_enabled(db):
+                # The archive may still verify saved answers. A missing
+                # answer is resumable work, not permission to draft on pause.
+                return {'status':'retry','failure_code':'review_preparation_paused',
+                        'deferred_seconds':300,'issues':['Автоподготовка отзывов выключена']}
             token=batch_context.set({'job_id':job_id,'suppress_rule_retry':True})
             try:await generate_draft(db,rid,skip_existing=True)
             except ReviewSkipped:pass
@@ -505,8 +514,8 @@ def selfcheck(db,job_id,stages):
                 raise ValueError('Нарушена изоляция правил шаблона')
         results.append({'marketplace':stage['marketplace'],'store':stage['account_id'],'status':'passed' if context_key(review,product,rules,facts) else 'reference_only','sample':rid})
     schedule=setting(db,'automation_schedule',{})
-    # Audit validates the library, not the owner's subsequent automation choices.
-    # Starting an audit pauses sending; the owner can explicitly authorize it later.
+    # An audit validates the library; it never pauses or authorizes sending.
+    # Report the actual owner schedule and independent publication gates.
     from .scheduled_publication import blocked_reason
     publication_disabled = not (schedule.get('enabled') and schedule.get('publication_enabled')
                                 and not blocked_reason(db, schedule))
@@ -517,8 +526,12 @@ async def step(job_id,session_factory=Session,limit=40,seconds=25):
     from .rule_change_recheck import policy_version
     from .rule_retry import retry_delay,verification_failure
     from .generation_control import GenerationBusy
+    from .queue_policy import ready_fresh_reviews
     started=time.monotonic();retried=False
-    await sweep_templates(job_id,session_factory)
+    with session_factory() as db:
+        fresh_waiting=ready_fresh_reviews(db)
+    if not fresh_waiting:
+        await sweep_templates(job_id,session_factory)
     for iteration in range(limit):
         with session_factory() as db:
             job=db.get(Job,job_id)
@@ -561,7 +574,9 @@ async def step(job_id,session_factory=Session,limit=40,seconds=25):
                 ReviewLibraryAuditRow.review_id==Review.id).exists()
             new_rid=db.scalar(select(Review.id).where(
                 Review.wb_account_id==stage['account_id'],Review.marketplace==stage['marketplace'],
-                Review.id>stage['cursor'],Review.id<=stage['last_id'],~recorded).order_by(Review.id).limit(1))
+                Review.id>stage['cursor'],Review.id<=stage['last_id'],
+                Review.received_at<=state.get('archive_received_before',job.created_at),
+                ~recorded).order_by(Review.id).limit(1))
             due=db.scalar(pending.where(ReviewLibraryAuditRow.retry_at<=time.time())
                 .order_by(ReviewLibraryAuditRow.retry_at,ReviewLibraryAuditRow.review_id).limit(1)) if (
                     not retried and (state.get('last_lane')!='retry' or not new_rid)) else None
@@ -601,7 +616,9 @@ async def step(job_id,session_factory=Session,limit=40,seconds=25):
             learn_case = row.status=='attention'
             if not from_retry:stage['cursor']=rid
             if outcome['status'] in ('retry','blocked'):
-                delay=0 if outcome.get('continuation') else retry_delay(row.attempts) if outcome['status']=='retry' else 3600
+                delay=(outcome.get('deferred_seconds') or
+                       (0 if outcome.get('continuation') else retry_delay(row.attempts)
+                        if outcome['status']=='retry' else 3600))
                 row.retry_at=time.time()+delay
                 state.update(current_review=rid,detail='; '.join(row.issues)[:500])
             else:
@@ -621,7 +638,9 @@ async def step(job_id,session_factory=Session,limit=40,seconds=25):
             state.update(stages=stages,retry_at=0,deferred=deferred,last_lane='retry' if from_retry else 'new',last_progress_at=now(),
                 message=f"{stage['marketplace']}: проверено {stage['checked']} из {stage['total']}, подтверждено {stage['verified']}, требуют внимания {stage['attention']}, ожидают повтора {deferred}")
             job.progress=min(99,round(state['checked']*100/max(1,state['total'])))
-            yielding=time.monotonic()-started>=seconds or iteration==limit-1
+            # A current check cannot be interrupted safely. Finish one durable
+            # row, then hand the same single model lane back to ready live work.
+            yielding=ready_fresh_reviews(db) or time.monotonic()-started>=seconds or iteration==limit-1
             if yielding and state.get('fair_markets') and stages:
                 next_index=(state['stage']+1)%len(stages)
                 state.update(stage=next_index,account_id=stages[next_index]['account_id'])
@@ -666,6 +685,7 @@ async def sweep_templates(job_id,session_factory=Session,limit=24,seconds=4):
             ReviewLibraryAuditRow.job_id==job_id,ReviewLibraryAuditRow.review_id==Review.id).exists()
         ids=list(db.scalars(select(Review.id).where(Review.wb_account_id==stage['account_id'],
             Review.marketplace==stage['marketplace'],Review.id>cursor,Review.id<=stage['last_id'],
+            Review.received_at<=state.get('archive_received_before',job.created_at),
             ~recorded).order_by(Review.id).limit(limit)))
     last=cursor
     for rid in ids:

@@ -35,7 +35,11 @@ def test_fresh_batch_saves_a_review_before_yielding_to_pending_minion(client, se
     monkeypatch.setattr(main, 'generate_draft', generate)
     asyncio.run(main.run_sync_job('batch'))
     with Session() as db:
-        assert db.get(Draft, 'answer-r4')
+        saved, = list(db.scalars(select(Draft)))
+        review = db.get(Review, saved.review_id)
+        # One real turn before yielding, now given to a complaint with text
+        # rather than to the newest review irrespective of text and rating.
+        assert 1 <= review.rating <= 3 and review.text.strip()
         assert db.get(Job, 'batch').result['processed'] == 1
         assert db.get(Job, 'batch').status == 'queued'
 

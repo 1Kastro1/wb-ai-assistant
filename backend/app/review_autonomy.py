@@ -7,12 +7,16 @@ CONTENT_STALE = 'Ответ не прошёл актуальную провер�
 INDEPENDENT_REQUIRED = 'Ответ ожидает независимой проверки.'
 
 
-def enabled(schedule, provider=None):
-    """Preparation can continue during a publication pause; the send gate cannot."""
+def delivery_checks_enabled(schedule, provider=None):
+    # Stopping preparation is not consent to lower the evidence standard for
+    # already saved replies. These checks do not by themselves authorize a send.
     return bool(schedule.get('autonomous_reviews') and schedule.get('enabled')
-                and schedule.get('drafts_enabled')
                 and (provider is None or provider in MARKETS
                      and (schedule.get('publication_markets') or {}).get(provider, True)))
+
+
+def enabled(schedule, provider=None):
+    return bool(schedule.get('drafts_enabled') and delivery_checks_enabled(schedule,provider))
 
 
 def active(db, provider=None):
@@ -42,7 +46,7 @@ def record_evidence(quality, review, product, rules, facts, answer):
 
 
 def delivery_issue(review, product, draft, rules, facts, schedule):
-    if not enabled(schedule, review.marketplace):
+    if not delivery_checks_enabled(schedule, review.marketplace):
         return ''
     if simple_certified(review, product, rules, draft.text):
         return ''

@@ -3,14 +3,14 @@ import {useEffect,useState} from 'react';
 import AppIcon from './AppIcon';
 import {settingsDirty} from './SettingsEditor';
 import PublicationAutomation from './PublicationAutomation';
-import {scheduleValues,schedulePayload,autonomousReviewProfile} from './automation-settings.mjs';
+import {scheduleValues,scheduleChanges,autonomousReviewProfile} from './automation-settings.mjs';
 import './automation-settings.css';
 type Row=Record<string,any>;
 
 const tasks=[
  {key:'reviews',title:'Отзывы',icon:'Отзывы',controls:[
   {field:'reviews_sync_enabled',interval:'reviews_hours',runtime:'reviews',title:'Обновление данных',generation:false},
-  {field:'drafts_enabled',interval:'drafts_hours',runtime:'drafts',title:'Генерация ответов',generation:true}]},
+  {field:'drafts_enabled',interval:null,runtime:'drafts',title:'Автоматически готовить ответы на отзывы',generation:true}]},
  {key:'questions',title:'Вопросы',icon:'Вопросы',controls:[
   {field:'questions_sync_enabled',interval:'questions_hours',runtime:'questions',title:'Обновление данных',generation:false},
   {field:'question_drafts_enabled',interval:'question_drafts_hours',runtime:'question_drafts',title:'Генерация ответов',generation:true}]},
@@ -59,7 +59,7 @@ export default function AutomationSettings({schedule,onSave,onComplaintToggle,bu
   {label:'Проверка',icon:'shield',on:assistantEnabled},
   {label:'Отправка',icon:'send',on:values.publication_enabled},
  ];
- return <form className="automation-settings automation-compact" noValidate onSubmit={async event=>{event.preventDefault();if(locked||!dirty)return;setError('');setMessage('');setSaving(true);try{await onSave(schedulePayload(values));setDirty(false);setMessage('Расписание сохранено на сервере.')}catch(error){setError(error instanceof Error?error.message:'Не удалось сохранить расписание. Повторите попытку.')}finally{setSaving(false)}}}>
+ return <form className="automation-settings automation-compact" noValidate onSubmit={async event=>{event.preventDefault();if(locked||!dirty)return;setError('');setMessage('');setSaving(true);try{const changed=scheduleChanges(values,saved);if(Object.keys(changed).length)await onSave(changed);setDirty(false);setMessage('Расписание сохранено на сервере.')}catch(error){setError(error instanceof Error?error.message:'Не удалось сохранить расписание. Повторите попытку.')}finally{setSaving(false)}}}>
   <div className="automation-hero-grid">
    <section className="automation-hero">
     <div className="automation-heading"><div className="automation-title-group"><span className="automation-icon"><AppIcon name="bolt"/></span><div><h2>Автоматизация</h2><p>Все подключённые магазины</p></div></div><span className={'automation-status '+(enabled?'is-on':'')}><i/>{enabled?'Расписание включено':'На паузе'}</span></div>
@@ -79,13 +79,13 @@ export default function AutomationSettings({schedule,onSave,onComplaintToggle,bu
   </div>
   <ComplaintAutomationControls items={schedule.complaint_automation} busy={locked} savingStore={complaintSaving} error={complaintError} onToggle={onComplaintToggle?(id,enabled)=>void toggleComplaint(id,enabled):undefined}/>
   <details className="automation-disclosure">
-   <summary><span className="automation-title-group"><span className="automation-icon"><AppIcon name="История действий"/></span><span><b>Расписание и история</b><small>Обновление и генерация по отдельным интервалам</small></span></span><AppIcon name="chevron"/></summary>
+   <summary><span className="automation-title-group"><span className="automation-icon"><AppIcon name="История действий"/></span><span><b>Расписание и история</b><small>Интервалы обновления и подготовка ответов</small></span></span><AppIcon name="chevron"/></summary>
    <div className="automation-disclosure-body">
     <div className="automation-cards">{tasks.map(item=><section className={'automation-card '+item.key} key={item.key} aria-label={item.title}>
      <h3><AppIcon name={item.icon}/>{item.title}</h3>
      {item.controls.map(control=>{const on=Boolean(values[control.field]),state=schedule.runtime?.[control.runtime];return <div className="automation-task" key={control.field}>
-      <div className="automation-task-heading"><b>{control.title}</b><label className="automation-toggle"><input type="checkbox" checked={on} disabled={locked||control.generation&&!assistantEnabled} onChange={event=>update({[control.field]:event.target.checked})} aria-label={'Включить: '+control.title.toLowerCase()+' — '+item.title.toLowerCase()}/><span aria-hidden="true"/></label></div>
-      <label className="automation-interval"><span>Интервал, {item.title.toLowerCase()}</span><div><span>Каждые</span><input type="number" min="1" max="168" step="1" required inputMode="numeric" value={values[control.interval]} disabled={locked} onChange={event=>update({[control.interval]:event.target.value})}/><span>ч.</span></div></label>
+      <div className="automation-task-heading"><b>{control.title}</b><label className="automation-toggle"><input type="checkbox" role={control.interval?undefined:'switch'} checked={on} disabled={locked||control.generation&&!assistantEnabled} onChange={event=>update({[control.field]:event.target.checked})} aria-label={control.interval?'Включить: '+control.title.toLowerCase()+' — '+item.title.toLowerCase():control.title}/><span aria-hidden="true"/></label></div>
+      {control.interval?<label className="automation-interval"><span>Интервал, {item.title.toLowerCase()}</span><div><span>Каждые</span><input type="number" min="1" max="168" step="1" required inputMode="numeric" value={values[control.interval]} disabled={locked} onChange={event=>update({[control.interval!]:event.target.value})}/><span>ч.</span></div></label>:<small className="automation-assistant-note">После загрузки отзывов, без отдельного интервала. Отзывы с текстом идут первыми.</small>}
       {!dirty&&state&&<small className="automation-assistant-note">Последнее завершение в выбранном магазине: {state.last_success?new Date(state.last_success).toLocaleString('ru-RU'):'ещё не было'}. {state.pending_job?'Задание в очереди или выполняется.':state.next_eligible_at?'Следующая постановка в очередь не ранее '+new Date(state.next_eligible_at).toLocaleString('ru-RU'):''}</small>}
       {control.generation&&!assistantEnabled&&<small className="automation-assistant-note">Для генерации включите ассистента.</small>}
      </div>})}

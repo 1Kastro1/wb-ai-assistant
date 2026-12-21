@@ -50,9 +50,10 @@ def _overview(db,stores):
             supported_review())
         .group_by(Review.wb_account_id)).mappings().all()
     counts={r['wb_account_id']:{k:int(r[k] or 0) for k in flags} for r in rows}
+    from .automation_schedule import REVIEW_RETRY_OWNER
     movements=dict(db.execute(select(Review.wb_account_id,func.max(GenerationOutcome.created_at))
         .join(Review,Review.id==GenerationOutcome.review_id).where(Review.wb_account_id.in_(stores),
-            GenerationOutcome.created_at!='').group_by(Review.wb_account_id)).all())
+            GenerationOutcome.created_at!='',GenerationOutcome.job_id!=REVIEW_RETRY_OWNER).group_by(Review.wb_account_id)).all())
     latest={};stages={}
     groups={'sync':Job.kind.in_(('products','reviews','questions')),
         'publication':Job.kind.in_(('scheduled_publication','wb_publish_send','wb_publish_prepare','publication_reconcile')),

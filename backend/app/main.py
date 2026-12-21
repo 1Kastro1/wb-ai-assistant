@@ -93,12 +93,13 @@ async def lifespan(app):
             resumable_import = job.kind in ('products', 'reviews', 'questions')
             resumable_batch = job.kind in ('drafts', 'question_drafts', 'draft_audit', 'draft_recheck', 'review_library_audit', 'review_minion', 'fitment_minion', 'knowledge_research', 'wb_publish_prepare', 'wb_publish_send', 'wb_exclusions_audit', 'wb_excluded_recovery', 'scheduled_publication', 'publication_reconcile', 'review_complaint_scan')
             waiting_reply = job.status == 'queued' and job.kind in ('single_draft', 'single_question_draft')
-            if (resumable_import or resumable_batch or waiting_reply) and not job.cancel_requested:
+            stopped_review=job.kind=='drafts' and bool((job.result or {}).get('review_auto_stop_after_current'))
+            if (resumable_import or resumable_batch or waiting_reply) and not job.cancel_requested and not stopped_review:
                 job.status = 'queued'
                 message = ('Проверка оснований для жалоб продолжится на сервере' if job.kind == 'review_complaint_scan' else
                            'Продолжение синхронизации после перезапуска' if resumable_import else 'Подготовка ответов продолжится на сервере')
                 job.result = {**(job.result or {}), 'message': message}
-            elif job.cancel_requested:
+            elif job.cancel_requested or stopped_review:
                 job.status, job.result = 'cancelled', {**(job.result or {}), 'message': 'Задание отменено', 'current_reviews': []}
             else:
                 job.status, job.result = 'interrupted', {**(job.result or {}), 'message':'Приложение перезапущено; повторите задание'}
@@ -106,6 +107,13 @@ async def lifespan(app):
             job.progress = 100
         if os.environ.get('WB_BACKGROUND_ROLE') != 'worker':
             recover_inflight_publications(db)
+        row = db.scalar(select(Setting).where(Setting.key=='automation_schedule').with_for_update())
+        from .automation_schedule import enqueue_review_work_for_connected_stores
+        schedule = normalize_schedule(row.value if row else {})
+        previous = dict(schedule)
+        enqueue_review_work_for_connected_stores(db,schedule,time.time())
+        if schedule != previous:
+            set_setting(db,'automation_schedule',schedule)
         db.commit()
     scheduler_task = asyncio.create_task(scheduler_loop())
     queue_task = asyncio.create_task(run_job_queue())
@@ -791,9 +799,13 @@ def assistant_status(auth: AUTH, db: DB):
 
 @app.patch('/settings/assistant')
 def assistant_toggle(body: AssistantEnabled, auth: OWNER, db: DB):
+    # Same lock order as imports and the independent review toggle. Keep the
+    # established global stop behaviour, without racing a scheduler save.
+    row = (db.scalar(select(Setting).where(Setting.key=='automation_schedule').with_for_update())
+           if not body.enabled else None)
     set_setting(db, 'assistant_enabled', body.enabled)
     if not body.enabled:
-        schedule = setting(db, 'automation_schedule', {})
+        schedule = dict(row.value or {}) if row else {}
         schedule['drafts_enabled'] = False
         schedule['question_drafts_enabled'] = False
         schedule['generation_enabled'] = False
@@ -1083,7 +1095,8 @@ def schedule_set(body: ScheduleInput, auth: OWNER, db: DB, background: Backgroun
     publication_changed = any(key in updates and value.get(key) != current.get(key) for key in FIELDS)
     changed_markets = {provider for provider in ('wb', 'ozon', 'yandex')
                        if value['publication_markets'][provider] != current['publication_markets'][provider]}
-    if value.get('publication_enabled'):
+    publication_requested = publication_changed or bool(changed_markets) or updates.get('publication_enabled') is True
+    if value.get('publication_enabled') and publication_requested:
         reason = availability_reason(db)
         if reason:
             raise ValueError(reason)
@@ -1108,9 +1121,9 @@ def schedule_set(body: ScheduleInput, auth: OWNER, db: DB, background: Backgroun
         for store_id in affected:
             value.pop('last_publication:' + store_id, None)
     # Start newly enabled tasks promptly; changing an interval keeps its last run.
-    reset_kinds = ['drafts'] if value.get('drafts_all_history') != current.get('drafts_all_history') else []
+    reset_kinds = []
     for kind, field in (('reviews', 'reviews_sync_enabled'), ('questions', 'questions_sync_enabled'),
-                        ('drafts', 'drafts_enabled'), ('question_drafts', 'question_drafts_enabled')):
+                        ('question_drafts', 'question_drafts_enabled')):
         if value['enabled'] and value.get(field) and not (current['enabled'] and current.get(field)):
             reset_kinds.append(kind)
     for key in list(value):
@@ -1119,16 +1132,17 @@ def schedule_set(body: ScheduleInput, auth: OWNER, db: DB, background: Backgroun
     if value.get('drafts_enabled'):
         value['drafts_since'] = ('' if value.get('drafts_all_history') else (datetime.now(timezone.utc) - timedelta(days=int(value.get('drafts_days', 7)))).isoformat())
     value = normalize_schedule(value)
-    paused_kinds = [kind for kind, field in (('drafts', 'drafts_enabled'), ('question_drafts', 'question_drafts_enabled'))
-                    if current['enabled'] and current.get(field) and not (value['enabled'] and value.get(field))]
-    if paused_kinds:
+    if current['enabled'] and current.get('drafts_enabled') and not (value['enabled'] and value.get('drafts_enabled')):
+        from .automation_schedule import stop_automatic_review_jobs
+        stop_automatic_review_jobs(db)
+    if current['enabled'] and current.get('question_drafts_enabled') and not (value['enabled'] and value.get('question_drafts_enabled')):
         for job in db.scalars(select(Job).where(
-            Job.kind.in_(paused_kinds), Job.status.in_(('queued', 'running')),
+            Job.kind=='question_drafts', Job.status.in_(('queued', 'running')),
             Job.result['manual_batch'].as_boolean().is_not(True))):
             job.cancel_requested = True
             if job.status == 'queued':
                 job.status = 'cancelled'
-            job.result = {**(job.result or {}), 'message': 'Генерация по расписанию выключена'}
+            job.result = {**(job.result or {}), 'message':'Генерация по расписанию выключена'}
     enqueue_due_jobs(db, value, time.time())
     set_setting(db, 'automation_schedule', value)
     db.commit()
@@ -1137,19 +1151,17 @@ def schedule_set(body: ScheduleInput, auth: OWNER, db: DB, background: Backgroun
 
 
 def automated_draft_scope(account_id):
-    return (Job.kind=='drafts') & Job.result['manual_batch'].as_boolean().is_not(True) & (func.coalesce(Job.result['account_id'].as_string(),'owner')==account_id)
+    from .automation_schedule import review_automation_scope
+    return review_automation_scope(account_id)
 
 
 def auto_replies_status(db,auth=None):
     schedule = normalize_schedule(setting(db, 'automation_schedule', {}))
-    enabled = bool(schedule.get('enabled') and schedule.get('drafts_enabled'))
+    from .automation_schedule import review_preparation_enabled
+    enabled = review_preparation_enabled(db,schedule)
     account_id=active_store(db,auth) if auth else setting(db,'active_store','owner')
     current_job = db.scalar(select(Job).where(automated_draft_scope(account_id), Job.status.in_(['queued', 'running'])).order_by(Job.created_at.desc()).limit(1))
     last_job = db.scalar(select(Job).where(automated_draft_scope(account_id), Job.status.not_in(['queued', 'running'])).order_by(Job.created_at.desc()).limit(1))
-    next_run_at = None
-    if enabled:
-        last_run = float(schedule.get(f'last_drafts:{account_id}', schedule.get('last_drafts', time.time())))
-        next_run_at = int((last_run + max(1, int(schedule.get('drafts_hours', 6))) * 3600) * 1000)
     # Both inboxes already poll this endpoint. Include the independent question
     # schedule without adding another network request or changing any settings.
     question_enabled = bool(schedule.get('enabled') and schedule.get('question_drafts_enabled'))
@@ -1160,8 +1172,10 @@ def auto_replies_status(db,auth=None):
         'account_id': account_id,
         'enabled': enabled,
         'state': current_job.status if enabled and current_job else ('active' if enabled else 'paused'),
+        # Legacy consumers retain the stored field, not a fictional next run.
         'interval_hours': max(1, int(schedule.get('drafts_hours', 6))),
-        'next_run_at': next_run_at,
+        'next_run_at': None,
+        'trigger': 'incoming_reviews',
         'current_job': public(current_job) if current_job else None,
         'last_job': public(last_job) if last_job else None,
         'questions': {
@@ -1188,20 +1202,15 @@ async def start_auto_replies(background: BackgroundTasks, auth: MARKET_OPERATOR,
     store = db.get(StoreProfile, active_store(db, auth))
     if not store: raise HTTPException(404, 'Магазин не найден')
     can_operate_store(auth, store)
-    schedule = normalize_schedule(setting(db, 'automation_schedule', {}))
-    since = '' if schedule.get('drafts_all_history') else (datetime.now(timezone.utc) - timedelta(days=int(schedule.get('drafts_days', 7)))).isoformat()
-    current = time.time()
-    schedule.update({'enabled': True, 'drafts_enabled': True,
-                     'generation_enabled': True, 'last_drafts': current, f'last_drafts:{store.id}': current, 'drafts_since': since})
+    row = db.scalar(select(Setting).where(Setting.key=='automation_schedule').with_for_update())
+    schedule = normalize_schedule(row.value if row else {})
+    schedule.update(enabled=True, drafts_enabled=True, generation_enabled=True)
+    from .automation_schedule import enqueue_review_generation
+    enqueue_review_generation(db,schedule,store,time.time())
     set_setting(db, 'automation_schedule', schedule)
-    job = db.scalar(select(Job).where(automated_draft_scope(active_store(db,auth)), Job.status.in_(['queued', 'running'])).order_by(Job.created_at.desc()))
-    if not job:
-        active = active_store(db, auth)
-        job = Job(id=str(uuid4()), kind='drafts', priority=50, result={'account_id': active, 'since': since, 'message': 'Автоответы запущены: подготавливаем новые отзывы'})
-        db.add(job)
     db.commit()
     result = auto_replies_status(db,auth)
-    result['job'] = public(job)
+    result['job'] = result['current_job']
     background.add_task(run_job_queue)
     return result
 
@@ -1211,19 +1220,15 @@ def pause_auto_replies(auth: MARKET_OPERATOR, db: DB):
     store = db.get(StoreProfile, active_store(db, auth))
     if not store: raise HTTPException(404, 'Магазин не найден')
     can_operate_store(auth, store)
-    schedule = normalize_schedule(setting(db, 'automation_schedule', {}))
+    row = db.scalar(select(Setting).where(Setting.key=='automation_schedule').with_for_update())
+    schedule = normalize_schedule(row.value if row else {})
     schedule['drafts_enabled'] = False
     schedule['generation_enabled'] = bool(schedule.get('question_drafts_enabled'))
-    schedule['enabled'] = bool(schedule.get('sync_enabled', True) or schedule.get('question_drafts_enabled'))
+    schedule['enabled'] = any(schedule.get(field) for field in (
+        'reviews_sync_enabled','questions_sync_enabled','question_drafts_enabled','publication_enabled'))
     set_setting(db, 'automation_schedule', schedule)
-    for job in db.scalars(select(Job).where(
-        Job.kind == 'drafts', Job.result['manual_batch'].as_boolean().is_not(True),
-        func.coalesce(Job.result['account_id'].as_string(), 'owner') == active_store(db,auth),
-        Job.status.in_(['queued', 'running']))):
-        job.cancel_requested = True
-        if job.status == 'queued':
-            job.status = 'cancelled'
-            job.result = {**(job.result or {}), 'message': 'Автоответы поставлены на паузу'}
+    from .automation_schedule import stop_automatic_review_jobs
+    stop_automatic_review_jobs(db,store.id)
     db.commit()
     return auto_replies_status(db,auth)
 
@@ -1283,7 +1288,7 @@ async def run_waiting_questions():
 
 async def execute_job(job_id):
     with Session() as db:
-        job = db.get(Job, job_id)
+        job = db.scalar(select(Job).where(Job.id==job_id).with_for_update())
         if not job or job.cancel_requested:
             if job:
                 job.status, job.result = 'cancelled', {**(job.result or {}), 'message': 'Задание отменено', 'current_reviews': []}
@@ -1310,12 +1315,30 @@ async def execute_job(job_id):
         def cancelled():
             db.refresh(job)
             return job.cancel_requested
+        def schedule_after_import(store, imported_kind):
+            row = db.scalar(select(Setting).where(Setting.key == 'automation_schedule').with_for_update())
+            schedule = normalize_schedule(row.value if row else {})
+            enqueue_generation(db, schedule, store, 'drafts' if imported_kind == 'reviews' else 'question_drafts',
+                               time.time())
+            set_setting(db, 'automation_schedule', schedule)
+
+        last_receipt_probe = started_clock
         def save_checkpoint(value):
+            nonlocal last_receipt_probe
             db.refresh(job)
             job.result = {**(job.result or {}), 'checkpoint': value, 'account_id': account_id,
                           'updated_at': now(), 'message': f'Сохранён прогресс: {value.get("processed", 0)} записей'}
             db.commit()
-            if time.monotonic() - started_clock >= 30 and other_waiting(db, job_id):
+            current_clock = time.monotonic()
+            if kind == 'reviews' and current_clock - last_receipt_probe >= 30:
+                last_receipt_probe = current_clock
+                # A long import can hand its committed new reviews to the
+                # model without waiting for every history page to be read.
+                store = db.get(StoreProfile, account_id)
+                if store and not job.cancel_requested:
+                    schedule_after_import(store, kind)
+                    db.commit()
+            if current_clock - started_clock >= 30 and other_waiting(db, job_id):
                 raise QueueYield()
         failure_error = None
         try:
@@ -1439,10 +1462,8 @@ async def execute_job(job_id):
                 job.status, job.progress, job.result = 'completed', 100, {'processed':count, 'account_id': account_id, 'finished_at': now()}
                 if kind == 'products' and store.provider in ('ozon', 'yandex'):
                     job.result = {**job.result, 'warning': setting(db, store.provider + '-catalog-warning:' + store.id, '')}
-                schedule = normalize_schedule(setting(db, 'automation_schedule', {}))
                 if kind in ('reviews', 'questions'):
-                    enqueue_generation(db, schedule, store, 'drafts' if kind == 'reviews' else 'question_drafts', time.time())
-                    set_setting(db, 'automation_schedule', schedule)
+                    schedule_after_import(store, kind)
             job.result = {**(job.result or {}), 'failure_attempts':0}
         except QueueYield:
             db.refresh(job)
@@ -1712,11 +1733,13 @@ async def schedule_all_drafts(background: BackgroundTasks, auth: AUTH, db: DB, b
         for existing in pending:
             # A page selection or a date-limited scheduled run cannot stand in
             # for an explicit request to process the entire store.
-            if manual and ((existing.result or {}).get('selected_ids') or (existing.result or {}).get('since')):
+            if ((existing.result or {}).get('scheduled') or (existing.result or {}).get('selected_ids')
+                    or (existing.result or {}).get('since')):
                 continue
             background.add_task(run_job_queue)
             return public(existing)
-        result = {'account_id': active, 'message': 'Подготовка ответов поставлена в очередь'}
+        result = {'account_id': active, 'manual_requested':True,
+                  'message': 'Подготовка ответов поставлена в очередь'}
         if manual:
             total = db.scalar(select(func.count()).select_from(Review).outerjoin(Draft, Draft.review_id == Review.id).where(
                 Review.wb_account_id == active, Review.is_answered == False,

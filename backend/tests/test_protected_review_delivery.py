@@ -37,6 +37,10 @@ def test_admission_bound_to_verified_exact_text_current_context_and_mode():
     review_autonomy.record_evidence(draft.quality,item,PRODUCT,[],[],answer)
     draft.quality['protected_delivery']={'version':lane.VERSION,'input_key':key,'passed':True}
     assert lane.admitted(item,PRODUCT,draft,[],[],SCHEDULE)
+    paused={**SCHEDULE,'drafts_enabled':False}
+    assert lane.admitted(item,PRODUCT,draft,[],[],paused)
+    assert not lane.admitted(item,PRODUCT,draft,['Изменилось правило'],[],paused)
+    assert not lane.admitted(item,PRODUCT,draft,[],[],{**paused,'publication_markets':{'wb':False}})
     assert not lane.admitted(item,PRODUCT,draft,[],[],{})
     assert not lane.admitted(item,PRODUCT,draft,['Изменилось правило'],[],SCHEDULE)
     draft.text+=' Продолжайте ездить.'
