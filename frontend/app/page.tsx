@@ -557,7 +557,11 @@ export default function App() {
 
       {page === 'Главная' && <section className="home-dashboard">
         <HomeWelcome busy={busy} onRefresh={()=>runWithResult(async()=>{setHomeChartRefresh(value=>value+1);await refresh()})}/>
-        <HomeIncoming refreshToken={homeChartRefresh} busy={busy} onOpenStore={(id,kind,answered)=>openHomeList(id,kind,answered?'answered':'all')}/>
+        <HomeIncoming key={currentUser.id} refreshToken={homeChartRefresh} busy={busy}
+          decision={{count:resourceTimes.actions?(currentUser.role==='owner'||stores.active?pending:null):null,scope:currentUser.role==='owner'?'Все магазины и правила':activeStore.name,owner:currentUser.role==='owner',limited:actions.length>=100,stale:resourceTimes.actions?.stale===true}}
+          owner={currentUser.role==='owner'} feedScope={currentUser.id+':'+currentUser.role}
+          onApproval={()=>setApprovalOpen(true)} onHistory={()=>setPage('История действий')}
+          onOpenStore={(id,kind,answered)=>openHomeList(id,kind,answered?'answered':'all')}/>
         <OperationsCenter key={currentUser.role==='owner'?'all':stores.active} onAttention={busy?undefined:(id)=>openHomeList(id,'reviews','attention')} refreshToken={homeChartRefresh} allMarkets={currentUser.role==='owner'} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
       </section>}
 

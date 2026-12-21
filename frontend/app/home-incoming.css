@@ -125,3 +125,50 @@
   .incoming-footer details {flex-basis:100%}
   .incoming-sync {margin-left:0;text-align:left}
 }
+/* The briefing and work log use the same local dashboard palette. */
+.home-briefing {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 16px}
+.home-briefing-card {min-width:0;padding:13px 15px;border:1px solid var(--home-rule);border-radius:12px;background:var(--home-surface);overflow-wrap:anywhere}
+.shell.experience-shell .home-dashboard .home-briefing-card h2 {display:flex;align-items:center;gap:7px;min-width:0;margin:0;color:var(--home-text);font-size:.89rem;line-height:1.35;letter-spacing:0}
+.home-briefing-card h2 svg {flex:none;color:var(--home-accent)}
+.home-briefing-value {margin-top:5px;color:var(--home-text);font-size:1.75rem;font-weight:700;line-height:1.12;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.home-briefing-value time>span {color:var(--home-muted);font-size:.76rem;font-weight:650;letter-spacing:0}
+.home-briefing-card p,.home-briefing-card small {display:block;margin:4px 0 0;color:var(--home-muted);font-size:.77rem;line-height:1.35}
+.home-briefing-card small {font-size:.73rem}
+.shell .home-briefing-link {display:inline-flex;align-items:center;gap:4px;width:fit-content;max-width:100%;margin-top:6px;padding:2px 0;min-height:30px;border:0;border-radius:4px;background:none;color:var(--home-accent);font-size:.79rem;font-weight:700;line-height:1.3;text-align:left;box-shadow:none}
+.shell .home-briefing-link:hover:not(:disabled) {background:none;text-decoration:underline;box-shadow:none}
+.shell .home-briefing-link:focus-visible {outline:2px solid var(--home-accent);outline-offset:3px}
+.incoming-workspace {display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.incoming-workspace:has(.home-work-feed) {grid-template-columns:minmax(0,1fr) minmax(190px,255px);gap:20px}
+.incoming-main {min-width:0}
+.incoming-workspace:has(.home-work-feed) .incoming-header {flex-wrap:wrap}
+.incoming-workspace:has(.home-work-feed) .incoming-controls {justify-content:flex-start}
+.home-work-feed {min-width:0;padding:13px 14px;align-self:start;border-radius:11px;background:var(--home-subtle)}
+.shell .home-work-feed h3 {margin:0;color:var(--home-text);font-size:.98rem;line-height:1.35}
+.home-work-feed>p {margin:3px 0;color:var(--home-muted);font-size:.76rem}
+.home-work-feed ol {padding:0;margin:8px 0 2px;list-style:none}
+.home-work-feed li {display:grid;grid-template-columns:7px minmax(0,1fr);column-gap:8px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--home-rule);color:var(--home-text);font-size:.79rem;line-height:1.36;overflow-wrap:anywhere}
+.home-work-feed li::before {content:'';display:block;width:6px;height:6px;border-radius:50%;background:var(--home-accent);align-self:center}
+.home-work-feed li[data-tone=result]::before {background:var(--home-question)}
+.home-work-feed li[data-tone=error]::before {background:#9e3947}
+.home-work-feed li time {grid-column:2;display:block;margin-top:3px;color:var(--home-muted);font-size:.72rem;font-variant-numeric:tabular-nums}
+.home-work-feed .home-feed-message {margin:9px 0;color:var(--home-muted);font-size:.79rem}
+@media(max-width:1020px) {
+ .incoming-workspace:has(.home-work-feed) {grid-template-columns:minmax(0,1fr);gap:12px}
+ .home-work-feed {margin-top:2px}
+}
+@media(max-width:700px) {
+ .home-briefing {gap:6px}
+ .home-briefing-card {padding:9px 8px}
+ .shell.experience-shell .home-dashboard .home-briefing-card h2 {font-size:.76rem;align-items:flex-start;gap:5px}
+ .home-briefing-card h2 svg {width:13px;height:13px;margin-top:1px}
+ .home-briefing-value {font-size:1.32rem}
+ .home-briefing-card p,.home-briefing-card small {font-size:.71rem}
+ .shell .home-briefing-link {min-height:44px}
+}
+@media(max-width:520px) {
+ .home-briefing {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .home-briefing-card:last-child {grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce) {
+ .shell .home-briefing-link {animation:none!important;transition:none!important}
+}
