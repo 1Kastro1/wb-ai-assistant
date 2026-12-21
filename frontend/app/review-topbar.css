@@ -1,0 +1,127 @@
+
+/* The review toolbar lives above both views; the review workbench does not change. */
+.shell.experience-shell.workspace-design>.main>header.experience-topbar.review-operations-topbar {
+  position:relative;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);
+  grid-template-areas:"location section status";
+  align-items:center;
+  gap:8px 18px;
+  min-height:60px;
+  height:auto;
+  padding:8px clamp(14px,2.4vw,36px);
+  background:#fbfdfb;
+  border-bottom:1px solid #d5e0da;
+  box-shadow:none;
+  backdrop-filter:none;
+}
+.shell.experience-shell.workspace-design .experience-topbar.review-operations-topbar>.review-store-location {display:block}
+.review-topbar-store {
+  display:flex;
+  align-items:center;
+  gap:9px;
+  min-width:0;
+  color:#19322a;
+  font-size:.84rem;
+  font-weight:690;
+  line-height:1.28;
+}
+.review-topbar-store-mark {
+  display:grid;
+  place-items:center;
+  flex:0 0 29px;
+  height:29px;
+  border-radius:8px;
+  background:#ede4fb;
+  color:#513087;
+  font-size:.82rem;
+}
+.review-topbar-store-mark[data-marketplace=ozon] {background:#dcecff;color:#114890}
+.review-topbar-store-mark[data-marketplace=yandex] {background:#fff0c7;color:#583900}
+.review-topbar-store-name {min-width:0;overflow-wrap:anywhere}
+.review-topbar-section {
+  grid-area:section;
+  display:flex;
+  align-items:stretch;
+  justify-self:center;
+  gap:2px;
+  max-width:100%;
+  border:1px solid #d4dfd9;
+  border-radius:10px;
+  background:#edf3ee;
+  padding:3px;
+  min-width:0;
+}
+.shell.experience-shell.workspace-design .experience-topbar.review-operations-topbar .review-topbar-section button {
+  min-width:0;
+  min-height:36px;
+  border:1px solid transparent;
+  padding:5px 13px;
+  color:#40584f;
+  background:transparent;
+  box-shadow:none;
+  border-radius:7px;
+  font-size:.82rem;
+  font-weight:650;
+  line-height:1.15;
+  white-space:nowrap;
+}
+.shell.experience-shell.workspace-design .experience-topbar.review-operations-topbar .review-topbar-section button[aria-pressed=true] {
+  background:#28594b;
+  border-color:#28594b;
+  color:#fff;
+}
+.shell.experience-shell.workspace-design .experience-topbar.review-operations-topbar .review-topbar-section button[aria-pressed=false]:hover {background:#dfece4}
+.review-topbar-section-single {
+  display:block;
+  background:none;
+  border:0;
+  padding:7px 4px;
+  color:#244638;
+  font-size:.92rem;
+}
+.shell.experience-shell.workspace-design .experience-topbar.review-operations-topbar>.header-status {
+  min-width:0;
+  flex-wrap:wrap;
+  gap:5px;
+  align-items:center;
+}
+.shell.experience-shell.workspace-design .experience-topbar.review-operations-topbar .header-status .notification-button {
+  flex:0 0 36px;
+  width:36px;
+  min-width:36px;
+  min-height:36px;
+  height:36px;
+  padding:0;
+  border:1px solid #c9dcd1;
+  background:#f0f7f2;
+  color:#28594b;
+}
+.shell.experience-shell.workspace-design .experience-topbar.review-operations-topbar .header-status .publication-mode {
+  min-height:28px;
+  padding:4px 8px;
+  font-size:.7rem;
+  white-space:normal;
+}
+.shell.experience-shell.workspace-design .experience-topbar.review-operations-topbar button:focus-visible {outline-color:#326b59;outline-offset:2px}
+.shell.experience-shell.workspace-design .experience-topbar.review-operations-topbar button:hover {transform:none}
+@media (max-width:1180px) {
+  .shell.experience-shell.workspace-design>.main>header.experience-topbar.review-operations-topbar {
+    grid-template-columns:minmax(105px,1fr) max-content minmax(105px,auto);
+    column-gap:10px;
+  }
+}
+@media (max-width:900px) {
+  .shell.experience-shell.workspace-design>.main>header.experience-topbar.review-operations-topbar {
+    grid-template-columns:minmax(0,1fr) minmax(97px,auto);
+    grid-template-areas:"location status" "section section";
+    gap:7px 9px;
+  }
+  .review-topbar-section {justify-self:stretch}
+  .review-topbar-section button {flex:1}
+  .review-operations-topbar .review-topbar-section-single {padding:2px 0}
+  .shell.experience-shell.workspace-design .experience-topbar.review-operations-topbar>.header-status {justify-content:flex-end}
+  .shell.experience-shell.workspace-design .experience-topbar.review-operations-topbar .header-status .notification-button {min-width:44px;min-height:44px;flex-basis:44px}
+  .shell.experience-shell.workspace-design .experience-topbar.review-operations-topbar .review-topbar-section button {min-height:44px;padding-inline:8px}
+}
+

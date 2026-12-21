@@ -72,3 +72,20 @@ test('integrated header never calls unknown real publication permission live',()
  const blocked=renderToStaticMarkup(React.createElement(Topbar,{...props,modeKnown:true,realPublishEnabled:false}));
  assert.match(blocked,/Реальная отправка запрещена/);
 });
+
+test('review toolbar joins the active store and allowed modes without replacing actions',()=>{
+ const Topbar=component(path.resolve('app/WorkspaceTopbar.tsx')).default;
+ const props={page:'Отзывы',activeStore:'oz',stores:[{id:'wb',name:'Первый магазин',provider:'wb'},{id:'oz',name:'Второй магазин',provider:'ozon'}],approver:true,requestCount:2,pending:1,assistantEnabled:true,unread:4,testMode:true,safeMode:false,onTeam:noop,onApproval:noop,onNotifications:noop};
+ const restricted=renderToStaticMarkup(React.createElement(Topbar,props));
+ assert.match(restricted,/role="img" data-marketplace="ozon" aria-label="Ozon"/);
+ assert.match(restricted,/Второй магазин/);
+ assert.doesNotMatch(restricted,/Мои жалобы|Первый магазин|Рабочее пространство|Выбран:/);
+ assert.match(restricted,/Заявки пользователей \(2\)/);
+ assert.match(restricted,/На подтверждение \(1\)/);
+ assert.match(restricted,/Уведомления: 4 непрочитанных/);
+ assert.match(restricted,/Тестовый режим/);
+ const enabled=renderToStaticMarkup(React.createElement(Topbar,{...props,activeStore:'wb',reviewSections:{complaints:true,onChange:noop}}));
+ assert.match(enabled,/aria-label="Раздел отзывов"/);
+ assert.match(enabled,/aria-pressed="false">Отзывы/);
+ assert.match(enabled,/aria-pressed="true">Мои жалобы/);
+});

@@ -3,12 +3,14 @@ import {useEffect,useId,useRef,useState} from 'react';
 import AppIcon from './AppIcon';
 import {publicationBadge} from './presentation.mjs';
 import './notification-center.css';
+import './review-topbar.css';
 
 type Row=Record<string,any>;
 type Props={
  page:string;activeStore?:string;approver:boolean;requestCount:number;registrationError:string;pending:number;
  assistantEnabled:boolean;busy:boolean;unread:number;testMode:boolean;safeMode:boolean;modeKnown?:boolean;realPublishEnabled?:boolean;
  notifications?:Row;stores?:Row[];notificationError?:string;
+ reviewSections?:{complaints:boolean;onChange:(complaints:boolean)=>void};
  onTeam:()=>void;onApproval:()=>void;onNotifications:()=>void;onPreview?:()=>void;
 };
 export function NotificationPreview({data={},stores=[],error='',onOpen,onClose,id}:{data?:Row;stores?:Row[];error?:string;onOpen:()=>void;onClose:()=>void;id:string}){
@@ -28,10 +30,14 @@ export function NotificationPreview({data={},stores=[],error='',onOpen,onClose,i
   <button type="button" className="notification-preview-all" onClick={onOpen}>Все уведомления <span aria-hidden="true">→</span></button>
  </section>;
 }
-export default function WorkspaceTopbar({page,activeStore,approver,requestCount,registrationError,pending,assistantEnabled,busy,unread,testMode,safeMode,modeKnown,realPublishEnabled,notifications,stores,notificationError,onTeam,onApproval,onNotifications,onPreview}:Props){
+const marketplaceBrand:Record<string,{mark:string;name:string}>={wb:{mark:'W',name:'Wildberries'},ozon:{mark:'O',name:'Ozon'},yandex:{mark:'Я',name:'Яндекс Маркет'}};
+
+export default function WorkspaceTopbar({page,activeStore,approver,requestCount,registrationError,pending,assistantEnabled,busy,unread,testMode,safeMode,modeKnown,realPublishEnabled,notifications,stores,notificationError,reviewSections,onTeam,onApproval,onNotifications,onPreview}:Props){
  const [open,setOpen]=useState(false),id=useId();
  const mode=publicationBadge({known:modeKnown===true,testMode,safeMode,realPublishEnabled:realPublishEnabled===true});
  const selectedStore=stores?.find(store=>store.id===activeStore);
+ const reviews=page==='Отзывы';
+ const marketplace=selectedStore&&marketplaceBrand[selectedStore.provider];
  const trigger=useRef<HTMLButtonElement>(null),popover=useRef<HTMLDivElement>(null);
  useEffect(()=>{setOpen(false)},[page]);
  useEffect(()=>{
@@ -42,11 +48,20 @@ export default function WorkspaceTopbar({page,activeStore,approver,requestCount,
   document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);
   return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape)};
  },[open]);
- return <header className="workspace-header experience-topbar">
-  <div className="workspace-location">
+ return <header className={"workspace-header experience-topbar"+(reviews?" review-operations-topbar":"")}>
+  {reviews?<div className="workspace-location review-store-location">
+   {selectedStore&&<div className="review-topbar-store" title={selectedStore.name}>
+    {marketplace&&<span className="review-topbar-store-mark" role="img" data-marketplace={selectedStore.provider} aria-label={marketplace.name}>{marketplace.mark}</span>}
+    <span className="review-topbar-store-name">{selectedStore.name}</span>
+   </div>}
+  </div>:<div className="workspace-location">
    <div className="workspace-breadcrumb"><span className="muted">Рабочее пространство</span><span className="crumb" aria-hidden="true">/</span><b>{page==='Память'?'Правила ответов':page}</b></div>
    {selectedStore&&<small className="workspace-active-store" title={selectedStore.name}><span aria-hidden="true"/><span>Выбран: {selectedStore.name}</span></small>}
-  </div>
+  </div>}
+  {reviews&&(reviewSections?<div className="review-topbar-section" role="group" aria-label="Раздел отзывов">
+   <button type="button" aria-pressed={!reviewSections.complaints} onClick={()=>reviewSections.onChange(false)}>Отзывы</button>
+   <button type="button" aria-pressed={reviewSections.complaints} onClick={()=>reviewSections.onChange(true)}>Мои жалобы</button>
+  </div>:<b className="review-topbar-section review-topbar-section-single">Отзывы</b>)}
   <div className="header-status">
    {approver&&<button type="button" className="approval-button" onClick={onTeam}>{registrationError?'Заявки: обновить':'Заявки пользователей ('+requestCount+')'}</button>}
    {pending>0&&<button type="button" className="approval-button" onClick={onApproval}>На подтверждение ({pending})</button>}
