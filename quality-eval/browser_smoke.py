@@ -11,6 +11,28 @@ from playwright.sync_api import sync_playwright, expect
 ORIGIN = 'http://127.0.0.1:3000'
 
 
+def open_section(nav, label, width=1440):
+    if width <= 900:
+        picker = nav.get_by_role('combobox', name='Выбрать раздел приложения')
+        picker.select_option(label)
+        expect(picker).to_have_value(label)
+        return
+    group_name = {
+        'Библиотека ответов': 'Настройка работы',
+        'Правила ответов': 'Настройка работы',
+        'Настройки': 'Настройка работы',
+        'Аналитика': 'Контроль',
+    }.get(label)
+    if group_name:
+        disclosure = nav.get_by_role('button', name=group_name, exact=True)
+        if disclosure.get_attribute('aria-expanded') == 'false':
+            disclosure.click()
+        expect(disclosure).to_have_attribute('aria-expanded', 'true')
+    link = nav.get_by_role('button', name=label, exact=True)
+    link.click()
+    expect(link).to_have_attribute('aria-current', 'page')
+
+
 def main():
     if os.environ.get('WB_BROWSER_SMOKE_ISOLATED')!='1':
         raise RuntimeError('Run only in the isolated GitHub smoke workflow')
@@ -28,7 +50,7 @@ def main():
         page.get_by_role('button',name='Создать аккаунт',exact=True).click()
         nav=page.get_by_role('navigation',name='Разделы приложения')
         expect(nav).to_be_visible(timeout=90000)
-        nav.get_by_role('button',name='Библиотека ответов',exact=True).click()
+        open_section(nav, 'Библиотека ответов')
         # Library navigation uses pressed buttons, not ARIA tabs.
         page.get_by_role('group',name='Разделы библиотеки').get_by_role('button',name='Шаблоны',exact=True).click()
         page.get_by_text('Похожие шаблоны ответов',exact=True).click()
@@ -37,7 +59,7 @@ def main():
         assert reply.value.ok, reply.value.status
         assert reply.value.json()['advisory_only'] is True
         expect(page.get_by_text(re.compile(r'^Проверено \d+ из \d+\. Найдено пар:'))).to_be_visible(timeout=30000)
-        nav.get_by_role('button',name='Правила ответов',exact=True).click()
+        open_section(nav, 'Правила ответов')
         page.get_by_role('searchbox',name='Поиск правила').fill('Синтетический пример правила')
         pager=page.get_by_role('navigation',name='Страницы правил')
         expect(pager.get_by_text('Показано 1–30 из 85',exact=True)).to_be_visible(timeout=30000)
@@ -64,12 +86,11 @@ def main():
         for width, height in ((390,844),(768,1024),(1366,768),(1920,1080)):
             page.set_viewport_size({'width':width,'height':height})
             for label, slug in sections:
-                if width <= 900:
-                    nav.get_by_role('combobox', name='Выбрать раздел приложения').select_option(label)
-                else:
-                    nav.get_by_role('button',name=label,exact=True).click()
+                open_section(nav, label, width)
                 expect(page.locator('.body')).to_have_attribute('data-section',label,timeout=30000)
                 page.locator('.is-section-loading').wait_for(state='hidden',timeout=90000)
+                if slug == 'reviews':
+                    expect(page.get_by_role('region', name='Список отзывов')).to_be_visible()
                 page.screenshot(path=str(output / f'{slug}-{width}x{height}.png'), animations='disabled')
                 # A nested table may scroll. The document itself must fit.
                 overflow = page.evaluate('document.documentElement.scrollWidth - window.innerWidth')
