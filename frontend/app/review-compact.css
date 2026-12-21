@@ -1,0 +1,140 @@
+
+/* Compact review cockpit: work starts at the top edge of the page. */
+.shell.experience-shell.workspace-design>.main>header.experience-topbar.review-operations-topbar.compact-review-topbar {
+  grid-template-columns:minmax(110px,max-content) max-content minmax(170px,1fr) max-content;
+  grid-template-areas:"location section search status";
+  gap:8px 13px;
+  min-height:59px;
+  padding:7px clamp(12px,2.1vw,30px);
+}
+.compact-review-topbar .review-topbar-store-name {max-width:23ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.compact-review-topbar .review-topbar-section {justify-self:start}
+.review-mobile-store,.review-mobile-section {display:none}
+.review-topbar-search {grid-area:search;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;min-width:0}
+.shell.experience-shell .review-topbar-search input {
+  min-width:0;height:39px;padding:7px 10px;color:var(--studio-ink);border-color:#cdd8e8;background:#f7f9fd;
+}
+.shell.experience-shell .review-topbar-search input::placeholder {color:#4d627e}
+.shell.experience-shell .review-topbar-search>.action-button {min-width:0;min-height:39px;padding:5px 10px;font-size:.81rem}
+.shell.experience-shell.workspace-design .experience-topbar.compact-review-topbar>.header-status {
+  min-width:0;
+  display:flex;
+  flex-wrap:nowrap;
+  justify-content:flex-end;
+  gap:5px;
+}
+.shell.experience-shell.workspace-design .compact-review-topbar .publication-mode.compact-review-mode {max-width:19ch;white-space:normal;line-height:1.15}
+.review-tools-menu {position:static}
+.review-tools-menu>summary {
+  display:grid;place-items:center;list-style:none;cursor:pointer;width:36px;height:36px;min-width:36px;
+  color:#274b86;background:#f0f5ff;border:1px solid #cddced;border-radius:8px;
+  font-size:1.2rem;font-weight:800;line-height:1;
+}
+.review-tools-menu>summary::-webkit-details-marker {display:none}
+.review-tools-menu>summary:hover,.review-tools-menu[open]>summary {background:#e2edfd}
+.review-tools-menu>summary:focus-visible {outline:2px solid #335b9b;outline-offset:2px}
+.review-tools-menu-panel {
+  position:absolute;z-index:39;top:calc(100% + 6px);right:clamp(10px,2.1vw,30px);
+  display:flex;flex-direction:column;align-items:stretch;gap:7px;
+  width:min(278px,calc(100vw - 24px));padding:12px;
+  border:1px solid #cfdbeb;border-radius:12px;background:#fff;box-shadow:0 10px 24px #172c4d2c;color:var(--studio-ink);
+}
+.review-tools-menu-panel .pill {align-self:flex-start;max-width:100%;white-space:normal}
+.review-tools-menu-panel .compact-review-status-info {display:grid;gap:4px;padding-top:7px;border-top:1px solid #dfe7f3;font-size:.79rem}
+.review-tools-menu-panel .compact-review-status-info .feedback-status-block {display:grid;min-width:0;justify-items:start;gap:2px}
+.review-tools-menu-panel .compact-review-status-info .automation-details {margin:0}
+.review-tools-menu-panel .compact-review-status-info .automation-details div {display:grid;gap:4px}
+.review-tools-menu-panel .compact-review-logout {display:flex;align-items:center;gap:6px;min-height:40px;color:#294a83;text-align:left}
+.review-tools-menu-panel .compact-review-logout svg {width:15px;height:15px}
+.shell.experience-shell.workspace-design .body[data-section="Отзывы"]:has(.review-workbench) {
+  padding-top:14px;
+}
+.shell.experience-shell.workspace-design .body[data-section="Отзывы"]:has(.review-workbench) .review-workbench {margin-top:0}
+.shell.experience-shell.workspace-design .body[data-section="Отзывы"] .workbench-tools .review-search-toolbar.compact-queue-filters {
+  display:flex;justify-content:flex-start;flex-wrap:wrap;min-height:0;
+}
+.shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar.compact-queue-filters>.review-filters {
+  display:flex;align-items:center;flex-wrap:wrap;gap:5px;max-width:100%;
+}
+.shell.experience-shell.workspace-design .workbench-tools .compact-queue-filters .filter-tags {max-width:100%;position:static}
+.shell.experience-shell.workspace-design .workbench-tools .compact-queue-filters :is(.filter-chip,.link) {max-width:100%}
+
+.shell.experience-shell.workspace-design .workbench-tools {position:relative}
+.shell.experience-shell.workspace-design .workbench-tools .feedback-manual>summary {color:#495e79;min-height:38px}
+.shell.experience-shell.workspace-design .workbench-tools:has(>.feedback-manual:not([open])) .compact-queue-filters {padding-right:122px}
+.shell.experience-shell.workspace-design .workbench-tools>.feedback-manual:not([open]) {
+  position:absolute;right:10px;bottom:9px;margin:0;
+}
+@media (max-width:760px) {
+  .shell.experience-shell.workspace-design .workbench-tools .feedback-manual>summary {min-height:44px}
+}
+
+.shell.experience-shell.workspace-design .workbench-tools .feedback-manual>summary:focus-visible {outline-color:#335b9b}
+.shell.experience-shell.workspace-design .workbench-detail .compact-editor-status>.button-row {gap:6px}
+.shell.experience-shell.workspace-design .workbench-detail :is(.new-variant,.draft-undo-action) {
+  color:#465a76;border-color:transparent;background:transparent;box-shadow:none;
+}
+.shell.experience-shell.workspace-design .workbench-detail :is(.new-variant,.draft-undo-action):not(:disabled):hover {background:#edf3fb;color:#233f69;box-shadow:none}
+.shell.experience-shell.workspace-design .workbench-detail .draft-save-action:is([data-save-status=saved],[data-save-status=saving]) {
+  opacity:1;color:#325860;border-color:transparent;background:#edf5f2;
+}
+.shell.experience-shell.workspace-design .workbench-detail .draft-save-action[data-save-status=saving] {
+  color:#365675;background:#eaf1fa;
+}
+.shell.experience-shell.workspace-design .workbench-detail .draft-save-action:is([data-save-status=conflict],[data-save-status=error]) {
+  color:#86462b;background:#fff5ee;border-color:#edcdbd;
+}
+.shell.experience-shell.workspace-design .workbench-detail .compact-editor-status>.save-state.sr-only {animation:none}
+@media(min-width:901px) and (max-width:1180px){
+  .shell.experience-shell.workspace-design>.main>header.experience-topbar.review-operations-topbar.compact-review-topbar {
+    grid-template-columns:minmax(85px,max-content) max-content minmax(110px,1fr) max-content;
+    gap:6px;
+  }
+  .compact-review-topbar .review-topbar-store-name {max-width:15ch}
+}
+@media(max-width:900px){
+  .shell.experience-shell.workspace-design:has(.compact-review-topbar)>.sidebar {display:none}
+  .shell.experience-shell.workspace-design:has(.compact-review-topbar)>.main {margin:0!important;min-width:0}
+  .shell.experience-shell.workspace-design>.main>header.experience-topbar.review-operations-topbar.compact-review-topbar {
+    grid-template-columns:minmax(0,1.65fr) minmax(0,1fr) auto;
+    grid-template-areas:"shop pick status" "search search search" "section section section";
+    gap:5px 6px;
+    min-height:0;
+    padding:7px 9px;
+  }
+  .shell.experience-shell.workspace-design>.main>header.experience-topbar.review-operations-topbar.compact-review-topbar:not(:has(.review-topbar-section[role=group])) {
+    grid-template-areas:"shop pick status" "search search search";
+  }
+  .shell.experience-shell.workspace-design>.main>header.experience-topbar.review-operations-topbar.compact-review-topbar:not(:has(.review-topbar-search)) {
+    grid-template-areas:"shop pick status" "section section section";
+  }
+  .shell.experience-shell.workspace-design .compact-review-topbar>.review-store-location,
+  .shell.experience-shell.workspace-design .compact-review-topbar .compact-review-mode,
+  .shell.experience-shell.workspace-design .compact-review-topbar>.review-topbar-section-single {display:none!important}
+  .review-mobile-store {display:block;grid-area:shop;min-width:0}
+  .review-mobile-section {display:block;grid-area:pick;min-width:0;margin:0;padding:0}
+  .shell.experience-shell.workspace-design .compact-review-topbar select {
+    min-width:0;max-width:100%;height:44px;padding:5px 3px 5px 7px;line-height:1.1;
+    color:#203650;background:#f0f5fc;border:1px solid #cdd9e9;border-radius:8px;font-size:16px;
+  }
+  .shell.experience-shell.workspace-design .compact-review-topbar select:focus-visible {outline:2px solid #335b9b;outline-offset:1px}
+  .shell.experience-shell.workspace-design .compact-review-topbar .review-topbar-section {
+    justify-self:stretch;padding:2px;order:0;
+  }
+  .shell.experience-shell.workspace-design .compact-review-topbar .review-topbar-section button,
+  .shell.experience-shell.workspace-design .compact-review-topbar .review-topbar-search :is(input,button),
+  .shell.experience-shell.workspace-design .compact-review-topbar .review-tools-menu>summary,
+  .shell.experience-shell.workspace-design .compact-review-topbar .notification-button {min-height:44px}
+  .shell.experience-shell.workspace-design .compact-review-topbar .review-tools-menu>summary {width:44px;min-width:44px}
+  .shell.experience-shell.workspace-design .compact-review-topbar .review-topbar-search input {font-size:16px}
+  .shell.experience-shell.workspace-design .body[data-section="Отзывы"]:has(.review-workbench) {padding-top:8px}
+}
+@media(min-width:761px) and (prefers-reduced-motion:no-preference) {
+  html:not([data-motion=off]) .shell.experience-shell.workspace-design .workbench-detail-content[data-pointer-swap=true] {
+    animation:review-card-replace 130ms var(--studio-ease) both;
+  }
+}
+@keyframes review-card-replace {
+  from {opacity:.68;transform:translateX(3px)}
+  to {opacity:1;transform:translateX(0)}
+}

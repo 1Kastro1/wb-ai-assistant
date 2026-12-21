@@ -8,6 +8,7 @@ const name=(review:Review)=>review.product?.name||'Товар без назва�
 
 export default function ReviewWorkbench({reviews,selected,canManage,loading,hasError,onToggle,renderDetail,controls,footer}:{reviews:Review[];selected:string[];canManage:boolean;loading:boolean;hasError:boolean;onToggle:(id:string)=>void;renderDetail:(review:Review)=>ReactNode;controls:ReactNode;footer:ReactNode}){
   const [openId,setOpenId]=useState<string|null>(null);
+  const [pointerSwap,setPointerSwap]=useState(false);
   const heading=useRef<HTMLHeadingElement>(null);
   const listHeading=useRef<HTMLHeadingElement>(null);
   const openers=useRef(new Map<string,HTMLButtonElement>());
@@ -26,10 +27,11 @@ export default function ReviewWorkbench({reviews,selected,canManage,loading,hasE
     }
   },[active?.id]);
   useEffect(()=>{if(openId!==null&&!active&&!loading&&!hasError)setOpenId(null);},[openId,active,loading,hasError]);
-  function open(id:string){
+  function open(id:string,pointer:boolean){
     lastOpened.current=id;
     if(id===openId){heading.current?.focus({preventScroll:true});return;}
     focus.current='detail';
+    setPointerSwap(pointer);
     setOpenId(id);
   }
   function close(){focus.current='list';setOpenId(null);}
@@ -42,7 +44,7 @@ export default function ReviewWorkbench({reviews,selected,canManage,loading,hasE
         const status=review.is_answered?'С ответом':review.draft?'Черновик':'Без ответа';
         return <li key={review.id} className="workbench-row" data-current={current}>
           <div className="workbench-bulk"><input type="checkbox" aria-label={'Выбрать отзыв о товаре '+name(review)} checked={selected.includes(review.id)} disabled={!canManage||review.is_answered} onChange={()=>onToggle(review.id)}/></div>
-          <button type="button" ref={el=>{if(el)openers.current.set(review.id,el);else openers.current.delete(review.id)}} className="workbench-open-review" aria-label={'Открыть отзыв: '+name(review)} aria-controls="review-workbench-detail" aria-current={current?'true':undefined} onClick={()=>open(review.id)}>
+          <button type="button" ref={el=>{if(el)openers.current.set(review.id,el);else openers.current.delete(review.id)}} className="workbench-open-review" aria-label={'Открыть отзыв: '+name(review)} aria-controls="review-workbench-detail" aria-current={current?'true':undefined} onClick={event=>open(review.id,event.detail>0)}>
             <span className="workbench-row-meta"><span className="workbench-rating" data-low={review.rating<=3}><span aria-hidden="true">★</span> <span aria-label={review.rating+' из 5'}>{review.rating}</span></span><time dateTime={review.created_at}>{new Date(review.created_at).toLocaleDateString('ru-RU',{day:'numeric',month:'short'})}</time></span>
             <strong>{name(review)}</strong>
             <span className="workbench-snippet">{hasCustomerText(review)?review.text:'Оценка без текста'}</span>
@@ -52,9 +54,9 @@ export default function ReviewWorkbench({reviews,selected,canManage,loading,hasE
       })}</ul>}
       {footer}
     </section>
-    <section id="review-workbench-detail" className="workbench-detail" aria-labelledby="selected-review-heading">
+    <section id="review-workbench-detail" className="workbench-detail" aria-labelledby="selected-review-heading" onKeyDown={event=>{if(event.key==='Escape'&&active&&!event.defaultPrevented&&!(event.target as HTMLElement).closest('dialog[open]')){event.preventDefault();event.stopPropagation();close()}}}>
       <header className="workbench-panel-heading"><h2 id="selected-review-heading" tabIndex={-1} ref={heading}>{active?'Ответ на отзыв':'Карточка отзыва'}</h2>{active&&<button className="workbench-back" type="button" onClick={close}>К списку отзывов</button>}</header>
-      {active?<div className="workbench-detail-content">{renderDetail(active)}</div>:<div className="workbench-detail-empty"><AppIcon name="Отзывы"/><strong>Выберите отзыв</strong><p>Здесь появятся текст покупателя, история и действия с ответом.</p></div>}
+      {active?<div key={active.id} className="workbench-detail-content" data-pointer-swap={pointerSwap}>{renderDetail(active)}</div>:<div className="workbench-detail-empty"><AppIcon name="Отзывы"/><strong>Выберите отзыв</strong><p>Здесь появятся текст покупателя, история и действия с ответом.</p></div>}
     </section>
   </div>;
 }
