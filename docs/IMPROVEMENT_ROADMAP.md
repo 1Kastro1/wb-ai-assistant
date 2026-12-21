@@ -42,3 +42,9 @@ Acceptance: no real publication during testing, no data loss, no accidental chan
 - [ ] Accept revision-bound worker heartbeat, owner-only data-volume/API-container metrics, due-queue age and p50/p95 per-phase generation measurements. API container resource data must not be presented as Ollama or VPS-wide usage.
 - [ ] Run the synthetic direct-Ollama benchmark on a dedicated model instance, manually inspect generated answers and compare repeatable latency before changing production model settings. Full pipeline generation evaluation remains a separate requirement.
 - [ ] Merge this slice only after its foundation PR passes review; validate both together before installing the updater on VPS.
+
+## Сбой планового импорта: автоматическое восстановление
+
+Плановая загрузка товаров, отзывов и вопросов после штатных коротких попыток пережидает временный сбой ещё до трёх раз: 15, 30 и 60 минут. Отложенное задание не занимает обработчик, не дублирует импорт этого же магазина и не блокирует другие магазины. После длинной паузы чтение стартует с начала: старые курсоры могли устареть, уже записанные строки сохраняются. Остановка расписания или отключение магазина отменяет отложенный проход. Отказ доступа завершает плановый импорт без лишних повторов; временная ошибка не создаёт критического уведомления до исчерпания восстановления. Канал Telegram, если уже подключён, обрабатывает критические события отдельно от резервирования и индексации.
+
+Это не переотправляет ответы покупателям. После неоднозначной отправки действует отдельная сверка, без повторной записи на основании пустого ответа API. Права, пороги публикации и режимы не меняются.
