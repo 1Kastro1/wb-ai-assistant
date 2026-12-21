@@ -110,6 +110,55 @@ def load_template(db, review, product, rules, facts, assess, *, previous='', exa
     return None
 
 
+def _owner_complaint_reply(item, review, product, rules, facts, analysis):
+    """Prepare a copy. The owner's library entry and its revision stay intact."""
+    from .owner_reply_policy import apply_local_preferences, apply_signature
+    from .safety import validate_reply
+    reply = item['text']
+    if not item.get('complaint') or item.get('scenario') or not analysis['complaints']:
+        return reply
+    topics = set(analysis['complaints'])
+    if analysis['resolved'] or analysis['is_question']:
+        return ''
+    if (product.brand or '').strip().casefold() == 'eikosha':
+        name = (product.name or '').lower()
+        if 'мелов' in reply.lower():
+            if (topics != {'WEAK_SCENT'} or not re.search(r'мелов|баноч|air spencer|\ba-?\d+', name)
+                    or re.search(r'giga|стерж|картридж|гелев|жидк|\bv-?\d+', name)):
+                return ''
+            # Avoid claims about the buyer's actions and unsupported promises.
+            reply = re.sub(r'Если кажется, что ароматизатор не пахнет[^.!?]*вопрос способа использования[^.!?]*\.',
+                           'Нам жаль, что аромат оказался слабее, чем Вы ожидали.', reply)
+            reply = re.sub(r'Именно поэтому Eikosha [^.!?]*не раздражает и держится дольше\.', '', reply)
+            reply = reply.replace('закрепите ароматизатор на дефлекторе',
+                                  'разместите баночку на дефлекторе в совместимом держателе')
+        if 'дистрибьютор' in reply.lower():
+            if topics != {'AUTHENTICITY'} or not any(f.get('policy') == 'eikosha_distributor'
+                    and f.get('verification_status') == 'VERIFIED' for f in facts or []):
+                return ''
+            reply = re.sub(r'Покупая Eikosha [^.!?]*100%[^.!?]*оригинал\.',
+                           'Нам жаль, что у Вас возникли сомнения в оригинальности товара.', reply)
+            reply = reply.replace('эксклюзивным официальным', 'официальным')
+            reply = re.sub(r' на рынке России и стран таможенного союза\.', '.', reply, flags=re.I)
+            reply = re.sub(r'Подробнее, информацию [^.!?]*на фото в карточке товара\.',
+                           'Для проверки подлинности можно сверить маркировку и номер партии на упаковке.', reply)
+    reply = apply_local_preferences(reply, review, rules)[0]
+    if rules:
+        opening = []
+        if not re.search('спасибо|благодар', reply, re.I):
+            opening.append('Спасибо, что написали.')
+        if review.rating <= 3 and not re.search('жаль|сожале|извин', reply, re.I):
+            opening.append('Нам жаль, что покупка Вас огорчила.')
+        if opening:
+            greeting = re.match(r'^(?:здравствуйте|добрый (?:день|вечер)|доброе утро)[^.!?\n]*[.!?]\s*', reply, re.I)
+            pos = greeting.end() if greeting else 0
+            reply = ' '.join(filter(None, [reply[:pos].strip(), *opening, reply[pos:]]))
+    try:
+        return validate_reply(apply_signature(reply, rules))
+    except ValueError:
+        return ''
+
+
 def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
     from .db import VerifiedReplyContext, setting
     from .template_integrity import active
@@ -142,9 +191,12 @@ def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
                     continue
             elif item.get('complaint') and not matches_complaint(message, item['complaint']):
                 continue
-            if item.get('complaint') and analyze_customer_message(message, review.rating)['buyer_asks_about_money']:
+            analysis = analyze_customer_message(message, review.rating)
+            if item.get('complaint') and analysis['buyer_asks_about_money']:
                 continue
-            reply = item['text']
+            reply = _owner_complaint_reply(item, review, product, rules, facts, analysis)
+            if not reply:
+                continue
             if not text_issues(reply) and not reusable_context_issues(review, reply) and not fact_issues(reply, facts, product) and matches_review_tone(review, reply) and not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
                 return reply
     edited_ids = [key for key, item in edits.items() if not item.get('manual')]

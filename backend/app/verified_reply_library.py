@@ -246,12 +246,13 @@ def _validated_complaint(complaint, category):
     from .complaint_templates import complaint_terms
     from .safety import mask_vin
 
-    phrases = [' '.join(line.split()) for line in complaint.splitlines() if line.strip()]
+    phrases = [' '.join(line.split()) for line in complaint.replace(';', '\n').splitlines() if line.strip()]
     complaint = '\n'.join(phrases)
     if category == COMPLAINT_CATEGORY and not complaint:
         raise ValueError('Укажите, на что жалуется покупатель.')
-    if complaint != mask_vin(complaint) or any(len(set(complaint_terms(phrase))) < 2 for phrase in phrases):
-        raise ValueError('Укажите каждую формулировку двумя или более значимыми словами без VIN и FRAME.')
+    if complaint != mask_vin(complaint) or any(len(set(complaint_terms(phrase))) < 2 and
+            phrase.casefold() not in {'подделка', 'контрафакт', 'фальсификат'} for phrase in phrases):
+        raise ValueError('Укажите две значимые части фразы без VIN и FRAME или одно слово «подделка», «контрафакт», «фальсификат».')
     return complaint
 
 
