@@ -33,7 +33,7 @@ export function NotificationPreview({data={},stores=[],error='',onOpen,onClose,i
 const marketplaceBrand:Record<string,{mark:string;name:string}>={wb:{mark:'W',name:'Wildberries'},ozon:{mark:'O',name:'Ozon'},yandex:{mark:'Я',name:'Яндекс Маркет'}};
 
 export default function WorkspaceTopbar({page,activeStore,approver,requestCount,registrationError,pending,assistantEnabled,busy,unread,testMode,safeMode,modeKnown,realPublishEnabled,notifications,stores,notificationError,reviewSections,onTeam,onApproval,onNotifications,onPreview}:Props){
- const [open,setOpen]=useState(false),id=useId();
+ const [open,setOpen]=useState(false),[pointerOpen,setPointerOpen]=useState(false),id=useId();
  const mode=publicationBadge({known:modeKnown===true,testMode,safeMode,realPublishEnabled:realPublishEnabled===true});
  const selectedStore=stores?.find(store=>store.id===activeStore);
  const reviews=page==='Отзывы';
@@ -70,8 +70,8 @@ export default function WorkspaceTopbar({page,activeStore,approver,requestCount,
    {testMode&&mode.label!=='Тестовый режим'&&<span className="pill amber">Тестовый режим</span>}
    {!assistantEnabled&&<span className="pill amber">Ассистент приостановлен</span>}
    {safeMode&&mode.label!=='Отправка заблокирована'&&<span className="pill">Отправка заблокирована</span>}
-   <button ref={trigger} type="button" className="notification-button" aria-label={'Уведомления: '+unread+' непрочитанных'} aria-expanded={open} aria-haspopup="dialog" aria-controls={open?id:undefined} onClick={()=>{setOpen(value=>!value);if(!open)onPreview?.()}}><AppIcon name="Уведомления"/>{unread>0&&<span className="notification-bell-count">{unread>99?'99+':unread}</span>}</button>
+   <button ref={trigger} type="button" className="notification-button" aria-label={'Уведомления: '+unread+' непрочитанных'} aria-expanded={open} aria-haspopup="dialog" aria-controls={open?id:undefined} onClick={event=>{setOpen(value=>!value);if(!open){setPointerOpen(event.detail>0);onPreview?.()}}}><AppIcon name="Уведомления"/>{unread>0&&<span className="notification-bell-count">{unread>99?'99+':unread}</span>}</button>
   </div>
-  {open&&<div className="notification-popover-anchor" ref={popover}><NotificationPreview id={id} data={notifications} stores={stores} error={notificationError} onClose={()=>{setOpen(false);trigger.current?.focus()}} onOpen={()=>{setOpen(false);onNotifications()}}/></div>}
+  {open&&<div className={pointerOpen?"notification-popover-anchor motion-from-trigger":"notification-popover-anchor"} ref={popover}><NotificationPreview id={id} data={notifications} stores={stores} error={notificationError} onClose={()=>{setOpen(false);trigger.current?.focus()}} onOpen={()=>{setOpen(false);onNotifications()}}/></div>}
  </header>;
 }

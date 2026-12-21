@@ -6,7 +6,7 @@ import AppIcon from './AppIcon';
 type Review=Record<string,any>;
 const name=(review:Review)=>review.product?.name||'Товар без названия';
 
-export default function ReviewWorkbench({reviews,selected,canManage,loading,hasError,onToggle,renderDetail,footer}:{reviews:Review[];selected:string[];canManage:boolean;loading:boolean;hasError:boolean;onToggle:(id:string)=>void;renderDetail:(review:Review)=>ReactNode;footer:ReactNode}){
+export default function ReviewWorkbench({reviews,selected,canManage,loading,hasError,onToggle,renderDetail,controls,footer}:{reviews:Review[];selected:string[];canManage:boolean;loading:boolean;hasError:boolean;onToggle:(id:string)=>void;renderDetail:(review:Review)=>ReactNode;controls:ReactNode;footer:ReactNode}){
   const [openId,setOpenId]=useState<string|null>(null);
   const heading=useRef<HTMLHeadingElement>(null);
   const listHeading=useRef<HTMLHeadingElement>(null);
@@ -35,7 +35,8 @@ export default function ReviewWorkbench({reviews,selected,canManage,loading,hasE
   function close(){focus.current='list';setOpenId(null);}
   return <div className="review-workbench" data-open={Boolean(active)}>
     <section className="workbench-inbox" aria-labelledby="review-inbox-heading" aria-busy={loading}>
-      <header className="workbench-panel-heading"><h2 id="review-inbox-heading" ref={listHeading} tabIndex={-1}>Список отзывов</h2><span>{loading?'Обновляем…':reviews.length.toLocaleString('ru-RU')+' на экране'}</span></header>
+      <header className="workbench-panel-heading"><h2 id="review-inbox-heading" ref={listHeading} tabIndex={-1}>Список отзывов</h2><span>{loading?'Обновляем…':reviews.length.toLocaleString('ru-RU')+' показано'}</span></header>
+      <div className="workbench-tools">{controls}</div>
       {!!reviews.length&&<ul className="workbench-rows">{reviews.map(review=>{
         const current=active?.id===review.id;
         const status=review.is_answered?'С ответом':review.draft?'Черновик':'Без ответа';
