@@ -541,3 +541,10 @@ test('redesigned workspace stays inside the viewport with real controls and long
   assert.deepEqual(JSON.parse(Buffer.from(result[1],'base64').toString('utf8')),[]);
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('active library audit banner does not describe review preparation as paused',()=>{
+ const source=fs.readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+ assert.match(source,/settingsTab==='automation'&&\['queued','running'\]\.includes\(libraryState\.job\?\.status\)/);
+ assert.match(source,/Архив проверяется порциями в фоне.*Свежие отзывы с текстом обрабатываются в приоритете.*Перед отправкой ответы проходят проверку/);
+ assert.doesNotMatch(source,/Обновление и массовая генерация на паузе/);
+});

@@ -1310,12 +1310,30 @@ async def execute_job(job_id):
         def cancelled():
             db.refresh(job)
             return job.cancel_requested
+        def schedule_after_import(store, imported_kind, import_started_at=''):
+            row = db.scalar(select(Setting).where(Setting.key == 'automation_schedule').with_for_update())
+            schedule = normalize_schedule(row.value if row else {})
+            enqueue_generation(db, schedule, store, 'drafts' if imported_kind == 'reviews' else 'question_drafts',
+                               time.time(), import_started_at=import_started_at)
+            set_setting(db, 'automation_schedule', schedule)
+
+        last_receipt_probe = started_clock
         def save_checkpoint(value):
+            nonlocal last_receipt_probe
             db.refresh(job)
             job.result = {**(job.result or {}), 'checkpoint': value, 'account_id': account_id,
                           'updated_at': now(), 'message': f'Сохранён прогресс: {value.get("processed", 0)} записей'}
             db.commit()
-            if time.monotonic() - started_clock >= 30 and other_waiting(db, job_id):
+            current_clock = time.monotonic()
+            if kind == 'reviews' and current_clock - last_receipt_probe >= 30:
+                last_receipt_probe = current_clock
+                # A long import can hand its committed new reviews to the
+                # model without waiting for every history page to be read.
+                store = db.get(StoreProfile, account_id)
+                if store and not job.cancel_requested:
+                    schedule_after_import(store, kind, (job.result or {}).get('started_at', ''))
+                    db.commit()
+            if current_clock - started_clock >= 30 and other_waiting(db, job_id):
                 raise QueueYield()
         failure_error = None
         try:
@@ -1436,13 +1454,12 @@ async def execute_job(job_id):
                         if 'positional' not in str(legacy_exc):
                             raise
                         count = await operation(db)
+                import_started_at = (job.result or {}).get('started_at', '')
                 job.status, job.progress, job.result = 'completed', 100, {'processed':count, 'account_id': account_id, 'finished_at': now()}
                 if kind == 'products' and store.provider in ('ozon', 'yandex'):
                     job.result = {**job.result, 'warning': setting(db, store.provider + '-catalog-warning:' + store.id, '')}
-                schedule = normalize_schedule(setting(db, 'automation_schedule', {}))
                 if kind in ('reviews', 'questions'):
-                    enqueue_generation(db, schedule, store, 'drafts' if kind == 'reviews' else 'question_drafts', time.time())
-                    set_setting(db, 'automation_schedule', schedule)
+                    schedule_after_import(store, kind, import_started_at if kind == 'reviews' else '')
             job.result = {**(job.result or {}), 'failure_attempts':0}
         except QueueYield:
             db.refresh(job)

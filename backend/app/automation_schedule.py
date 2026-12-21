@@ -147,7 +147,7 @@ def enqueue_missing_review_recovery(db, schedule, store, current, *, during_refr
     return True
 
 
-def enqueue_generation(db, schedule, store, kind, current):
+def enqueue_generation(db, schedule, store, kind, current, *, import_started_at=''):
     enabled = schedule.get('question_drafts_enabled') if kind == 'question_drafts' else schedule.get('drafts_enabled')
     if not schedule.get('enabled') or not enabled or not setting(db, 'assistant_enabled', True):
         return False
@@ -161,6 +161,22 @@ def enqueue_generation(db, schedule, store, kind, current):
     if pending(db, kind, store.id, archive=False):
         return False
     if current - last < max(1, int(hours)) * 3600:
+        if kind == 'drafts' and import_started_at:
+            from .negative_review_priority import textual_review
+            # Only a genuinely new, unanswered receipt accelerates the normal
+            # timetable. Repeating an unchanged import or re-reading an old
+            # provider timestamp cannot create another expensive history job.
+            incoming = db.scalar(select(Review.id).outerjoin(Draft, Draft.review_id == Review.id)
+                .where(*missing_review_conditions(store.id, store.provider),
+                       Review.received_at >= import_started_at, textual_review()).limit(1))
+            if incoming:
+                db.add(Job(id=str(uuid4()), kind='drafts', priority=250, result={
+                    'account_id':store.id, 'scheduled':True, 'fresh_reviews':True,
+                    'import_receipt_since':import_started_at,
+                    'message':'Подготовка ответов после поступления новых отзывов с текстом'}))
+                # Leave the regular sweep interval intact. Its retries still
+                # cover other eligible records if no further import occurs.
+                return True
         if kind == 'drafts':
             return enqueue_missing_review_recovery(db, schedule, store, current,
                                                    during_refresh=bool(refreshing))

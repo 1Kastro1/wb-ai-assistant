@@ -7,7 +7,7 @@ import httpx
 from sqlalchemy import select, func, or_, case
 from sqlalchemy.exc import OperationalError
 from .db import Session, Job, Review, Draft, GenerationOutcome, Memory, StoreProfile, now, IS_SQLITE
-from .negative_review_priority import NEGATIVE_BURST, textual_negative
+from .negative_review_priority import NEGATIVE_BURST, TEXT_BURST, textual_negative, textual_review
 from . import rule_execution
 from .generation_control import FastPathUnavailable, GenerationBusy, ReviewSkipped, batch_context
 
@@ -68,7 +68,7 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
                     and initial.get('autonomy_missing_draft_recovery'))
     recovery_provider = None
     if recovery:
-        from .automation_schedule import recovery_store, missing_review_conditions
+        from .automation_schedule import recovery_store
         with session_factory() as db:
             store = recovery_store(db, account)
             recovery_provider = store.provider if store else None
@@ -109,9 +109,17 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
     with session_factory() as db:
         from .review_autonomy import active as autonomous_active
         store = db.get(StoreProfile, account)
-        prioritize_negative = bool(not single and not questions and not initial.get('manual_batch')
-                                   and store and autonomous_active(db, store.provider))
+        # Normal fresh preparation must not depend on permission to publish
+        # on this marketplace. Targeted/operator-selected work keeps its scope.
+        fresh_provider = store.provider if store else None
+        prioritize_text = bool(not single and not questions and not initial.get('manual_batch')
+                               and initial.get('scheduled') and initial.get('fresh_reviews')
+                               and not initial.get('archive'))
+        prioritize_negative = bool(prioritize_text or not single and not questions
+                                   and not initial.get('manual_batch') and store
+                                   and autonomous_active(db, store.provider))
     negative_streak = min(NEGATIVE_BURST, max(0, int(initial.get('negative_text_streak', 0))))
+    text_streak = min(TEXT_BURST, max(0, int(initial.get('text_streak', 0))))
 
     # Older workers counted reviews answered elsewhere as failures. Reclassify
     # only IDs whose current state proves that work is no longer needed.
@@ -125,6 +133,8 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
         skipped += obsolete_count
         failures = [x for x in failures if x['review_id'] not in obsolete]
 
+    from .automation_schedule import missing_review_conditions
+
     def query():
         conditions = [Review.wb_account_id == account, Review.is_answered == False,
                       Review.status != 'publishing',
@@ -136,9 +146,13 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
                 conditions.append(~and_(Review.marketplace=='ozon',func.trim(Review.text)==''))
         if recovery:
             conditions.extend(missing_review_conditions(account, recovery_provider))
+        elif prioritize_text and fresh_provider:
+            conditions.extend(missing_review_conditions(account, fresh_provider))
         if selected or recovery:
             conditions.append(Review.id.in_(selected))
-        if since:
+        if prioritize_text and initial.get('import_receipt_since'):
+            conditions.append(Review.received_at >= initial['import_receipt_since'])
+        elif since:
             conditions.append(or_(Review.created_at >= since,
                 Review.received_at >= initial['received_since']) if initial.get('received_since')
                 else Review.created_at >= since)
@@ -165,7 +179,7 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
                           'retries': retries, 'retrying': len(retries), 'current_reviews': running,
                           'remaining': remaining, 'updated_at': now(), 'queue_version': 2,
                           'accounted_outcomes': accounted_outcomes, 'accounted_attention': accounted_attention,
-                          'negative_text_streak': negative_streak,
+                          'negative_text_streak': negative_streak, 'text_streak': text_streak,
                           'message': 'Подготовка ответов продолжается на сервере'}
             job.progress = min(99, round(done / max(1, total) * 100))
             db.commit()
@@ -180,19 +194,27 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
             if fast_supported:
                 candidate = candidate.where(fast_condition(), Review.id.not_in(slow_ids)) if lane == 'fast' else candidate.where(or_(~fast_condition(), Review.id.in_(slow_ids)))
             order = []
+            if prioritize_text and lane == 'model':
+                # Text normally goes first, but even endless text gets only a
+                # bounded burst. The local-only lane may still earn free turns.
+                rating_turn = text_streak >= TEXT_BURST
+                order.append(case((textual_review(), int(rating_turn)), else_=int(not rating_turn)))
             if prioritize_negative and lane == 'model':
                 # Reserve three turns for textual complaints, then one for
                 # other work. Persist across cooperative queue yields.
                 negative = textual_negative()
                 ordinary_turn = negative_streak >= NEGATIVE_BURST
                 order.append(case((negative, int(ordinary_turn)), else_=int(not ordinary_turn)))
+            if prioritize_text and lane == 'model':
+                order.append(Review.received_at.desc())
             review = db.scalar(candidate.order_by(*order, Review.created_at.desc(), Review.id).limit(1))
             if not review:
                 return None
             from .review_context import buyer_message
+            has_text = bool(buyer_message(review).strip())
             return {'review_id': review.id, 'rating': review.rating, 'created_at': review.created_at,
-                    'started_at': now(), 'lane': lane,
-                    'textual_negative': bool(1 <= review.rating <= 3 and buyer_message(review).strip())}
+                    'started_at': now(), 'lane': lane, 'has_text': has_text,
+                    'textual_negative': bool(1 <= review.rating <= 3 and has_text)}
 
     async def generate_one(info):
         token = batch_context.set({'job_id': job_id, 'requested_by': initial.get('requested_by', ''), 'interactive':single})
@@ -312,8 +334,11 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
                     # must not stop either generation lane while it awaits I/O.
                     info = next_review(lane)
                     if info:
-                        if prioritize_negative and lane == 'model':
-                            negative_streak = min(NEGATIVE_BURST, negative_streak + 1) if info['textual_negative'] else 0
+                        if lane == 'model':
+                            if prioritize_negative and (info['has_text'] or not prioritize_text):
+                                negative_streak = min(NEGATIVE_BURST, negative_streak + 1) if info['textual_negative'] else 0
+                            if prioritize_text:
+                                text_streak = min(TEXT_BURST, text_streak + 1) if info['has_text'] else 0
                         active[lane] = (asyncio.create_task(generate_one(info)), info)
                         started_any = True
             if started_any:
