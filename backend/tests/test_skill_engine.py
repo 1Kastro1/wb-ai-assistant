@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 from sqlalchemy import select
 
-from app import services
+from app import question_research, services
 from app.db import Draft, Product, Publication, Review, Session
 
 
@@ -45,7 +45,11 @@ def test_owner_can_enable_traces_and_roll_back_without_changing_reply_flow(clien
 
 def test_question_records_model_failure_and_checked_fallback(client, monkeypatch):
     assert client.patch('/ai-skills', json={'enabled': True}).status_code == 200
-    monkeypatch.setattr(services.ollama, 'reply_variants', AsyncMock(side_effect=TimeoutError))
+    # This fixture exercises the general model timeout, not the official
+    # EIKOSHA research route now used for verified volume questions.
+    monkeypatch.setattr(question_research, 'kind', lambda question, product: '')
+    model = AsyncMock(side_effect=TimeoutError)
+    monkeypatch.setattr(services.ollama, 'reply_variants', model)
     with Session() as db:
         db.add(Product(id='product', name='Ароматизатор', brand='EIKOSHA'))
         db.flush()
@@ -54,6 +58,8 @@ def test_question_records_model_failure_and_checked_fallback(client, monkeypatch
         db.add(question)
         db.commit()
         result = asyncio.run(services.generate_question_draft(db, question))
+        model.assert_awaited_once()
+        assert result['quality']['timing']['fallback_reason'] == 'timeout'
         trace = result['quality']['skill_engine']
         assert trace['kind'] == 'question' and trace['route'] == 'fallback'
         steps = {step['id']: step for step in trace['steps']}
@@ -61,3 +67,4 @@ def test_question_records_model_failure_and_checked_fallback(client, monkeypatch
         assert steps['policy_checker']['status'] == 'completed'
         assert trace['passed'] is result['quality']['passed']
         assert not question.is_answered
+        assert not db.scalar(select(Publication))
