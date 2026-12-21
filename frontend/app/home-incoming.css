@@ -30,7 +30,10 @@
 .shell .home-dashboard .home-overview h1 {margin:0;color:var(--home-text);font-size:2rem;line-height:1.15;letter-spacing:-.03em}
 .shell .home-dashboard .home-overview p {margin:6px 0 0;color:var(--home-muted);font-size:.875rem;line-height:1.5}
 .shell .home-dashboard .home-overview .home-welcome-actions {margin:0}
-.shell .home-dashboard .home-overview .action-button {min-width:154px;min-height:44px;justify-content:center;box-shadow:none}
+.shell.experience-shell .home-dashboard .home-overview .action-button {min-width:154px;min-height:44px;justify-content:center;box-shadow:none}
+.shell.experience-shell .home-dashboard .home-overview .action-button:is([data-state=idle],[data-state=pending]) {background:var(--home-surface);border-color:#d9d0eb;color:var(--home-accent)}
+.shell.experience-shell .home-dashboard .home-overview .action-button[data-state=idle]:hover:not(:disabled) {background:var(--home-accent-bg);border-color:#c8b7e5}
+.shell.experience-shell .home-dashboard .home-overview .action-button:disabled {opacity:1;color:var(--home-muted)}
 .shell .home-incoming {
   margin: 0 0 24px;
   padding: 22px;
