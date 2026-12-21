@@ -1,10 +1,13 @@
 'use client';
 
 import {useEffect,useRef,useState} from 'react';
-import type {KeyboardEvent,PointerEvent} from 'react';
+import type {KeyboardEvent,PointerEvent,ReactNode} from 'react';
 import {api} from './client';
 import {AnimatedNumber} from './WorkspaceMotion';
 import {createBackgroundPoller} from './background-work.mjs';
+import {HomeBriefing,HomeWorkFeed} from './HomeBriefing';
+import type {HomeDecision} from './HomeBriefing';
+import {todayIncoming} from './home-briefing.mjs';
 
 const periods = {today:'Сегодня',week:'Неделя',month:'Месяц'} as const;
 type Period = keyof typeof periods;
@@ -91,8 +94,11 @@ export function TrafficPlot({buckets,period,mode}:{buckets:Bucket[];period:Perio
  </div>;
 }
 
-export default function HomeIncoming({refreshToken,busy,onOpenStore}:{
+function StoreArrow(){return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8h9m-3.5-3.5L12 8l-3.5 3.5"/></svg>}
+
+export default function HomeIncoming({refreshToken,busy,onOpenStore,decision,onApproval,owner,feedScope,onHistory}:{
  refreshToken:number;busy:boolean;onOpenStore:(storeId:string,kind:'reviews'|'questions',answered:boolean)=>void;
+ decision:HomeDecision;onApproval:()=>void;owner:boolean;feedScope:string;onHistory:()=>void;
 }){
  const [period,setPeriod]=useState<Period>('today');
  const [mode,setMode]=useState<Mode>('incoming');
@@ -100,35 +106,53 @@ export default function HomeIncoming({refreshToken,busy,onOpenStore}:{
  const [results,setResults]=useState<Record<string,Incoming>>({});
  const [lastStores,setLastStores]=useState<StoreActivity[]>([]);
  const [failed,setFailed]=useState('');
+ const [dayFailed,setDayFailed]=useState(false);
  const requests=useRef(new Map<string,Promise<Incoming>>());
  const key='all:'+period+':'+mode;
+ const dayKey='all:today:incoming';
  const data=results[key]??null;
+ const today=todayIncoming(results[dayKey]??null);
  const displayStores=data?.stores??lastStores;
  useEffect(()=>{
-  const load=()=>{
-   const existing=requests.current.get(key);
+  let stopped=false;
+  const fetchActivity=(selectedPeriod:Period,selectedMode:Mode)=>{
+   const requestKey='all:'+selectedPeriod+':'+selectedMode;
+   const existing=requests.current.get(requestKey);
    if(existing)return existing;
-   const params=new URLSearchParams({period,mode});
+   const params=new URLSearchParams({period:selectedPeriod,mode:selectedMode});
    const pending:Promise<Incoming>=api('/dashboard/activity?'+params,'GET',undefined,30000);
-   requests.current.set(key,pending);
-   const clear=()=>{if(requests.current.get(key)===pending)requests.current.delete(key)};
+   requests.current.set(requestKey,pending);
+   const clear=()=>{if(requests.current.get(requestKey)===pending)requests.current.delete(requestKey)};
    void pending.then(clear,clear);
    return pending;
   };
-  const poller=createBackgroundPoller({load,onValue:(incoming:Incoming)=>{setResults(current=>({...current,[key]:incoming}));setLastStores(incoming.stores||[]);setFailed('')},onError:()=>setFailed(key),isVisible:()=>!document.hidden,idleDelay:60000,errorDelay:90000});
+  const load=()=>{
+   if(key!==dayKey)void fetchActivity('today','incoming').then(
+    incoming=>{if(!stopped){setResults(current=>({...current,[dayKey]:incoming}));setDayFailed(false)}},
+    ()=>{if(!stopped)setDayFailed(true)},
+   );
+   return fetchActivity(period,mode);
+  };
+  const poller=createBackgroundPoller({load,onValue:(incoming:Incoming)=>{setResults(current=>({...current,[key]:incoming}));setLastStores(incoming.stores||[]);setFailed('');if(key===dayKey)setDayFailed(false)},onError:()=>{setFailed(key);if(key===dayKey)setDayFailed(true)},isVisible:()=>!document.hidden,idleDelay:60000,errorDelay:90000});
   const wake=()=>poller.wake();
   poller.start();poller.wake();
   document.addEventListener('visibilitychange',wake);
-  return()=>{poller.stop();document.removeEventListener('visibilitychange',wake)};
+  return()=>{stopped=true;poller.stop();document.removeEventListener('visibilitychange',wake)};
  },[period,mode,key,revision,refreshToken]);
  const error=failed===key;
- return <IncomingActivityView period={period} mode={mode} data={data} displayStores={displayStores} busy={busy} error={error} onPeriod={value=>{setPeriod(value);setFailed('')}} onMode={value=>{setMode(value);setFailed('')}} onRetry={()=>{setFailed('');setRevision(value=>value+1)}} onOpenStore={onOpenStore}/>;
+ const chartPeriod=({today:'сегодня',week:'7 дней',month:'30 дней'})[period];
+ const updateState=data?(error?'Последний доступный расчёт':'График: '+chartPeriod+(mode==='answered'?' · отвеченные':' · входящие')):error?'График временно недоступен':'Загружаем график';
+ return <>
+  <HomeBriefing today={today} todayState={today?(dayFailed?'stale':'ready'):(dayFailed||results[dayKey]?'unavailable':'loading')} decision={decision} updatedAt={data?.updated_at} updateState={updateState} onApproval={onApproval}/>
+  <IncomingActivityView period={period} mode={mode} data={data} displayStores={displayStores} busy={busy} error={error}
+   feed={<HomeWorkFeed key={feedScope} refreshToken={refreshToken} owner={owner} onHistory={onHistory}/>}
+   onPeriod={value=>{setPeriod(value);setFailed('')}} onMode={value=>{setMode(value);setFailed('')}} onRetry={()=>{setFailed('');setRevision(value=>value+1)}} onOpenStore={onOpenStore}/>
+ </>;
 }
-
 // The same presentation renders live data and isolated browser regression fixtures.
 // Loading/error states never borrow counts from another time period or mode.
-export function IncomingActivityView({period,mode,data,displayStores,busy,error,onPeriod,onMode,onRetry,onOpenStore}:{
- period:Period;mode:Mode;data:Incoming|null;displayStores:StoreActivity[];busy:boolean;error:boolean;
+export function IncomingActivityView({period,mode,data,displayStores,busy,error,feed,onPeriod,onMode,onRetry,onOpenStore}:{
+ period:Period;mode:Mode;data:Incoming|null;displayStores:StoreActivity[];busy:boolean;error:boolean;feed?:ReactNode;
  onPeriod:(value:Period)=>void;onMode:(value:Mode)=>void;onRetry:()=>void;
  onOpenStore:(storeId:string,kind:'reviews'|'questions',answered:boolean)=>void;
 }){
@@ -136,6 +160,8 @@ export function IncomingActivityView({period,mode,data,displayStores,busy,error,
  const key=period+':'+mode;
  const empty=data&&data.totals.reviews===0&&data.totals.questions===0;
  return <section className="home-incoming" data-mode={mode} aria-labelledby="incoming-heading" aria-busy={!data&&!error}>
+  <div className="incoming-workspace">
+  <div className="incoming-main">
   <div className="incoming-header">
    <div className="incoming-heading-copy"><h2 id="incoming-heading">{answered?'Отвеченные обращения':'Входящие обращения'}</h2><p>{period==='today'?'По часам · время Москвы':'По дням · время Москвы'}{' · все маркетплейсы'}{answered?' · по подтверждению публикации':''}</p></div>
    <div className="incoming-controls">
@@ -163,15 +189,21 @@ export function IncomingActivityView({period,mode,data,displayStores,busy,error,
   {error&&data&&<p className="incoming-error" role="status">Не удалось обновить график. Показаны последние данные.
    <button type="button" onClick={onRetry}>Повторить</button></p>}
   {data?<TrafficPlot key={key} buckets={data.buckets} period={period} mode={mode}/>:<div className="incoming-loading" role="status">{error?<span className="incoming-error">График временно недоступен. <button type="button" onClick={onRetry}>Повторить</button></span>:answered?'Загружаем публикации…':'Загружаем обращения…'}</div>}
-  {displayStores.length>0&&<div className="incoming-market-grid" aria-label="Обращения по магазинам" aria-busy={!data&&!error}>
+  </div>
+  {feed}
+  </div>
+  {displayStores.length>0&&<section className="incoming-stores" aria-labelledby="incoming-stores-heading" aria-busy={!data&&!error}>
+   <h3 id="incoming-stores-heading">По магазинам</h3>
+   <div className="incoming-market-grid">
    {displayStores.map(store=><article className="incoming-market" key={store.id}>
     <div className="incoming-market-title"><span className={'incoming-market-mark '+store.provider} aria-hidden="true">{providerMarks[store.provider]||'•'}</span><div><b>{providerNames[store.provider]||store.provider}</b><small>{store.name}</small></div></div>
     <div className="incoming-market-values">
-     <button type="button" disabled={busy||!data} onClick={()=>onOpenStore(store.id,'reviews',answered)} aria-label={`Открыть ${answered?'отвеченные ':''}отзывы магазина ${store.name} за все время`}><i className="incoming-dot reviews"/><span>Отзывы</span><strong><AnimatedNumber key={key+':reviews'} value={data?store.reviews:null}/></strong><span aria-hidden="true">↗</span></button>
-     <button type="button" disabled={busy||!data} onClick={()=>onOpenStore(store.id,'questions',answered)} aria-label={`Открыть ${answered?'отвеченные ':''}вопросы магазина ${store.name} за все время`}><i className="incoming-dot questions"/><span>Вопросы</span><strong><AnimatedNumber key={key+':questions'} value={data?store.questions:null}/></strong><span aria-hidden="true">↗</span></button>
+     <button type="button" disabled={busy||!data} onClick={()=>onOpenStore(store.id,'reviews',answered)} aria-label={`Открыть ${answered?'отвеченные ':''}отзывы магазина ${store.name} за все время`}><i className="incoming-dot reviews"/><span>Отзывы</span><strong><AnimatedNumber key={key+':reviews'} value={data?store.reviews:null}/></strong><StoreArrow/></button>
+     <button type="button" disabled={busy||!data} onClick={()=>onOpenStore(store.id,'questions',answered)} aria-label={`Открыть ${answered?'отвеченные ':''}вопросы магазина ${store.name} за все время`}><i className="incoming-dot questions"/><span>Вопросы</span><strong><AnimatedNumber key={key+':questions'} value={data?store.questions:null}/></strong><StoreArrow/></button>
     </div>
    </article>)}
-  </div>}
+   </div>
+  </section>}
   {data&&<footer className="incoming-footer">
    {data&&<details><summary>Данные по {period==='today'?'часам':'дням'}</summary>
     <div className="incoming-table"><table><thead><tr><th scope="col">{period==='today'?'Время':'Дата'}</th><th scope="col">Отзывы</th><th scope="col">Вопросы</th></tr></thead>

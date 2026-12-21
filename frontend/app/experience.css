@@ -484,3 +484,192 @@ html[data-motion=off] .experience-shell *::after {animation:none!important;trans
  .shell.experience-shell .sidebar .sidebar-mobile-logout .app-icon{width:16px;height:16px;flex:none}
  .shell.experience-shell .sidebar .sidebar-brand-row{flex-wrap:wrap}
 }
+
+/* Workspace refinement: shell, tab guides and each section's working surfaces.
+   This is the final theme layer; business state and control markup stay intact. */
+.shell.experience-shell.workspace-design {
+  --exp-bg:#f3f5fa;
+  --exp-text:#253047;
+  --exp-muted:#52617a;
+  --exp-border:#dfe5ef;
+  --exp-purple:#6442a9;
+  --exp-purple-soft:#eee8fa;
+  --workspace-rail:#22263a;
+  --workspace-nav-ink:#e0e5f1;
+  --workspace-nav-dim:#b9c3d6;
+  --workspace-nav-edge:#49516d;
+  --workspace-focus:#8056c4;
+  --workspace-tint:#f6f7fb;
+  --workspace-mark:#c6a9ff;
+}
+.shell.experience-shell.workspace-design>.sidebar {
+  background:var(--workspace-rail);
+  border-color:#39415c;
+  box-shadow:none;
+  padding-inline:12px;
+}
+.shell.experience-shell.workspace-design>.sidebar.is-collapsed {padding-inline:7px}
+.workspace-design .sidebar .sidebar-brand-row {margin-bottom:13px}
+.workspace-design .sidebar .brand b {color:#f4f6fc;font-weight:720}
+.workspace-design .sidebar .profile-menu summary {background:#292f47;border:1px solid #454e6c;color:var(--workspace-nav-ink);border-radius:9px}
+.workspace-design .sidebar .profile-menu summary small,.workspace-design .sidebar .nav-label {color:var(--workspace-nav-dim)}
+.shell.experience-shell.workspace-design .sidebar .market-switcher button {
+  min-height:54px;border:1px solid transparent;border-radius:8px;
+  color:var(--workspace-nav-ink);box-shadow:none;
+}
+.shell.experience-shell.workspace-design .sidebar .market-switcher button.active {
+  border-color:#8e77bf;background:#333950;box-shadow:none;
+}
+.shell.experience-shell.workspace-design .sidebar .market-switcher button small {color:var(--workspace-nav-dim)}
+.shell.experience-shell.workspace-design .sidebar .market-switcher button .market-publication.enabled {color:#a6e2c6}
+.shell.experience-shell.workspace-design .sidebar .market-switcher button .market-publication.paused {color:#f4d197}
+.shell.experience-shell.workspace-design .sidebar .market-switcher button:not(:disabled):hover {background:#30374f;color:#fff}
+.shell.experience-shell.workspace-design .sidebar nav button {
+  position:relative;color:var(--workspace-nav-ink);min-height:40px;border:1px solid transparent;border-radius:8px;box-shadow:none;
+}
+.shell.experience-shell.workspace-design .sidebar nav button:hover {background:#333a53;color:#fff}
+.shell.experience-shell.workspace-design .sidebar nav button.active {
+  background:#433666;border-color:#6e5a96;color:#fff;box-shadow:none;font-weight:720;
+}
+.shell.experience-shell.workspace-design .sidebar nav button.active::before {
+  content:'';position:absolute;inset:8px auto 8px 0;width:3px;background:var(--workspace-mark);border-radius:0 6px 6px 0;transform:none;
+}
+.shell.experience-shell.workspace-design .sidebar :is(button,summary,select):focus-visible {
+  outline:2px solid #d5c1ff;outline-offset:1px;
+}
+.shell.experience-shell.workspace-design .sidebar .sidebar-bottom {color:var(--workspace-nav-dim)}
+.shell.experience-shell.workspace-design>.main>header.experience-topbar {
+  grid-template-columns:minmax(0,1fr) minmax(0,auto);
+  grid-template-areas:"location status";
+  gap:10px 18px;min-height:66px;padding-block:10px;
+}
+.shell.experience-shell.workspace-design .experience-topbar>.workspace-location {
+  grid-area:location;display:grid;min-width:0;gap:3px;justify-items:start;
+}
+.workspace-design .workspace-breadcrumb {display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.workspace-design .workspace-breadcrumb b {line-height:1.3}
+.workspace-design .workspace-active-store {display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;color:var(--exp-muted);font-size:.76rem;line-height:1.3}
+.workspace-design .workspace-active-store span:first-child {width:6px;height:6px;flex:none;border-radius:50%;background:var(--exp-purple)}
+.workspace-design .workspace-active-store span:last-child {min-width:0;overflow-wrap:anywhere}
+.shell.experience-shell.workspace-design .experience-topbar>.header-status {justify-content:flex-end;width:auto}
+.shell.experience-shell.workspace-design .experience-topbar .approval-button {border-color:#e3daf5;background:#f6f2fb;color:#52378b}
+.shell.experience-shell.workspace-design .experience-topbar .approval-button:hover {border-color:#bbabd9;background:#eee7fa}
+.shell.experience-shell.workspace-design .experience-topbar .notification-button {border-color:#dbe1ee;background:#f8f9fd;color:#4d3b79}
+
+/* Keep leading information short and distinct for every working section. */
+.workspace-design .workspace-section-guide {
+  display:flex;align-items:flex-start;gap:10px;min-width:0;margin:0 0 16px;
+  padding:10px 12px;border:1px solid var(--exp-border);border-radius:10px;background:var(--exp-surface);
+}
+.workspace-design .workspace-section-guide>div {min-width:0;overflow-wrap:anywhere}
+.workspace-design .workspace-section-icon {
+  display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:8px;
+  background:var(--exp-purple-soft);color:var(--exp-purple);
+}
+.workspace-design .workspace-section-icon svg {width:18px;height:18px}
+.workspace-design .workspace-section-guide b {display:block;color:var(--exp-text);font-size:.81rem;line-height:1.3}
+.workspace-design .workspace-section-guide p {margin:3px 0 0;color:var(--exp-muted);font-size:.81rem;line-height:1.35}
+.shell.experience-shell.workspace-design .body:is([data-section="Отзывы"],[data-section="Вопросы"],[data-section="Товары"],[data-section="История действий"],[data-section="Память"]) :is(.toolbar,.review-search-toolbar) {
+  padding:9px;border:1px solid var(--exp-border);border-radius:10px;background:var(--workspace-tint);
+}
+.shell.experience-shell.workspace-design .body :is(.reviews-workspace,.questions-workspace,.products-workspace,.activity-history,.rules-workspace,.reply-library,.notification-workspace,.penalty-workspace,.settings-workspace,.market-overview) h1 {
+  font-size:clamp(1.48rem,2.1vw,1.9rem);line-height:1.18;letter-spacing:-.03em;
+}
+.shell.experience-shell.workspace-design .body :is(.review-answer-tabs,.complaint-section-tabs,.question-filter-tabs,.notification-tabs,.library-tabs,.rule-kind-tabs,.penalty-section-switch,.analytics-period) button:is([aria-pressed=true],[aria-selected=true],[aria-current=page],.active) {
+  border-color:#d9caed;background:var(--exp-purple-soft);color:var(--exp-purple);font-weight:690;
+}
+.shell.experience-shell.workspace-design .body :is(button,summary,select):focus-visible,
+.shell.experience-shell.workspace-design .experience-topbar button:focus-visible {
+  outline:2px solid var(--workspace-focus);outline-offset:2px;
+}
+
+/* Working surfaces: orient each tab around its own interaction. */
+.shell.experience-shell.workspace-design .body[data-section="Ассистент"] .chat {
+  border:1px solid var(--exp-border);border-radius:13px;background:var(--exp-surface);box-shadow:none;
+}
+.shell.experience-shell.workspace-design .body[data-section="Ассистент"] .chat .section-title {
+  border-bottom:1px solid var(--exp-border);padding-bottom:10px;
+}
+.shell.experience-shell.workspace-design .body[data-section="Ассистент"] .chat .suggestions button {
+  border:1px solid var(--exp-border);border-radius:9px;background:var(--workspace-tint);box-shadow:none;
+}
+.shell.experience-shell.workspace-design .body[data-section="Ассистент"] .composer {
+  border-color:#d5cee5;border-radius:10px;background:var(--exp-surface);box-shadow:none;
+}
+.shell.experience-shell.workspace-design .body[data-section="Отзывы"] .compact-review.card,
+.shell.experience-shell.workspace-design .body[data-section="Вопросы"] .review-list>.card {
+  border-radius:11px;box-shadow:none;
+}
+.shell.experience-shell.workspace-design .body[data-section="Вопросы"] .question-metrics {gap:8px}
+.shell.experience-shell.workspace-design .body[data-section="Вопросы"] .question-metrics .metric {
+  border-radius:10px;border-color:var(--exp-border);background:var(--workspace-tint);box-shadow:none;
+}
+.shell.experience-shell.workspace-design .body[data-section="Товары"] .product-table {
+  border:1px solid var(--exp-border);border-radius:11px;box-shadow:none;
+}
+.shell.experience-shell.workspace-design .body[data-section="Товары"] .product-table thead th {
+  background:var(--workspace-tint);color:var(--exp-muted);font-weight:650;
+}
+.shell.experience-shell.workspace-design .body[data-section="Аналитика"] :is(.analytics-overview,.marketplace-trend,.market-overview-card) {
+  border-color:var(--exp-border);border-radius:12px;box-shadow:none;
+}
+.shell.experience-shell.workspace-design .body[data-section="Аналитика"] .analytics-period {background:var(--workspace-tint)}
+.shell.experience-shell.workspace-design .body[data-section="Сторнирование штрафов"] :is(.penalty-card,.penalty-section-switch) {
+  border-radius:10px;border-color:var(--exp-border);box-shadow:none;
+}
+.shell.experience-shell.workspace-design .body[data-section="Сторнирование штрафов"] .penalty-heading {
+  gap:10px 16px;flex-wrap:wrap;
+}
+.shell.experience-shell.workspace-design .body[data-section="Библиотека ответов"] :is(.library-overview,.library-case) {
+  border-radius:11px;border-color:var(--exp-border);box-shadow:none;
+}
+.shell.experience-shell.workspace-design .body[data-section="Библиотека ответов"] .library-tabs {
+  padding:5px;border:1px solid var(--exp-border);border-radius:9px;background:var(--workspace-tint);
+}
+.shell.experience-shell.workspace-design .body[data-section="AI Skills"] :is(.settings-workspace>.card,.settings-workspace>.settings-card) {
+  border-radius:10px;border-color:var(--exp-border);box-shadow:none;
+}
+.shell.experience-shell.workspace-design .body[data-section="История действий"] .activity-entry {
+  border-radius:10px;border-color:var(--exp-border);background:var(--exp-surface);box-shadow:none;
+}
+.shell.experience-shell.workspace-design .body[data-section="История действий"] .activity-avatar {background:var(--exp-purple-soft);color:var(--exp-purple)}
+.shell.experience-shell.workspace-design .body[data-section="Уведомления"] .notification-toolbar {
+  padding:7px;border:1px solid var(--exp-border);border-radius:10px;background:var(--workspace-tint);
+}
+.shell.experience-shell.workspace-design .body[data-section="Уведомления"] .notification-incident {border-radius:10px;box-shadow:none}
+.shell.experience-shell.workspace-design .body[data-section="Память"] :is(.rules-workspace .card,.rules-workspace .segmented) {
+  border-radius:10px;border-color:var(--exp-border);box-shadow:none;
+}
+.shell.experience-shell.workspace-design .body[data-section="Настройки"] .settings-navigation {
+  padding:7px;border:1px solid var(--exp-border);border-radius:11px;background:var(--workspace-tint);
+}
+.shell.experience-shell.workspace-design .body[data-section="Настройки"] .settings-navigation button.is-active {
+  border-color:#d9caed;background:var(--exp-purple-soft);color:var(--exp-purple);
+}
+.shell.experience-shell.workspace-design .body[data-section="Настройки"] :is(.settings-workspace .card,.settings-system-stack .card) {
+  border-radius:11px;border-color:var(--exp-border);box-shadow:none;
+}
+
+@media(max-width:900px) {
+  .shell.experience-shell.workspace-design>.sidebar,.shell.experience-shell.workspace-design>.sidebar.is-collapsed {
+    padding:11px 12px 10px;
+  }
+  .shell.experience-shell.workspace-design .sidebar .market-switcher button {min-height:44px}
+  .shell.experience-shell.workspace-design .sidebar nav>.workspace-mobile-navigation {
+    gap:9px;color:var(--workspace-nav-ink);font-size:12px;
+  }
+  .shell.experience-shell.workspace-design .workspace-mobile-navigation select {
+    border-color:#657090;border-radius:8px;background:#313950;color:#fff;
+  }
+  .shell.experience-shell.workspace-design .workspace-mobile-navigation select option {background:#313950;color:#fff}
+  .shell.experience-shell.workspace-design>.main>header.experience-topbar {
+    grid-template-columns:minmax(0,1fr);grid-template-areas:"location" "status";gap:6px;
+  }
+  .shell.experience-shell.workspace-design .experience-topbar>.header-status {justify-content:flex-start}
+  .workspace-design .workspace-section-guide {margin-bottom:12px}
+}
+@media(max-width:520px) {
+  .workspace-design .workspace-section-guide {padding:8px 9px}
+  .workspace-design .workspace-section-icon {width:30px;height:30px}
+  .workspace-design .workspace-section-guide p {font-size:.77rem}
+}
