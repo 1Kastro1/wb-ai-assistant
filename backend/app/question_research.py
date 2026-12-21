@@ -21,6 +21,7 @@ from .safety import mask_vin, validate_reply
 from .vehicle_identifiers import vehicle_identifiers
 from .verified_instructions import manufacturer_articles, instruction_catalog, matching_instructions
 from .reviewed_knowledge import knowledge_catalog, matching_knowledge
+from .glaco_winter_guidance import METHOD as GLACO_WINTER, reviewed_winter_answer
 
 VERSION = 'official-question-v4'
 MAX_BYTES = 1024 * 1024
@@ -118,6 +119,8 @@ def kind(question, product):
         return ''
     text = (question.text or '').casefold().replace('ё','е')
     name = (product.name or '') + ' ' + (product.category or '')
+    if reviewed_winter_answer(question, product):
+        return 'product'
     if FLUID.search(name) and vehicle_identifiers(question.text):
         return 'fluid'
     if EXCLUDE.search(text) or not (TECHNICAL.search(text) or USAGE_QUESTION.search(text)):
@@ -405,6 +408,9 @@ def proof_key(question,product):
     facts=[f for f in (product.facts or []) if f.get('verification_status')=='VERIFIED']
     data=[VERSION,question.id,question.wb_account_id,question.text,product.id,product.brand,product.name,
           product.category,sorted(manufacturer_articles(product)),facts]
+    winter=reviewed_winter_answer(question,product)
+    if winter:
+        data.append(winter)
     return hashlib.sha256(json.dumps(data,ensure_ascii=False,sort_keys=True,default=str).encode()).hexdigest()
 
 
@@ -508,6 +514,10 @@ def safe_result(topic,profile,reason,facts=()):
 
 
 async def prepare(db,question,product,topic):
+    if topic=='product':
+        winter=reviewed_winter_answer(question,product)
+        if winter:
+            return winter
     if topic=='placement':
         fixed=placement(product)
         if fixed:
@@ -600,7 +610,9 @@ async def prepare(db,question,product,topic):
 
 
 async def verify(question,product,answer,result,rules=()):
-    if (result['status']=='verified' and result.get('method')=='reviewed_placement') or result['status']=='clarification':
+    if result.get('method') == GLACO_WINTER and result != reviewed_winter_answer(question,product):
+        return False
+    if (result['status']=='verified' and result.get('method') in ('reviewed_placement', GLACO_WINTER)) or result['status']=='clarification':
         from .owner_reply_policy import apply_local_preferences, apply_signature
         expected,_=apply_local_preferences(result['answer'],question,rules,style_only=True)
         return answer==validate_reply(mask_vin(apply_signature(expected,rules)))
