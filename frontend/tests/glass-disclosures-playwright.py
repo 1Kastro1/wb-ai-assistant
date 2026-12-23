@@ -86,10 +86,10 @@ with sync_playwright() as pw:
   hist.focus();hist.press('Enter');expect(page.locator('.activity-history')).to_be_visible()
   day=page.locator('.activity-day').first;expect(day).to_be_visible(timeout=30000)
   palette(day,'color','--theme-ink');assert day.evaluate("e=>getComputedStyle(e).backgroundColor")=='rgba(0, 0, 0, 0)'
-  guide=page.locator('.workspace-section-guide').filter(visible=True).first
-  if guide.count():assert guide.evaluate("e=>getComputedStyle(e).backgroundColor")=='rgba(0, 0, 0, 0)'
+  expect(page.locator('.workspace-section-guide')).to_have_count(0)
   for section in ('Отзывы','Ассистент','Товары','Аналитика','Настройки'):
    nav(section,width)
+   expect(page.locator('.workspace-section-guide')).to_have_count(0)
    if section=='Настройки':expect(page.locator('.settings-workspace')).to_be_visible()
    if section=='Ассистент':
     history=page.locator('.glass-chat-history>summary,.conversation-history>summary').filter(visible=True).first
@@ -122,6 +122,10 @@ with sync_playwright() as pw:
     expect(row.locator('.filter-chip')).to_have_count(2)
     assert row.evaluate("e=>getComputedStyle(e).backgroundColor")=='rgba(0, 0, 0, 0)'
     row.get_by_role('button',name='Сбросить все').click();expect(row.locator('.filter-chip')).to_have_count(0)
+   if section=='Аналитика':
+    # The server panel loads asynchronously. Wait for the synthetic stores before
+    # taking indexed summary locators; otherwise new cards can shift their index.
+    expect(page.locator('.operations-center .market-process')).to_have_count(3,timeout=30000)
    targets=page.locator('.main details>summary').filter(visible=True)
    # Some sections or empty stores genuinely have no native disclosures.
    for summary in targets.all()[:3]:

@@ -47,7 +47,6 @@ import './sidebar-controls.css';
 import {AnimatedNumber,WorkspaceBackdrop,WorkspaceTransition} from './WorkspaceMotion';
 import WorkspaceTopbar from './WorkspaceTopbar';
 import AppearanceSettings,{isGlassTheme,useWorkspaceAppearance} from './AppearanceSettings';
-import WorkspaceSectionGuide from './WorkspaceSectionGuide';
 import ReviewWorkbench from './ReviewWorkbench';
 import {loadNotificationSnapshot} from './notification-read.mjs';
 import './workspace-motion.css';
@@ -627,7 +626,6 @@ export default function App() {
       <SectionRefreshSlot active={sectionLoading||(page==='Отзывы'&&reviewLoading)||(page==='Вопросы'&&questionLoading)} title={page==='Память'?'Правила ответов':page}/>
       {busy && <div className="progress" role="status">Выполняем действие…</div>}{error && <div className="error alert" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}{notice && <div className="workspace-toast" role="status">{notice}<button aria-label="Закрыть уведомление" onClick={()=>setNotice('')}>×</button></div>}
       <div className="body" data-section={page} data-settings-tab={page==='Настройки'?settingsTab:undefined}>{sectionError&&<div className="generation-notice" role="status">{sectionError}<button onClick={()=>run(()=>refresh())}>Повторить загрузку</button></div>}
-      <WorkspaceSectionGuide page={page}/>
       {!assistantEnabled && ['Ассистент','Отзывы','Вопросы'].includes(page) && <section className="card" role="status"><h3>Подготовка ответов выключена</h3><p>Ассистент отключён владельцем. Генерация сейчас не выполняется.</p>{currentUser.role==='owner'?<button className="primary" disabled={busy} aria-busy={busy} onClick={()=>run(toggleAssistant)}>Включить ассистента</button>:<p className="muted">Владелец может включить его в настройках автоматизации.</p>}</section>}
 
       {page === 'Ассистент' && (() => {

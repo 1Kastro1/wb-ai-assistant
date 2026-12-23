@@ -14,7 +14,7 @@ precision highp float;
   uniform vec2 res; uniform float time; uniform float theme;
   mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
   float scene(vec3 p){
-    p.xy*=rot(.47+.23*sin(time*.42)); p.yz*=rot(.76+.23*sin(time*.56)); p.xz*=rot(.34+time*.35);
+    p.xy*=rot(.47+.20*sin(time*.30)); p.yz*=rot(.76+.20*sin(time*.38)); p.xz*=rot(.34+time*.24);
     float a=atan(p.z,p.x);
     float radial=length(p.xz);
     float center=.67+.087*cos(3.*a);
@@ -27,10 +27,10 @@ precision highp float;
     vec3 c=base*(.48+.65*smoothstep(-.6,.68,d.y));
     float h=d.y+.15*d.x;
     c*=.14+.86*smoothstep(.04,.16,abs(h-.16));
-    c+=vec3(1.7)*(1.-smoothstep(.06,.08,abs(h-.65)));
-    c+=vec3(1.6)*(1.-smoothstep(.04,.061,abs(d.x+.51)))*smoothstep(-.6,.17,d.y);
-    c+=vec3(2.2)*(1.-smoothstep(.04,.09,abs(d.x-.81)))*smoothstep(-.3,.3,d.z);
-    c+=vec3(1.8)*smoothstep(.77,.84,-d.y);
+    c+=vec3(1.15)*(1.-smoothstep(.035,.12,abs(h-.65)));
+    c+=vec3(1.05)*(1.-smoothstep(.025,.105,abs(d.x+.51)))*smoothstep(-.6,.17,d.y);
+    c+=vec3(1.35)*(1.-smoothstep(.025,.12,abs(d.x-.81)))*smoothstep(-.3,.3,d.z);
+    c+=vec3(1.15)*smoothstep(.73,.88,-d.y);
     c*=.15+.85*smoothstep(-.92,-.59,d.x);
     return c;
   }
@@ -56,9 +56,11 @@ precision highp float;
     vec3 transmission=(length(outDir)<.1?env(bounced)*.72:env(outDir)*.78+.22*env(bounced))*tint;
     float lines=pow(max(dot(reflect(-normalize(vec3(-.6,.8,1.)),n),-rd),0.),30.);
     float edge=pow(1.-facing,1.6);
-    vec3 color=mix(transmission,reflection,.32+.44*fres)+vec3(lines*.95);
-    color+=tint*edge*.18;
+    vec3 color=mix(transmission,reflection,.32+.44*fres)+vec3(lines*.48);
+    color+=tint*edge*.10;
     float alpha=clamp(.76+edge*.27+lines*.3,0.,.99);
+    // Soft highlight roll-off avoids clipped white contour streaks.
+    color=color/(vec3(1.)+color*.36);
     gl_FragColor=vec4(clamp(color,0.,1.),alpha);
   }
 `;
@@ -132,8 +134,9 @@ export default function GlassSculpture({theme}:{theme:GlassSculptureTheme}){
   const shell=canvas.closest<HTMLElement>('[data-glass-theme]');
   let onscreen=typeof IntersectionObserver==='undefined';
   let dirty=true,disposed=false,lost=false,ready=false,paused=true;
-  const maxSize=320;
-  let frame=0,elapsed=0,lastDraw:number|null=null;
+  const maxSize=384;
+  let frame=0,elapsed=0,lastDraw:number|null=null,nextDraw=0;
+  const frameInterval=1000/30;
   const motion=()=>!reduced.matches&&shell?.dataset.glassMotion!=='off'&&shell?.dataset.glassSculptureMotion!=='off';
   const visible=()=>!disposed&&!lost&&onscreen&&!document.hidden;
 
@@ -141,6 +144,7 @@ export default function GlassSculpture({theme}:{theme:GlassSculptureTheme}){
    if(frame)cancelAnimationFrame(frame);
    frame=0;
    lastDraw=null;
+   nextDraw=0;
   }
   function schedule(){
    if(visible()&&!frame)frame=requestAnimationFrame(draw);
@@ -153,11 +157,11 @@ export default function GlassSculpture({theme}:{theme:GlassSculptureTheme}){
    frame=0;
    if(!visible())return;
    const animating=motion();
-   if(animating&&!dirty&&lastDraw!==null&&now-lastDraw<34){schedule();return}
+   if(animating&&!dirty&&nextDraw&&now+1<nextDraw){schedule();return}
    if(!dirty&&!animating)return;
    if(dirty){
     // CSS size stays stable on resize. Limit raster cost on high-DPI screens.
-    const dpr=Math.min(window.devicePixelRatio||1,1.25);
+    const dpr=Math.min((window.devicePixelRatio||1)*1.4,1.5);
     const size=Math.max(2,Math.min(maxSize,Math.round(canvas.clientWidth*dpr)));
     if(canvas.width!==size||canvas.height!==size){
      canvas.width=canvas.height=size;
@@ -167,6 +171,10 @@ export default function GlassSculpture({theme}:{theme:GlassSculptureTheme}){
    }
    if(animating&&!paused&&lastDraw!==null)elapsed+=Math.min(.1,(now-lastDraw)/1000);
    lastDraw=animating?now:null;
+   if(animating){
+    nextDraw=nextDraw ? nextDraw+frameInterval : now+frameInterval;
+    if(nextDraw<now-frameInterval)nextDraw=now+frameInterval;
+   }else nextDraw=0;
    paused=!animating;
    dirty=false;
    context.uniform1f(uniforms.time,elapsed);
