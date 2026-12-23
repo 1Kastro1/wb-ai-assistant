@@ -4,8 +4,9 @@ type Store = {id:string; name:string; provider:string; connected?:boolean; can_o
 
 const label:Record<string,string> = {wb:'Wildberries',ozon:'Ozon',yandex:'Яндекс Маркет'};
 
-export default function MarketplaceSwitcher({stores,active,busy,onSelect}:{stores:Store[];active:string;busy:boolean;onSelect:(id:string)=>void}) {
+export default function MarketplaceSwitcher({stores,active,busy,onSelect,decoration}:{decoration?:React.ReactNode;stores:Store[];active:string;busy:boolean;onSelect:(id:string)=>void}) {
   return <div className="market-switcher" aria-label="Выбор маркетплейса">
+    {decoration}
     <p className="nav-label">МАГАЗИНЫ</p>
     {!stores.length&&<p className="muted">Магазины пока не добавлены.</p>}
     {stores.map(store => <button key={store.id} type="button" className={active===store.id?'active':''} disabled={busy} aria-label={(label[store.provider]||store.provider)+' · '+store.name} title={(label[store.provider]||store.provider)+' · '+store.name} onClick={()=>onSelect(store.id)} aria-current={active===store.id?'page':undefined}>

@@ -1,16 +1,20 @@
 'use client';
 import dynamic from 'next/dynamic';
-import { useEffect, useRef, useState, FormEvent } from 'react';
+import { useEffect, useRef, useState, FormEvent, type CSSProperties } from 'react';
 import {api,apiAudio,apiDownload,setCsrf} from './client';
 import {createAudioCapture,speechChunks,wavFromAudio} from './voice-utils';
 import MarketplaceConnection from './MarketplaceConnection';
 import AddStorePanel from './AddStorePanel';
 import AppSidebar,{WorkspaceSectionPicker} from './AppSidebar';
+import WorkspaceCommandPalette from './WorkspaceCommandPalette';
 import AppIcon from './AppIcon';
 import OperationsCenter from './OperationsCenter';
 import {topicLabels} from './operations.mjs';
 import HomeWelcome from './HomeWelcome';
 import HomeIncoming from './HomeIncoming';
+import type {DashboardListTarget} from './GlassStoreOverview';
+import {StoreControl} from './CatalogControl';
+import ReplyStyleSettings from './ReplyStyleSettings';
 import ReviewFilters from './ReviewFilters';
 import ReviewAnswerTabs from './ReviewAnswerTabs';
 import {emptyReviewFilters,normalizeReviewFilters,negativeProductFilters,reviewFilterParams,reviewFilterCount,legacyReviewFilters,reviewAnswerFilters} from './review-filters.mjs';
@@ -42,6 +46,7 @@ import SettingsEditor,{settingsDirty} from './SettingsEditor';
 import './sidebar-controls.css';
 import {AnimatedNumber,WorkspaceBackdrop,WorkspaceTransition} from './WorkspaceMotion';
 import WorkspaceTopbar from './WorkspaceTopbar';
+import AppearanceSettings,{isGlassTheme,useWorkspaceAppearance} from './AppearanceSettings';
 import WorkspaceSectionGuide from './WorkspaceSectionGuide';
 import ReviewWorkbench from './ReviewWorkbench';
 import {loadNotificationSnapshot} from './notification-read.mjs';
@@ -63,6 +68,13 @@ import './experience.css';
 import './review-workbench.css';
 import './workspace-interaction.css';
 import './review-compact.css';
+import './appearance-presets.css';
+import './studio-shell.css';
+import './glass-theme.css';
+import './glass-shell.css';
+import './glass-dashboard.css';
+import './glass-preferences.css';
+import StudioChatCanvas from './StudioChatCanvas';
 import './penalty-artifacts.css';
 import ScopeField from './ScopeField';
 import AccessEditor from './AccessEditor';
@@ -116,10 +128,33 @@ export default function App() {
   const [logged, setLogged] = useState(false), [ready, setReady] = useState(false), [initialized, setInitialized] = useState(true), [username, setUsername] = useState(''), [password, setPassword] = useState(''), [confirmation, setConfirmation] = useState('');
   const [registering,setRegistering]=useState(false),[inviteToken,setInviteToken]=useState(''),[invitePosition,setInvitePosition]=useState(''),[registerName,setRegisterName]=useState(''),[createdInvite,setCreatedInvite]=useState('');
   const [currentUser,setCurrentUser]=useState<Row>({}),[users,setUsers]=useState<Row[]>([]),[activities,setActivities]=useState<Row[]>([]),[newUser,setNewUser]=useState<Row>({username:'',display_name:'',password:'',position:'Менеджер WB'});
+  const {appearance,changeAppearance,glassPreferences,changeGlass}=useWorkspaceAppearance(currentUser.id);
+  const glassTheme=isGlassTheme(appearance)?appearance:undefined;
+  const studioLayout=Boolean(glassTheme);
+  const [appearanceOpen,setAppearanceOpen]=useState(false);
+  const [commandOpen,setCommandOpen]=useState(false);
+  const commandTrigger=useRef<HTMLElement|null>(null);
+  function openCommand(){commandTrigger.current=document.activeElement instanceof HTMLElement?document.activeElement:null;setCommandOpen(true)}
+  function closeCommand(){setCommandOpen(false);requestAnimationFrame(()=>commandTrigger.current?.focus({preventScroll:true}))}
+  useEffect(()=>{
+    if(!studioLayout||!logged)return;
+    const shortcut=(event:KeyboardEvent)=>{
+      if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'&&!event.altKey&&!event.shiftKey&&!document.querySelector('dialog[open]')){
+        event.preventDefault();openCommand();
+      }
+    };
+    document.addEventListener('keydown',shortcut);
+    return()=>document.removeEventListener('keydown',shortcut);
+  },[studioLayout,logged]);
+
+  const appearanceTrigger=useRef<HTMLElement|null>(null);
+  function openAppearance(){appearanceTrigger.current=document.activeElement instanceof HTMLElement?document.activeElement:null;setAppearanceOpen(true)}
+  function closeAppearance(){setAppearanceOpen(false);requestAnimationFrame(()=>appearanceTrigger.current?.focus({preventScroll:true}))}
   const [currentPassword,setCurrentPassword]=useState(''),[newPassword,setNewPassword]=useState(''),[newPasswordConfirmation,setNewPasswordConfirmation]=useState('');
   const [page, commitPage] = useState('Ассистент'), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false);
   const [approvalOpen,setApprovalOpen]=useState(false);
   const [ruleFocus,setRuleFocus]=useState('');
+  const [styleRuleDraft,setStyleRuleDraft]=useState<{text:string;kind:'REVIEW_RULE'|'QUESTION_RULE'}|null>(null);
   const [libraryState,setLibraryState]=useState<Row>({});
   const [startupPhase,setStartupPhase]=useState('account'),[startupError,setStartupError]=useState(''),[loggingOut,setLoggingOut]=useState(false);
   const [registrationReceipt,setRegistrationReceipt]=useState<{username:string;receipt:string;status:string}|null>(null),[registrationRequests,setRegistrationRequests]=useState<Row[]>([]),[registrationError,setRegistrationError]=useState('');
@@ -128,7 +163,17 @@ export default function App() {
   const [sectionLoading,setSectionLoading]=useState(false),[sectionError,setSectionError]=useState(''),[viewReady,setViewReady]=useState(''),[reviewLoading,setReviewLoading]=useState(false),[reviewLoadError,setReviewLoadError]=useState(''),[questionLoading,setQuestionLoading]=useState(false),[questionLoadError,setQuestionLoadError]=useState('');
   const [homeChartRefresh,setHomeChartRefresh]=useState(0);
   const [draftWorking,setDraftWorking]=useState<Row>({}),[reviewOperations,setReviewOperations]=useState<Row>({}),[pendingEdits,setPendingEdits]=useState<Row>({}),[generationMetrics,setGenerationMetrics]=useState<Row|null>(null),[batchJob,setBatchJob]=useState<Row|null>(null),[batchBusy,setBatchBusy]=useState(false);
-  const homeListTarget=useRef<{id:string;kind:'reviews'|'questions';view:'all'|'answered'|'attention'}|null>(null);
+  type ListScope={kind:'reviews'|'questions';storeId:string;period?:DashboardListTarget['period'];days?:number;product?:{id:string;name:string};ratings?:number[]};
+  const [listScope,setListScope]=useState<ListScope|null>(null);
+  const homeListTarget=useRef<{id:string;kind:'reviews'|'questions';view:'all'|'answered'|'attention'|'unanswered';scope?:ListScope}|null>(null);
+  function listScopeParams(kind:'reviews'|'questions',params:URLSearchParams){
+    if(listScope?.kind!==kind||listScope.storeId!==stores.active)return;
+    if(listScope.period)params.set('dashboard_period',listScope.period);
+    else if(listScope.days)params.set('rolling_days',String(listScope.days));
+    if(listScope.product&&!params.has('product_id'))params.set('product_id',listScope.product.id);
+  }
+  const listScopeKey=JSON.stringify(listScope);
+
   const draftLocks=useRef(new Set<string>()),operationCount=useRef(0),sectionSequence=useRef(0),scrollReady=useRef(false),restoredScope=useRef(''),viewPreferences=useRef<Row>({scroll:{}}),reviewViews=useRef(new Map<string,Row>()),draftFlushers=useRef(new Map<string,()=>Promise<any>>()),workspaceLoader=useRef<any>(null),visibleScope=useRef('');
   if(!workspaceLoader.current)workspaceLoader.current=createWorkspaceLoader(api);
   const [draftingId, setDraftingId] = useState<string | null>(null), [draftErrors, setDraftErrors] = useState<Row>({});
@@ -153,6 +198,7 @@ export default function App() {
   const [styleScope, setStyleScope] = useState('brand:'), [styleRule, setStyleRule] = useState('');
   const [styleKind,setStyleKind] = useState<'REVIEW_RULE'|'QUESTION_RULE'>('REVIEW_RULE');
   const [searchCfg, setSearchCfg] = useState<Row>({provider:'duckduckgo'}), [searchKey, setSearchKey] = useState('');
+  const [productSort,setProductSort]=useState('source');
   const [productKnowledge,setProductKnowledge]=useState('all'), [productQuery, setProductQuery] = useState(''), [productPage, setProductPage] = useState<Row>({total:0,offset:0,has_more:false});
   const [settingsTab, commitSettingsTab] = useState('connections');
   const [voice, setVoice] = useState<Row>({available:false}), [voiceEnabled, setVoiceEnabled] = useState(false), [recording, setRecording] = useState(false), [voiceBusy, setVoiceBusy] = useState(false), [wakeEnabled,setWakeEnabled]=useState(false), [wakeAwake,setWakeAwake]=useState(false);
@@ -210,7 +256,7 @@ export default function App() {
   }
   async function refresh(target=page,force=true,actorRole=currentUser.role,isCurrent=()=>true){
     const setters:Row={library:setLibraryState,stores:setStores,actions:setActions,assistant:(value:Row)=>setAssistantEnabled(Boolean(value.enabled)),security:setSecurity,conversations:setConversations,voice:setVoice,ai:setAi,stats:setStats,system:setSystem,quality:setQuality,overview:setMarketOverview,sync:setSyncReport,jobs:(items:Row[])=>{setJobs(items);setBatchJob(current=>batchProgressJob(items,stores.active,current))},auto:setAutoReplies,products:(value:Row)=>{setProducts(value.items);setProductPage(value)},memory:setMemories,questionStats:setQuestionStats,performance:(value:Row)=>setPerformance(value.mode),search:setSearchCfg,brands:setBrands,metrics:setGenerationMetrics,schedule:setSchedule,portable:setPortableSync,users:setUsers,teamDashboard:setTeamDashboard,telegram:setTelegram};
-    const resources=workspaceResources({page:target,settingsTab,owner:actorRole==='owner',days:overviewDays,productQuery,productKnowledge});
+    const resources=workspaceResources({page:target,settingsTab,owner:actorRole==='owner',days:overviewDays,productQuery,productKnowledge,productSort});
     const results=await workspaceLoader.current.load(resources,(key:string,value:any,meta:Row)=>{if(!isCurrent())return;setters[key]?.(value);if(meta)setResourceTimes(old=>({...old,[key]:meta}))},{force});
     if(!isCurrent())return;
     const failures=results.filter((result:PromiseSettledResult<any>)=>result.status==='rejected');
@@ -222,6 +268,7 @@ export default function App() {
   function chooseWorkspaceStore(id:string){if(id&&id!==stores.active)void run(async()=>{if(!leaveSettings())return;await selectStore(id)})}
 
   async function selectStore(id:string) {
+    setListScope(null);
     await api('/stores/'+id+'/activate','POST');
     setToken('');setConnectionConfig({});setWbStatus({state:'idle',kind:'',message:''});
     setFilter('all');setQuestionFilter('unanswered');
@@ -243,7 +290,7 @@ export default function App() {
     catch(error) { setAi({available:false,models:[],message:error instanceof Error?error.message:'Не удалось проверить Ollama'}); }
   }
   async function findReviews(offset=0,append=false,view=filter,reuse=false,conditions=reviewFilters,searchQuery=query){
-    scrollReady.current=false;const request=++reviewSearchRequest.current,key=currentUser.id+':'+stores.active+':'+view+':'+searchQuery+':'+JSON.stringify(conditions),cached=reviewViews.current.get(key);setReviewLoading(true);
+    scrollReady.current=false;const request=++reviewSearchRequest.current,key=currentUser.id+':'+stores.active+':'+view+':'+searchQuery+':'+JSON.stringify(conditions)+':'+listScopeKey,cached=reviewViews.current.get(key);setReviewLoading(true);
     setReviewLoadError('');
     try{
       if(reuse&&cached&&Date.now()-cached.at<15000){reviewResultsKey.current=key;setReviews(cached.items);setReviewPage(cached.page);return}
@@ -253,24 +300,26 @@ export default function App() {
       if(['positive','negative','rating_only','with_text','manual','context'].includes(view))params.set('view',view);
       if(view==='context')params.set('review_ids',(context.last_result_ids||[]).join(','));
       reviewFilterParams(view==='all'||view==='attention'?conditions:emptyReviewFilters()).forEach((value,key)=>params.append(key,value));
-      const result=await api('/reviews/page?'+params,'GET',undefined,45000);
+      listScopeParams('reviews',params);
+      const result=await api('/reviews/page?'+params,'GET',undefined,conditions.sentiment&&conditions.sentiment!=='all'?90000:45000);
       if(request===reviewSearchRequest.current){reviewResultsKey.current=key;const items=append?[...(cached?.items||reviews),...result.items]:result.items;setReviews(items);setReviewPage(result);reviewViews.current.set(key,{items,page:result,at:Date.now()});viewPreferences.current.reviewLimit=Math.min(100,items.length);try{sessionStorage.setItem(viewKey,JSON.stringify(viewPreferences.current))}catch{}}
     }catch(error){if(request===reviewSearchRequest.current)setReviewLoadError(error instanceof Error?error.message:'Не удалось загрузить отзывы');throw error}
     finally{if(request===reviewSearchRequest.current)setReviewLoading(false)}
   }
-  async function findProducts(offset=0, append=false, knowledge=productKnowledge) {
+  async function findProducts(offset=0, append=false, knowledge=productKnowledge,sort=productSort) {
     const request=++productSearchRequest.current,scope=visibleScope.current;
-    const result=await api('/products/page?limit=60&knowledge='+encodeURIComponent(knowledge)+'&offset='+offset+'&q='+encodeURIComponent(productQuery));
+    const result=await api('/products/page?limit=60&knowledge='+encodeURIComponent(knowledge)+'&offset='+offset+'&q='+encodeURIComponent(productQuery)+'&sort='+encodeURIComponent(sort));
     if(request!==productSearchRequest.current||scope!==visibleScope.current)return;
     setProducts(current=>append?[...current,...result.items]:result.items);setProductPage(result);
   }
   async function findQuestions(offset=0, append=false, answerFilter=questionFilter, topic=questionKind, search=questionQuery) {
     const request=++questionSearchRequest.current,scope=visibleScope.current;
-    const key=JSON.stringify([scope,answerFilter,topic,search]);
+    const key=JSON.stringify([scope,answerFilter,topic,search,listScope]);
     setQuestionLoading(true);setQuestionLoadError('');
     if(!append&&questionResultsKey.current!==key){questionResultsKey.current=key;setQuestions([]);setQuestionPage({total:0,offset:0,has_more:false});setSelectedQuestions([])}
     try {
       const params=new URLSearchParams({q:search,unanswered:String(answerFilter==='unanswered'),status:answerFilter==='draft'||answerFilter==='answered'?answerFilter:'',kind:topic,limit:'30',offset:String(offset)});
+      listScopeParams('questions',params);
       const result=await api('/questions/page?'+params.toString(),'GET',undefined,45000);
       if(request!==questionSearchRequest.current||scope!==visibleScope.current)return;
       setQuestions(current=>append?[...current,...result.items]:result.items);setQuestionPage(result);
@@ -316,7 +365,7 @@ export default function App() {
   }
   const viewKey='workspace-view:'+currentUser.id+':'+(stores.active||'unassigned');visibleScope.current=viewKey;
   function persistView(){if(!logged||viewReady!==viewKey)return;const value={...viewPreferences.current,page,filter,reviewFilters,query,productQuery,questionQuery,questionFilter,questionKind};viewPreferences.current=value;try{sessionStorage.setItem(viewKey,JSON.stringify(value))}catch{}}
-  useEffect(()=>{if(!logged||!ready)return;let storage=null;try{storage=sessionStorage}catch{};const previousScope=restoredScope.current;const saved=readViewPreferences(storage,viewKey);const requested=homeListTarget.current?.id===stores.active?homeListTarget.current:null;if(requested){if(requested.kind==='reviews'){Object.assign(saved,{page:'Отзывы',filter:requested.view==='attention'?'attention':'all',query:'',reviewFilters:reviewAnswerFilters(emptyReviewFilters(),requested.view==='answered'?'answered':'all'),scroll:{...saved.scroll,'Отзывы':0}});setShowReviewComplaints(false);}else{Object.assign(saved,{page:'Вопросы',questionQuery:'',questionKind:'',questionFilter:requested.view==='answered'?'answered':'all',scroll:{...saved.scroll,'Вопросы':0}});setSelectedQuestions([]);}homeListTarget.current=null;}viewPreferences.current=saved;if(restoredScope.current&&restoredScope.current!==viewKey){workspaceLoader.current.clear();setResourceTimes({});setStats({});setQuality({});setSystem({});setMarketOverview(null);setGenerationMetrics(null);setAutoReplies({});setQuestionStats({});setQuestions([]);setReviews([]);setQuestionPage({total:0,offset:0,has_more:false});setReviewPage({total:0,offset:0,has_more:false});setSelectedQuestions([]);setQuestionLoading(false);setQuestionLoadError('');setShowReviewComplaints(false);}restoredScope.current=viewKey;reviewViews.current.clear();reviewSearchRequest.current++;productSearchRequest.current++;questionSearchRequest.current++;setReviewFilters(reviewAnswerFilters(saved.reviewFilters));setFilter(saved.filter==='context'?'all':saved.filter);setQuery(saved.query);setProductQuery(saved.productQuery);setQuestionQuery(saved.questionQuery);setQuestionFilter(saved.questionFilter);setQuestionKind(saved.questionKind);setPage(requested?(requested.kind==='reviews'?'Отзывы':'Вопросы'):restoredWorkspacePage(previousScope,page,saved.page,nav.map(([,name])=>name)));setSelected([]);setViewReady(viewKey);},[logged,ready,viewKey]);
+  useEffect(()=>{if(!logged||!ready)return;let storage=null;try{storage=sessionStorage}catch{};const previousScope=restoredScope.current;const saved=readViewPreferences(storage,viewKey);const requested=homeListTarget.current?.id===stores.active?homeListTarget.current:null;if(requested){setListScope(requested.scope||null);if(requested.kind==='reviews'){Object.assign(saved,{page:'Отзывы',filter:requested.view==='attention'?'attention':'all',query:'',reviewFilters:reviewAnswerFilters({...emptyReviewFilters(),ratings:requested.scope?.ratings?.map(String)||[]},requested.view==='answered'?'answered':requested.view==='unanswered'?'unanswered':'all'),scroll:{...saved.scroll,'Отзывы':0}});setShowReviewComplaints(false);}else{Object.assign(saved,{page:'Вопросы',questionQuery:'',questionKind:'',questionFilter:requested.view==='answered'?'answered':requested.view==='unanswered'?'unanswered':'all',scroll:{...saved.scroll,'Вопросы':0}});setSelectedQuestions([]);}homeListTarget.current=null;}viewPreferences.current=saved;if(restoredScope.current&&restoredScope.current!==viewKey){workspaceLoader.current.clear();setResourceTimes({});setStats({});setQuality({});setSystem({});setMarketOverview(null);setGenerationMetrics(null);setAutoReplies({});setQuestionStats({});setQuestions([]);setReviews([]);setQuestionPage({total:0,offset:0,has_more:false});setReviewPage({total:0,offset:0,has_more:false});setSelectedQuestions([]);setQuestionLoading(false);setQuestionLoadError('');setShowReviewComplaints(false);}restoredScope.current=viewKey;reviewViews.current.clear();reviewSearchRequest.current++;productSearchRequest.current++;questionSearchRequest.current++;setReviewFilters(reviewAnswerFilters(saved.reviewFilters));setFilter(saved.filter==='context'?'all':saved.filter);setQuery(saved.query);setProductQuery(saved.productQuery);setQuestionQuery(saved.questionQuery);setQuestionFilter(saved.questionFilter);setQuestionKind(saved.questionKind);setPage(requested?(requested.kind==='reviews'?'Отзывы':'Вопросы'):restoredWorkspacePage(previousScope,page,saved.page,nav.map(([,name])=>name)));setSelected([]);setViewReady(viewKey);},[logged,ready,viewKey]);
   useEffect(()=>{persistView()},[viewReady,page,filter,reviewFilters,query,productQuery,questionQuery,questionFilter,questionKind]);
   useEffect(()=>{
     if(!logged||!ready||viewReady!==viewKey)return;
@@ -331,7 +380,7 @@ export default function App() {
       finally{if(isCurrent())setSectionLoading(false)}
     }
     void load();return()=>{sectionSequence.current++}
-  },[logged,ready,page,settingsTab,viewReady]);
+  },[logged,ready,page,settingsTab,viewReady,listScopeKey]);
   useEffect(()=>{if(!logged||viewReady!==viewKey)return;const saver=createScrollSaver(()=>{if(!scrollReady.current)return;viewPreferences.current.scroll={...(viewPreferences.current.scroll||{}),[page]:window.scrollY};persistView()});const saveScroll=()=>saver.schedule();window.addEventListener('scroll',saveScroll,{passive:true});return()=>{window.removeEventListener('scroll',saveScroll);saver.flush()}},[logged,viewReady,page,filter,reviewFilters,query,productQuery,questionQuery,questionFilter,questionKind]);
   useEffect(()=>{if(!logged||viewReady!==viewKey||sectionLoading||reviewLoading||questionLoading)return;const target=Number(viewPreferences.current.scroll?.[page])||0;const frame=requestAnimationFrame(()=>{window.scrollTo({top:target,behavior:'instant'});scrollReady.current=true});return()=>cancelAnimationFrame(frame)},[page,viewReady,sectionLoading,reviewLoading,questionLoading]);
   useEffect(()=>{const preventLoss=(event:BeforeUnloadEvent)=>{if(Object.values(pendingEdits).some(Boolean)||Object.values(settingsChangesRef.current).some(Boolean)){event.preventDefault();event.returnValue=''}};window.addEventListener('beforeunload',preventLoss);return()=>window.removeEventListener('beforeunload',preventLoss)},[pendingEdits]);
@@ -518,55 +567,182 @@ export default function App() {
   };
   const productSync=syncSummary('products'),reviewSync=syncSummary('reviews'),questionSync=syncSummary('questions');
   const reviewsStale = !lastReviewsAt || Date.now() - lastReviewsAt.getTime() > 24 * 3600 * 1000;
-  const openReviews = () => { const view=context.last_result_ids?.length?'context':filter; if(view==='context')setFilter(view);setPage('Отзывы');void run(()=>findReviews(0,false,view)); };
+  const openReviews = () => { setListScope(null);const view=context.last_result_ids?.length?'context':filter; if(view==='context')setFilter(view);setPage('Отзывы');void run(()=>findReviews(0,false,view)); };
   const openAnalyticsQueue=(negativeText:boolean)=>{
+    setListScope(null);
     viewPreferences.current.scroll={...(viewPreferences.current.scroll||{}),'Отзывы':0};
     setShowReviewComplaints(false);setQuery('');setFilter('all');setSelected([]);
     setReviewFilters({...emptyReviewFilters(),answers:['unanswered'],ratings:negativeText?['1','2','3']:[],text:negativeText?['with_text']:[]});
     setPage('Отзывы');
   };
   const openAttention = () => {
+    setListScope(null);
     viewPreferences.current.scroll={...(viewPreferences.current.scroll||{}),'Отзывы':0};
     setShowReviewComplaints(false);setQuery('');setFilter('all');
     setReviewFilters({...emptyReviewFilters(),ratings:['1','2','3']});setSelected([]);setPage('Отзывы');
   };
-  const openHomeList=(id:string,kind:'reviews'|'questions',view:'all'|'answered'|'attention')=>void run(async()=>{
+  const openHomeList=(id:string,kind:'reviews'|'questions',view:'all'|'answered'|'attention'|'unanswered',scope?:ListScope)=>void run(async()=>{
     if(id!==stores.active){
-      homeListTarget.current={id,kind,view};
+      homeListTarget.current={id,kind,view,scope};
       try{await selectStore(id)}catch(error){homeListTarget.current=null;throw error}
       return;
     }
+    setListScope(scope||null);
     const target=kind==='reviews'?'Отзывы':'Вопросы';
     viewPreferences.current.scroll={...(viewPreferences.current.scroll||{}),[target]:0};
     setError('');
     if(kind==='reviews'){
       setShowReviewComplaints(false);setQuery('');setFilter(view==='attention'?'attention':'all');
-      setReviewFilters(reviewAnswerFilters(emptyReviewFilters(),view==='answered'?'answered':'all'));
+      setReviewFilters(reviewAnswerFilters({...emptyReviewFilters(),ratings:scope?.ratings?.map(String)||[]},view==='answered'?'answered':view==='unanswered'?'unanswered':'all'));
       setSelected([]);setReviews([]);setReviewPage({total:0,offset:0,limit:30,has_more:false});
     }else{
-      setQuestionQuery('');setQuestionKind('');setQuestionFilter(view==='answered'?'answered':'all');
+      setQuestionQuery('');setQuestionKind('');setQuestionFilter(view==='answered'?'answered':view==='unanswered'?'unanswered':'all');
       setSelectedQuestions([]);setQuestions([]);setQuestionPage({total:0,offset:0,limit:30,has_more:false});
     }
     setPage(target);
   });
 
+  const openDashboardList=(target:DashboardListTarget)=>openHomeList(target.storeId,target.kind,target.unanswered?'unanswered':'all',{...target});
+  const openCatalogList=(kind:'reviews'|'questions',productId?:string,unanswered=false)=>openHomeList(stores.active,kind,unanswered?'unanswered':'all',{kind,storeId:stores.active,days:overviewDays,product:productId?{id:productId,name:products.find(p=>p.id===productId)?.name||'Выбранный товар'}:undefined});
+  const listContext=(kind:'reviews'|'questions',items:Row[])=>{
+    const current=listScope?.kind===kind&&listScope.storeId===stores.active?listScope:null;
+    const productOptions=Array.from(new Map(items.filter(r=>r.product?.id).map(r=>[String(r.product.id),String(r.product.name||'Товар')])).entries());
+    const selectedProduct=current?.product||(kind==='reviews'?reviewFilters.product:null);
+    if(selectedProduct&&!productOptions.some(([id])=>id===selectedProduct.id))productOptions.unshift([selectedProduct.id,selectedProduct.name]);
+    return <div className="glass-list-context">
+      <label>Товар <select aria-label="Фильтр по товару" value={selectedProduct?.id||''} onChange={e=>{const id=e.target.value;if(kind==='reviews')setReviewFilters({...reviewFilters,product:null});setListScope({...current,kind,storeId:stores.active,product:id?{id,name:productOptions.find(([value])=>id===value)?.[1]||'Выбранный товар'}:undefined});setSelected([]);setSelectedQuestions([])}}><option value="">Все товары</option>{productOptions.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+      {current&&(current.period||current.days)?<span>Период: {current.period?{today:'сегодня',week:'неделя',month:'месяц'}[current.period]:current.days+' дн.'} <button type="button" onClick={()=>setListScope({...current,period:undefined,days:undefined})} aria-label="Снять фильтр периода">×</button></span>:null}
+    </div>
+  };
+
   if (!ready) return <StartupScreen phase={startupPhase} error={startupError} onRetry={()=>window.location.reload()}/>;
   if (!logged) return <AuthScreen registering={registering} initialized={initialized} username={username} password={password} confirmation={confirmation} busy={busy} error={error} receipt={registrationReceipt} onUsername={setUsername} onPassword={setPassword} onConfirmation={setConfirmation} onSubmit={login} onToggle={()=>{setRegistering(!registering);setUsername('');setPassword('');setConfirmation('');setError('')}} onCheck={()=>run(async()=>{if(!registrationReceipt)return;const result=await api('/auth/registration/status','POST',{receipt:registrationReceipt.receipt});const saved={...registrationReceipt,...result};setRegistrationReceipt(saved);try{sessionStorage.setItem('registration-receipt',JSON.stringify(saved))}catch{}})} onLogin={()=>{setUsername(registrationReceipt?.username||username);setRegistrationReceipt(null);setRegistering(false);setPassword('');setError('');try{sessionStorage.removeItem('registration-receipt')}catch{}}}/>;
   if (currentUser.must_change_password) return <main className="login"><div className="login-card"><LogoutButton pending={loggingOut} onLogout={()=>void logoutAccount()}/><div className="mark">М<span>·</span></div><p className="eyebrow">БЕЗОПАСНОСТЬ АККАУНТА</p><h1>Замените временный пароль</h1><p className="muted">{currentUser.display_name}, придумайте личный пароль. После замены потребуется войти ещё раз.</p><form onSubmit={e=>{e.preventDefault();run(async()=>{if(newPassword!==newPasswordConfirmation)throw new Error('Новые пароли не совпадают');await api('/auth/password','POST',{current_password:currentPassword,new_password:newPassword});setCsrf('');setLogged(false);setCurrentUser({});setCurrentPassword('');setNewPassword('');setNewPasswordConfirmation('');});}}><label>Временный пароль<input type="password" minLength={1} autoComplete="current-password" value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)} required autoFocus/></label><label>Новый пароль<input type="password" minLength={12} autoComplete="new-password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} required/></label><label>Повторите новый пароль<input type="password" minLength={12} autoComplete="new-password" value={newPasswordConfirmation} onChange={e=>setNewPasswordConfirmation(e.target.value)} required/></label><button className="primary" disabled={busy||newPassword.length<12}>Сохранить новый пароль →</button></form>{error&&<div className="error">{error}</div>}<small>Пароль должен содержать не менее 12 символов.</small></div></main>;
 
-  return <div className="shell experience-shell workspace-design"><WorkspaceBackdrop/><WorkspaceTransition section={page} store={stores.active||''} loading={sectionLoading}/>
-    <AppSidebar user={currentUser} stores={stores} page={page} nav={nav.filter(([,name])=>name!=='Сторнирование штрафов'||currentUser.role==='owner')} pending={pending} unread={notifications.unread??0} busy={busy} loggingOut={loggingOut} onPage={chooseWorkspacePage} onStore={chooseWorkspaceStore} onLogout={()=>void logoutAccount()}/>
-    <main className={"main "+(sectionLoading?"is-section-loading":"")}><WorkspaceTopbar page={page} activeStore={stores.active} reviewTools={page==='Отзывы'?{storePicker:<select aria-label="Выбрать магазин" title={activeStore.name} value={stores.active||''} disabled={busy||!(stores.items||[]).length} onChange={event=>chooseWorkspaceStore(event.target.value)}>{!stores.active&&<option value="">Нет магазина</option>}{(stores.items||[]).map((store:Row)=><option key={store.id} value={store.id}>{store.name}</option>)}</select>,sectionPicker:<WorkspaceSectionPicker nav={nav} role={currentUser.role} page={page} unread={notifications.unread??0} onPage={chooseWorkspacePage}/>,search:activeStore.provider==='wb'&&canManageStore&&showReviewComplaints?undefined:<><input aria-label="Поиск по отзывам" placeholder="Текст, товар или бренд" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')run(()=>findReviews())}}/><ActionButton label="Найти" pendingLabel="Ищем…" successLabel="Найдено" disabled={busy} onAction={()=>runWithResult(()=>findReviews())}/></>,state:<ReviewHeader compact publicationState={feedbackPublication('reviews')} automation={reviewAutomation} assistantEnabled={assistantEnabled} canManage={canManageStore} loading={reviewLoading||sectionLoading} count={reviews.length} total={sectionLoading&&!reviews.length?null:reviewPage.total??null}/>,logout:()=>void logoutAccount(),loggingOut}:undefined} reviewSections={page==='Отзывы'&&activeStore.provider==='wb'&&canManageStore?{complaints:showReviewComplaints,onChange:setShowReviewComplaints}:undefined} approver={isRegistrationApprover} requestCount={registrationRequests.length} registrationError={registrationError} pending={pending} assistantEnabled={assistantEnabled} busy={busy} unread={notifications.unread??0} notifications={notifications} stores={stores.items||[]} notificationError={notificationError} testMode={security.test_mode===true} safeMode={security.safe_mode===true} modeKnown={currentUser.role==='owner'&&resourceTimes.security?.stale===false} realPublishEnabled={security.real_publish_enabled===true} onTeam={()=>{setPage('Настройки');setSettingsTab('team')}} onApproval={()=>setApprovalOpen(true)} onPreview={()=>notificationPoller.current?.wake()} onNotifications={()=>setPage('Уведомления')}/>
+  return <div className="shell experience-shell workspace-design" data-appearance={appearance} data-layout={studioLayout?'studio':undefined} data-glass-theme={glassTheme} data-glass-lights={glassTheme?(glassPreferences.lights?'on':'off'):undefined} data-glass-motion={glassTheme?(glassPreferences.motion?'on':'off'):undefined} data-glass-sculpture-motion={glassTheme?(glassPreferences.sculptureMotion?'on':'off'):undefined} style={glassTheme?{'--glass-opacity':(100-glassPreferences.transparency)/100,'--glass-blur':glassPreferences.blur+'px','--glass-speed':glassPreferences.speed/100,'--glass-brightness':glassPreferences.brightness/100} as CSSProperties:undefined}><WorkspaceBackdrop/>{appearanceOpen&&<AppearanceSettings value={appearance} onChange={changeAppearance} onClose={closeAppearance} glassPreferences={glassPreferences} changeGlass={changeGlass}/>}<WorkspaceTransition section={page} store={stores.active||''} loading={sectionLoading}/>{commandOpen&&studioLayout&&<WorkspaceCommandPalette nav={nav} role={currentUser.role} section={page} onSelect={chooseWorkspacePage} onClose={closeCommand}/>}
+    <AppSidebar glassTheme={glassTheme} lightCount={glassPreferences.lightCount} onCommand={studioLayout?openCommand:undefined} user={currentUser} stores={stores} page={page} nav={nav.filter(([,name])=>name!=='Сторнирование штрафов'||currentUser.role==='owner')} pending={pending} unread={notifications.unread??0} busy={busy} loggingOut={loggingOut} onPage={chooseWorkspacePage} onStore={chooseWorkspaceStore} onLogout={()=>void logoutAccount()}/>
+    <main className={"main "+(sectionLoading?"is-section-loading":"")}><WorkspaceTopbar page={page} activeStore={stores.active} onAppearance={openAppearance} onCommand={studioLayout?openCommand:undefined} glassAppearance={glassTheme?{theme:glassTheme,onChange:changeAppearance,motion:glassPreferences.motion,onMotion:()=>changeGlass({...glassPreferences,motion:!glassPreferences.motion})}:undefined} reviewTools={page==='Отзывы'?{storePicker:<select aria-label="Выбрать магазин" title={activeStore.name} value={stores.active||''} disabled={busy||!(stores.items||[]).length} onChange={event=>chooseWorkspaceStore(event.target.value)}>{!stores.active&&<option value="">Нет магазина</option>}{(stores.items||[]).map((store:Row)=><option key={store.id} value={store.id}>{store.name}</option>)}</select>,sectionPicker:<WorkspaceSectionPicker nav={nav} role={currentUser.role} page={page} unread={notifications.unread??0} onPage={chooseWorkspacePage}/>,search:activeStore.provider==='wb'&&canManageStore&&showReviewComplaints?undefined:<><input aria-label="Поиск по отзывам" placeholder="Текст, товар или бренд" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')run(()=>findReviews())}}/><ActionButton label="Найти" pendingLabel="Ищем…" successLabel="Найдено" disabled={busy} onAction={()=>runWithResult(()=>findReviews())}/></>,state:<ReviewHeader compact publicationState={feedbackPublication('reviews')} automation={reviewAutomation} assistantEnabled={assistantEnabled} canManage={canManageStore} loading={reviewLoading||sectionLoading} count={reviews.length} total={sectionLoading&&!reviews.length?null:reviewPage.total??null}/>,logout:()=>void logoutAccount(),loggingOut}:undefined} reviewSections={page==='Отзывы'&&activeStore.provider==='wb'&&canManageStore?{complaints:showReviewComplaints,onChange:setShowReviewComplaints}:undefined} approver={isRegistrationApprover} requestCount={registrationRequests.length} registrationError={registrationError} pending={pending} assistantEnabled={assistantEnabled} busy={busy} unread={notifications.unread??0} notifications={notifications} stores={stores.items||[]} notificationError={notificationError} testMode={security.test_mode===true} safeMode={security.safe_mode===true} modeKnown={currentUser.role==='owner'&&resourceTimes.security?.stale===false} realPublishEnabled={security.real_publish_enabled===true} onTeam={()=>{setPage('Настройки');setSettingsTab('team')}} onApproval={()=>setApprovalOpen(true)} onPreview={()=>notificationPoller.current?.wake()} onNotifications={()=>setPage('Уведомления')}/>
       {busy && <div className="progress" role="status">Выполняем действие…</div>}{error && <div className="error alert" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}{notice && <div className="workspace-toast" role="status">{notice}<button aria-label="Закрыть уведомление" onClick={()=>setNotice('')}>×</button></div>}
       <div className="body" data-section={page} data-settings-tab={page==='Настройки'?settingsTab:undefined}>{sectionLoading&&<SectionSkeleton title={page==='Память'?'Правила ответов':page}/>}{sectionError&&<div className="generation-notice" role="status">{sectionError}<button onClick={()=>run(()=>refresh())}>Повторить загрузку</button></div>}
       <WorkspaceSectionGuide page={page}/>
       {!assistantEnabled && ['Ассистент','Отзывы','Вопросы'].includes(page) && <section className="card" role="status"><h3>Подготовка ответов выключена</h3><p>Ассистент отключён владельцем. Генерация сейчас не выполняется.</p>{currentUser.role==='owner'?<button className="primary" disabled={busy} aria-busy={busy} onClick={()=>run(toggleAssistant)}>Включить ассистента</button>:<p className="muted">Владелец может включить его в настройках автоматизации.</p>}</section>}
 
-      {page === 'Ассистент' && <div className="assistant-layout"><section className="chat"><div className="section-title"><div><p className="eyebrow">ПОМОЩНИК ВАШЕЙ КОМАНДЫ</p><h1>Ассистент маркетплейсов</h1></div><div className="button-row"><button className="subtle" onClick={() => {setConversation(null); setMessages([]); setContext({});}}>＋ Новый разговор</button></div></div><div className="chat-scroll">{!assistantEnabled&&<div className="notice"><b>Ассистент отключён владельцем.</b> Чат, голос и генерация новых ответов приостановлены.</div>}{messages.length === 0 ? <div className="welcome"><div className="spark">✦</div><h2>С чего начнём сегодня?</h2><p>Помогу разобраться с отзывами и вопросами покупателей,<br/>подготовить точные и дружелюбные ответы.</p><div className="suggestions">{['Что сегодня требует внимания?', 'Покажи отзывы без ответа', 'Покажи пять негативных отзывов', 'Какие ответы ждут подтверждения?'].map((t, i) => <button key={t} disabled={busy||!assistantEnabled} onClick={() => send(t)}><span>{['◷', '▤', '⚑', '⊙'][i]}</span>{t}<b>↗</b></button>)}</div><div className="private-note">⛨ Переписка хранится в общей базе приложения.</div></div> : messages.map((m, i) => <div key={i} className={'message ' + m.role}><div className="message-avatar">{m.role === 'assistant' ? '✦' : 'М'}</div><div className="message-content"><b>{m.role === 'assistant' ? 'Ассистент' : 'Вы'}</b><p>{m.text}</p>{m.role==='assistant'&&<button className="speak-message" disabled={!assistantEnabled||!voice.tts||voiceBusy} onClick={()=>speakText(m.text)}>🔊 Озвучить</button>}</div></div>)}{context.last_result_ids?.length > 0 && <button className="inline-action" onClick={openReviews}>Открыть найденные отзывы ({context.last_result_ids.length}) →</button>}</div><form className="composer" onSubmit={e => {e.preventDefault(); send();}}><textarea disabled={!assistantEnabled} placeholder={assistantEnabled?"Напишите, что нужно сделать…":"Ассистент отключён"} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => {if(e.key === 'Enter' && !e.shiftKey) {e.preventDefault(); if(!busy) send();}}} /><div><small>{recording?'Говорите — я слушаю…':voiceBusy?'Ассистент говорит…':wakeAwake?'Диалог активен · я слушаю':wakeEnabled?'Микрофон активен · скажите «Брат»':ai.available===true ? `${ai.selected} · на сервере приложения` : ai.available===false?'AI на сервере недоступен':'Проверяем готовность AI…'}<span className={'dot '+(recording?'recording':'')} /></small><div className="composer-actions"><button type="button" className={'voice-toggle '+(voiceEnabled?'active':'')} disabled={!assistantEnabled||!voice.tts} onClick={toggleVoice} aria-label={voiceEnabled?'Выключить озвучивание':'Включить озвучивание'}>{voiceEnabled?'🔊':'🔇'}</button><button type="button" className={'microphone '+(recording?'active':'')} disabled={!assistantEnabled||busy||voiceBusy||!voice.stt||wakeEnabled} onClick={recording?stopRecording:startRecording} aria-label={recording?'Остановить запись':'Говорить с ассистентом'}>{recording?'■':'🎙'}</button><button className="send" disabled={!assistantEnabled||busy || !input.trim()} aria-label="Отправить сообщение">↑</button></div></div></form><small className="composer-note">{wakeEnabled?'Скажите «Брат». После ответа продолжайте разговор без повторения ключевого слова.':'Разрешите микрофон в браузере и обновите страницу для голосовой активации.'}</small></section><aside className="context-panel"><p className="eyebrow">КОНТЕКСТ МАГАЗИНА</p><h3>На вашем контроле</h3><div className="context-stat"><span>Без ответа</span><b>{stats.unanswered ?? '—'}</b></div><div className="context-stat"><span>Вопросы без ответа</span><b>{questionStats.unanswered ?? '—'}</b></div><div className="context-stat"><span>Ручная проверка</span><b className="orange">{stats.manual ?? '—'}</b></div><div className="context-stat"><span>Черновики</span><b>{stats.drafts ?? '—'}</b></div><button className="subtle full" onClick={() => setPage('Главная')}>Открыть обзор →</button><hr/><div className="context-note"><span>⛨</span><b>Решения остаются за вами</b><p>{publicationModeText(security,activeStore.publication_state)}</p></div><hr/><details className="conversation-history"><summary>История разговоров ({conversations.length})</summary>{conversations.length ? conversations.map(c => <div className="conversation" key={c.id}><button onClick={() => run(async () => {setConversation(c.id); setMessages(await api('/conversations/' + c.id)); setContext(c.context);})}>{c.title}</button><button aria-label="Переименовать разговор" onClick={async()=>{const title=await askText('Название разговора',c.title);if(title)run(async()=>{await api('/conversations/'+c.id,'PATCH',{title});await refresh();});}}>✎</button><button aria-label="Удалить разговор" onClick={() => run(async () => {await api('/conversations/' + c.id, 'DELETE'); if(conversation === c.id){setConversation(null);setMessages([]);} await refresh();})}>×</button></div>) : <p className="muted">Здесь появятся ваши разговоры.</p>}</details></aside></div>}
+      {page === 'Ассистент' && (() => {
+        const studio = studioLayout;
+        const newConversation = () => {setConversation(null);setMessages([]);setContext({});};
+        const notice = !assistantEnabled&&<div className="notice">
+          <b>Ассистент отключён владельцем.</b> Чат, голос и генерация новых ответов приостановлены.
+        </div>;
+        const intro = <>
+          <div className="spark">{studio?<AppIcon name="Ассистент"/>:'✦'}</div>
+          <h2>С чего начнём сегодня?</h2>
+          <p>Помогу разобраться с отзывами и вопросами покупателей,{studio?' ':<br/>}подготовить точные и дружелюбные ответы.</p>
+        </>;
+        const prompts = [
+          {text:'Что сегодня требует внимания?', icon:studio?'Аналитика':'История действий'},
+          {text:'Покажи отзывы без ответа', icon:'Отзывы'},
+          {text:'Покажи пять негативных отзывов', icon:'filters'},
+          {text:'Какие ответы ждут подтверждения?', icon:studio?'Очередь ответов':'check'},
+        ];
+        const suggestions = <div className="suggestions">
+          {prompts.map(({text,icon})=><button key={text} disabled={busy||!assistantEnabled} onClick={()=>send(text)}>
+            <span><AppIcon name={icon}/></span>
+            {studio?<span className="suggestion-label">{text}</span>:text}
+            <b><AppIcon name="arrow-up-right"/></b>
+          </button>)}
+        </div>;
+        const privacyNote = <div className="private-note">
+          {studio?<AppIcon name="shield"/>:'⛨ '}Переписка хранится в общей базе приложения.
+        </div>;
+        const foundReviews = context.last_result_ids?.length > 0 && <button className="inline-action" onClick={openReviews}>
+          Открыть найденные отзывы ({context.last_result_ids.length}) →
+        </button>;
+        const conversationBody = messages.map((m,i)=><div key={i} className={'message '+m.role}>
+          <div className="message-avatar">{m.role==='assistant'?(studio?<AppIcon name="Ассистент"/>:'✦'):'М'}</div>
+          <div className="message-content">
+            <b>{m.role==='assistant'?'Ассистент':'Вы'}</b><p>{m.text}</p>
+            {m.role==='assistant'&&<button className="speak-message" disabled={!assistantEnabled||!voice.tts||voiceBusy} onClick={()=>speakText(m.text)}>
+              {studio?<AppIcon name="speaker"/>:'🔊'} Озвучить
+            </button>}
+          </div>
+        </div>);
+        const composer = <form className="composer" onSubmit={e=>{e.preventDefault();send();}}>
+          <textarea aria-label="Сообщение ассистенту" disabled={!assistantEnabled}
+            placeholder={assistantEnabled?'Напишите, что нужно сделать…':'Ассистент отключён'}
+            value={input} onChange={e=>setInput(e.target.value)}
+            onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!busy)send();}}}
+          />
+          <div>
+            <small>{recording?'Говорите — я слушаю…':voiceBusy?'Ассистент говорит…':wakeAwake?'Диалог активен · я слушаю':wakeEnabled?'Микрофон активен · скажите «Брат»':ai.available===true?`${ai.selected} · на сервере приложения`:ai.available===false?'AI на сервере недоступен':'Проверяем готовность AI…'}
+              <span className={'dot '+(recording?'recording':'')}/>
+            </small>
+            <div className="composer-actions">
+              <button type="button" className={'voice-toggle '+(voiceEnabled?'active':'')} disabled={!assistantEnabled||!voice.tts}
+                onClick={toggleVoice} aria-label={voiceEnabled?'Выключить озвучивание':'Включить озвучивание'}>
+                <AppIcon name={voiceEnabled?'speaker':'speaker-off'}/>
+              </button>
+              <button type="button" className={'microphone '+(recording?'active':'')} disabled={!assistantEnabled||busy||voiceBusy||!voice.stt||wakeEnabled}
+                onClick={recording?stopRecording:startRecording} aria-label={recording?'Остановить запись':'Говорить с ассистентом'}>
+                <AppIcon name={recording?'stop':'microphone'}/>
+              </button>
+              <button className="send" disabled={!assistantEnabled||busy||!input.trim()} aria-label="Отправить сообщение">
+                <AppIcon name="arrow-up"/>
+              </button>
+            </div>
+          </div>
+        </form>;
+        const footer = <small className="composer-note">
+          {wakeEnabled?'Скажите «Брат». После ответа продолжайте разговор без повторения ключевого слова.':'Разрешите микрофон в браузере и обновите страницу для голосовой активации.'}
+        </small>;
+        const storeContext = <>
+          <p className="eyebrow">КОНТЕКСТ МАГАЗИНА</p><h3>На вашем контроле</h3>
+          <div className="context-stat"><span>Без ответа</span><b>{stats.unanswered??'—'}</b></div>
+          <div className="context-stat"><span>Вопросы без ответа</span><b>{questionStats.unanswered??'—'}</b></div>
+          <div className="context-stat"><span>Ручная проверка</span><b className="orange">{stats.manual??'—'}</b></div>
+          <div className="context-stat"><span>Черновики</span><b>{stats.drafts??'—'}</b></div>
+          <button className="subtle full" onClick={()=>setPage('Главная')}>Открыть обзор →</button>
+          <hr/>
+          <div className="context-note">
+            <span>{studio?<AppIcon name="shield"/>:'⛨'}</span><b>Решения остаются за вами</b>
+            <p>{publicationModeText(security,activeStore.publication_state)}</p>
+          </div>
+          <hr/>
+          <details className="conversation-history">
+            <summary>История разговоров ({conversations.length})</summary>
+            {conversations.length?conversations.map(c=><div className="conversation" key={c.id}>
+              <button onClick={()=>run(async()=>{setConversation(c.id);setMessages(await api('/conversations/'+c.id));setContext(c.context);})}>{c.title}</button>
+              <button aria-label="Переименовать разговор" onClick={async()=>{const title=await askText('Название разговора',c.title);if(title)run(async()=>{await api('/conversations/'+c.id,'PATCH',{title});await refresh();});}}>✎</button>
+              <button aria-label="Удалить разговор" onClick={()=>run(async()=>{await api('/conversations/'+c.id,'DELETE');if(conversation===c.id){setConversation(null);setMessages([]);}await refresh();})}>×</button>
+            </div>):<p className="muted">Здесь появятся ваши разговоры.</p>}
+          </details>
+        </>;
+
+        if(studio)return <StudioChatCanvas
+          theme={glassTheme} storeName={activeStore.name} provider={activeStore.provider} empty={messages.length===0} onNewConversation={newConversation}
+          storeContext={storeContext} notice={notice} intro={intro} suggestions={suggestions}
+          privacyNote={privacyNote} conversation={conversationBody} results={foundReviews} composer={composer} footer={footer}
+        />;
+
+        return <div className="assistant-layout">
+          <section className="chat">
+            <div className="section-title">
+              <div><p className="eyebrow">ПОМОЩНИК ВАШЕЙ КОМАНДЫ</p><h1>Ассистент маркетплейсов</h1></div>
+              <div className="button-row"><button className="subtle" onClick={newConversation}>＋ Новый разговор</button></div>
+            </div>
+            <div className="chat-scroll">
+              {notice}
+              {messages.length===0?<div className="welcome">{intro}{suggestions}{privacyNote}</div>:conversationBody}
+              {foundReviews}
+            </div>
+            {composer}{footer}
+          </section>
+          <aside className="context-panel">{storeContext}</aside>
+        </div>;
+      })()}
 
       {page === 'Главная' && <section className="home-dashboard">
-        <HomeWelcome busy={busy} onRefresh={()=>runWithResult(async()=>{setHomeChartRefresh(value=>value+1);await refresh()})}/>
-        <HomeIncoming key={currentUser.id} refreshToken={homeChartRefresh} busy={busy}
+        <HomeWelcome storeName={activeStore.name} glassTheme={glassTheme} studio={studioLayout} busy={busy} onRefresh={()=>runWithResult(async()=>{setHomeChartRefresh(value=>value+1);await refresh()})}/>
+        <HomeIncoming key={currentUser.id} refreshToken={homeChartRefresh} busy={busy} studio={studioLayout} glassTheme={glassTheme} storeId={stores.active||''} storeName={activeStore.name} onDashboardList={openDashboardList} onAssistant={()=>chooseWorkspacePage('Ассистент')}
           decision={{count:resourceTimes.actions?(currentUser.role==='owner'||stores.active?pending:null):null,scope:currentUser.role==='owner'?'Все магазины и правила':activeStore.name,owner:currentUser.role==='owner',limited:actions.length>=100,stale:resourceTimes.actions?.stale===true}}
           owner={currentUser.role==='owner'} feedScope={currentUser.id+':'+currentUser.role}
           onApproval={()=>setApprovalOpen(true)} onHistory={()=>setPage('История действий')}
@@ -577,9 +753,10 @@ export default function App() {
       {page === 'Сторнирование штрафов' && (currentUser.role==='owner'&&activeStore.provider==='wb'&&activeStore.id?<PenaltyArtifacts key={activeStore.id} storeId={activeStore.id} storeName={activeStore.name}/>:<section className="card"><h1>Сторнирование штрафов</h1><p>Для подготовки финансовых документов выберите магазин Wildberries. Раздел доступен владельцу.</p></section>)}
 
       {page === 'Аналитика' && <section className="home-analytics analytics-workspace" id="store-analytics">
+        <StoreControl storeId={stores.active||''} name={activeStore.name||marketName} days={overviewDays} onOpen={(kind,id)=>openCatalogList(kind,id,true)}/>
         <MarketplaceOverview overview={marketOverview as any} days={overviewDays} activeId={stores.active} busy={busy||sectionLoading} onPeriod={(days)=>run(()=>setMarketPeriod(days))} onSelect={(id)=>run(()=>selectStore(id))}/>
         <AnalyticsStoreSummary name={activeStore.name||marketName} stats={stats} quality={quality} days={overviewDays} storeId={stores.active||''} onOpenQueue={openAnalyticsQueue}/>
-        <ProductFeedbackInsights key={"feedback:"+stores.active} storeId={stores.active} stats={stats.period_days===overviewDays?stats:{period_days:overviewDays}} onAttention={openAttention} onReviews={(product,negative)=>{viewPreferences.current.scroll={...(viewPreferences.current.scroll||{}),'Отзывы':0};const filters=negativeProductFilters(product,overviewDays);if(!negative)filters.ratings=[];setShowReviewComplaints(false);setReviewFilters(filters);setFilter('all');setQuery('');setSelected([]);setPage('Отзывы');}}/>
+        <ProductFeedbackInsights key={"feedback:"+stores.active} storeId={stores.active} stats={stats.period_days===overviewDays?stats:{period_days:overviewDays}} onAttention={openAttention} onReviews={(product,negative)=>{setListScope(null);viewPreferences.current.scroll={...(viewPreferences.current.scroll||{}),'Отзывы':0};const filters=negativeProductFilters(product,overviewDays);if(!negative)filters.ratings=[];setShowReviewComplaints(false);setReviewFilters(filters);setFilter('all');setQuery('');setSelected([]);setPage('Отзывы');}}/>
         {currentUser.role==='owner'&&<details className="analytics-technical"><summary>Технические показатели и диагностика <span aria-hidden="true">⌄</span></summary><GenerationMetrics key={stores.active||'unassigned'} metrics={generationMetrics}/></details>}
       </section>}
 
@@ -591,6 +768,7 @@ export default function App() {
         {reviewLoadError&&<div role="alert" className="save-error">Не удалось загрузить отзывы по выбранным условиям. {reviewLoadError} <button onClick={()=>void run(()=>findReviews())}>Повторить загрузку отзывов</button></div>}{reviewLoading&&<p className="section-loading" role="status">Обновляем список отзывов…</p>}<ReviewWorkbench key={stores.active} reviews={reviews} selected={selected} canManage={Boolean(canManageStore)} loading={reviewLoading||sectionLoading} hasError={Boolean(reviewLoadError)} controls={<>
         {filter==='context'&&<p className="muted">Показаны отзывы из чата. <button className="link" onClick={()=>{setFilter('all');void run(()=>findReviews(0,false,'all'));}}>Показать все отзывы</button></p>}
         {filter==='attention'&&<div className="review-attention-filter" aria-label="Активный фильтр"><strong>Нужно решение</strong><span>{(reviewPage.total||0).toLocaleString('ru-RU')}</span><button type="button" onClick={()=>{setFilter('all');void run(()=>findReviews(0,false,'all'));}}>Снять фильтр</button></div>}
+        {listContext('reviews',reviews)}
         <div className="reviews-filter-bar" role="region" aria-label="Поиск и фильтры отзывов">{filter!=='attention'&&<ReviewAnswerTabs value={filter==='all'?(reviewFilters.answers.length===1?reviewFilters.answers[0]:'all'):filter==='unanswered'?'unanswered':'all'} busy={busy||reviewLoading} onChange={answer=>{const next=reviewAnswerFilters(filter==='all'?reviewFilters:legacyReviewFilters(filter),answer);setReviewFilters(next);setFilter('all');setSelected([]);void run(()=>findReviews(0,false,'all',false,next));}}/>}
         <div className="toolbar review-search-toolbar compact-queue-filters"><ReviewFilters value={filter==='all'||filter==='attention'?reviewFilters:legacyReviewFilters(filter)} scope={viewKey} busy={busy} onApply={value=>{const next=reviewAnswerFilters(value);const view=filter==='attention'?'attention':'all';setReviewFilters(next);setFilter(view);setSelected([]);void run(()=>findReviews(0,false,view,false,next));}}/></div></div>
         <FeedbackActions count={selected.length} eligible={eligibleReviews.length} canManage={canManageStore} busy={batchBusy||busy||reviewLoading} canGenerate={assistantEnabled} onSelect={()=>setSelected(eligibleReviews.slice(0,100).map(r=>r.id))} onClear={()=>setSelected([])} onGenerate={()=>void generateSelected()}/>
@@ -602,19 +780,20 @@ export default function App() {
 
       {page === 'Вопросы' && <section className="questions-workspace">
         <ReviewHeader kind="questions" automation={questionAutomationState} publicationState={feedbackPublication('questions')} assistantEnabled={assistantEnabled} canManage={canManageStore} loading={questionLoading||sectionLoading} count={questions.length} total={sectionLoading&&!questions.length?null:questionPage.total??null}/>
-        <QuestionFilters stats={questionStats} value={questionFilter} query={questionQuery} topic={questionKind} busy={busy||questionLoading} onChange={value=>{setQuestionFilter(value);setSelectedQuestions([]);void run(()=>findQuestions(0,false,value))}} onQuery={setQuestionQuery} onTopic={value=>{setQuestionKind(value);setSelectedQuestions([]);void run(()=>findQuestions(0,false,questionFilter,value))}} onSearch={()=>runWithResult(()=>findQuestions())}/>
-        <FeedbackActions count={selectedQuestions.length} eligible={eligibleQuestions.length} canManage={canManageStore} busy={busy||questionLoading} canGenerate={assistantEnabled} onSelect={()=>setSelectedQuestions(eligibleQuestions.slice(0,100).map(q=>q.id))} onClear={()=>setSelectedQuestions([])} onGenerate={()=>void run(()=>generateQuestions(true))}><button type="button" disabled={busy||!assistantEnabled} onClick={()=>void run(()=>generateQuestions(false))}>Подготовить новые вопросы</button><button type="button" disabled={busy} onClick={()=>void run(()=>syncWildberries('questions'))}>Обновить с маркетплейса</button></FeedbackActions>
         <BatchDraftPanel kind="questions" jobs={jobs} job={questionBatch} busy={busy} canManage={canManageStore} publicationState={feedbackPublication('questions')} onCancel={()=>{if(questionBatch)void run(async()=>{const job=await api('/jobs/'+questionBatch.id+'/cancel','POST');setJobs(current=>current.map(item=>item.id===job.id?job:item))})}} onReview={()=>void run(()=>findQuestions())}/>
         {questionLoadError&&<div role="alert" className="save-error">Не удалось загрузить вопросы. {questionLoadError} <button onClick={()=>void run(()=>findQuestions())}>Повторить загрузку</button></div>}{questionLoading&&<p className="section-loading" role="status">Обновляем список вопросов…</p>}
-        <div className="review-list">{questions.map(q=><QuestionCard key={q.id} question={q} automatic={Boolean(assistantEnabled&&questionAutomation.enabled)} checked={selectedQuestions.includes(q.id)} toggle={()=>setSelectedQuestions(current=>current.includes(q.id)?current.filter(id=>id!==q.id):[...current,q.id].slice(0,100))} busy={busy} assistantEnabled={assistantEnabled} canManage={Boolean(canManageStore)} generating={Boolean(draftWorking[q.id])} generationError={draftErrors[q.id]||''} generate={(instruction)=>generateQuestionDraft(q,instruction)} save={(text,revision)=>saveQuestionDraft(q,text,revision)} onRegister={registerDraft} storageKey={'draft-edit:'+currentUser.id+':'+stores.active+':'+q.draft?.id} generationPhase={draftWorking[q.id]?.status||'running'} publish={()=>run(async()=>{await api('/questions/'+q.id+'/publish','POST');await refresh();setApprovalOpen(true);setNotice('Ответ подготовлен к публикации. Проверьте и подтвердите его.');})}/>)}
+        <ReviewWorkbench key={stores.active} kind="questions" reviews={questions} selected={selectedQuestions} canManage={Boolean(canManageStore)} loading={questionLoading||sectionLoading} hasError={Boolean(questionLoadError)} controls={<>{listContext('questions',questions)}
+        <QuestionFilters stats={questionStats} value={questionFilter} query={questionQuery} topic={questionKind} busy={busy||questionLoading} onChange={value=>{setQuestionFilter(value);setSelectedQuestions([]);void run(()=>findQuestions(0,false,value))}} onQuery={setQuestionQuery} onTopic={value=>{setQuestionKind(value);setSelectedQuestions([]);void run(()=>findQuestions(0,false,questionFilter,value))}} onSearch={()=>runWithResult(()=>findQuestions())}/>
+        <FeedbackActions count={selectedQuestions.length} eligible={eligibleQuestions.length} canManage={canManageStore} busy={busy||questionLoading} canGenerate={assistantEnabled} onSelect={()=>setSelectedQuestions(eligibleQuestions.slice(0,100).map(q=>q.id))} onClear={()=>setSelectedQuestions([])} onGenerate={()=>void run(()=>generateQuestions(true))}><button type="button" disabled={busy||!assistantEnabled} onClick={()=>void run(()=>generateQuestions(false))}>Подготовить новые вопросы</button><button type="button" disabled={busy} onClick={()=>void run(()=>syncWildberries('questions'))}>Обновить с маркетплейса</button></FeedbackActions>
+        </>} onToggle={id=>setSelectedQuestions(current=>current.includes(id)?current.filter(x=>x!==id):[...current,id].slice(0,100))} renderDetail={q=><QuestionCard detail key={q.id} question={q} automatic={Boolean(assistantEnabled&&questionAutomation.enabled)} checked={selectedQuestions.includes(q.id)} toggle={()=>setSelectedQuestions(current=>current.includes(q.id)?current.filter(id=>id!==q.id):[...current,q.id].slice(0,100))} busy={busy} assistantEnabled={assistantEnabled} canManage={Boolean(canManageStore)} generating={Boolean(draftWorking[q.id])} generationError={draftErrors[q.id]||''} generate={(instruction)=>generateQuestionDraft(q,instruction)} save={(text,revision)=>saveQuestionDraft(q,text,revision)} onRegister={registerDraft} storageKey={'draft-edit:'+currentUser.id+':'+stores.active+':'+q.draft?.id} generationPhase={draftWorking[q.id]?.status||'running'} publish={()=>run(async()=>{await api('/questions/'+q.id+'/publish','POST');await refresh();setApprovalOpen(true);setNotice('Ответ подготовлен к публикации. Проверьте и подтвердите его.');})}/>} footer={<>
           {questionPage.has_more&&<button className="full" disabled={busy} onClick={()=>run(()=>findQuestions(questionPage.offset+questionPage.limit,true))}>Показать ещё</button>}
           {!questions.length&&!questionLoading&&!questionLoadError&&!sectionLoading&&<Empty text={questionQuery.trim()||questionKind||questionFilter!=='all'?'По выбранным условиям вопросы не найдены.':'Вопросов пока нет. Данные поступают по расписанию магазина.'}/>}
-        </div>
+        </>}/>
       </section>}
 
 
 
-      {page === 'Товары' && <section className="products-workspace"><p className="eyebrow">БАЗА ЗНАНИЙ О ТОВАРАХ</p><h1>Товары</h1><div className="toolbar"><input aria-label="Поиск товаров, в том числе по артикулу производителя" placeholder="Название, бренд, категория или артикул производителя" value={productQuery} onChange={e=>setProductQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')run(()=>findProducts())}}/><ActionButton label="Найти" pendingLabel="Ищем…" successLabel="Найдено" disabled={busy} onAction={()=>runWithResult(()=>findProducts())}/></div><details className="product-tools"><summary>База знаний и подбор деталей</summary><div><ProductKnowledgeOverview key={'knowledge:'+stores.active} owner={currentUser.role==='owner'} storeId={stores.active} onRefresh={refresh}/><CrossCatalog key={'cross-catalog:'+stores.active} storeId={stores.active} owner={currentUser.role==='owner'}/></div></details><p className="muted">Показано {products.length} из {productPage.total||0}</p><ProductLibrary key={'library:'+stores.active} products={products} filter={productKnowledge} onFilter={value=>{setProductKnowledge(value);void run(()=>findProducts(0,false,value))}} busy={busy} error={error} renderCard={p => <ProductKnowledgeCard key={p.id} product={p} busy={busy} owner={currentUser.role==='owner'} canManage={Boolean(canManageStore)} onDiscuss={()=>{setContext({...context,selected_product_id:p.id});setPage('Ассистент');setNotice('Выбран товар: '+p.name);}} onRefresh={refresh} onRun={run}/>}/>{productPage.has_more&&<button className="full" disabled={busy} onClick={()=>run(()=>findProducts(productPage.offset+productPage.limit,true))}>Показать ещё</button>}{!products.length && <Empty text="Синхронизируйте каталог выбранного магазина во вкладке «Настройки → Подключения»."/>}</section>}
+      {page === 'Товары' && <section className="products-workspace"><p className="eyebrow">БАЗА ЗНАНИЙ О ТОВАРАХ</p><h1>Товары</h1><div className="toolbar"><input aria-label="Поиск товаров, в том числе по артикулу производителя" placeholder="Название, бренд, категория или артикул производителя" value={productQuery} onChange={e=>setProductQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')run(()=>findProducts())}}/><ActionButton label="Найти" pendingLabel="Ищем…" successLabel="Найдено" disabled={busy} onAction={()=>runWithResult(()=>findProducts())}/></div><details className="product-tools"><summary>База знаний и подбор деталей</summary><div><ProductKnowledgeOverview key={'knowledge:'+stores.active} owner={currentUser.role==='owner'} storeId={stores.active} onRefresh={refresh}/><CrossCatalog key={'cross-catalog:'+stores.active} storeId={stores.active} owner={currentUser.role==='owner'}/></div></details><p className="muted">Показано {products.length} из {productPage.total||0}</p><ProductLibrary key={'library:'+stores.active} serverSort={productSort} onSort={value=>{setProductSort(value);void run(()=>findProducts(0,false,productKnowledge,value))}} days={overviewDays} onOpenProduct={(kind,id)=>openCatalogList(kind,id)} products={products} filter={productKnowledge} onFilter={value=>{setProductKnowledge(value);void run(()=>findProducts(0,false,value))}} busy={busy} error={error} renderCard={p => <ProductKnowledgeCard key={p.id} product={p} busy={busy} owner={currentUser.role==='owner'} canManage={Boolean(canManageStore)} onDiscuss={()=>{setContext({...context,selected_product_id:p.id});setPage('Ассистент');setNotice('Выбран товар: '+p.name);}} onRefresh={refresh} onRun={run}/>}/>{productPage.has_more&&<button className="full" disabled={busy} onClick={()=>run(()=>findProducts(productPage.offset+productPage.limit,true))}>Показать ещё</button>}{!products.length && <Empty text="Синхронизируйте каталог выбранного магазина во вкладке «Настройки → Подключения»."/>}</section>}
 
       {editingAccess&&<AccessEditor user={editingAccess} stores={stores.items||[]} busy={busy} onClose={()=>setEditingAccess(null)} onSave={async(permissions,store_ids)=>{const saved=await runWithResult(async()=>{await api('/users/'+editingAccess.id,'PATCH',{permissions,store_ids});setUsers(await api('/users'));});if(!saved)throw new Error('Не удалось сохранить права. Проверьте подключение и повторите.');}}/>}
       {approvalOpen&&<ApprovalDialog busy={busy} error={error} onClose={()=>setApprovalOpen(false)}>{activeStore.provider==='wb'&&<button disabled={busy||!canManageStore} onClick={()=>run(async()=>{const result=await api('/publications/reconcile','POST');await refresh();setNotice(result.queued?'Сверка поставлена в очередь. Ожидают подтверждения: '+result.queued+'.':'Неподтверждённых публикаций нет.');})}>Сверить неопределённые публикации с WB</button>}{actions.map(a => <ActionCard key={a.id} action={a} busy={busy||!(a.kind==='memory'?currentUser.role==='owner':canManageStore)} confirm={manual_ack => run(async () => {await api('/actions/' + a.id + '/confirm', 'POST', {manual_ack}); await refresh();})} cancel={() => run(async () => {await api('/actions/' + a.id + '/cancel', 'POST'); await refresh();})} remove={() => deleteAction(a.id)} scope={scope => run(async () => {await api('/actions/' + a.id + '/memory','PATCH',{...a.payload,scope});await refresh();})}/>)}{!actions.length && <Empty text="Сейчас нет операций, требующих вашего решения."/>}</ApprovalDialog>}
@@ -623,13 +802,14 @@ export default function App() {
       {page === 'Уведомления' && <NotificationInbox data={notifications} stores={stores.items||[]} busy={busy} loadError={notificationError} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}} onAutomation={()=>{setSettingsTab('automation');setPage('Настройки')}} onHome={()=>setPage('Главная')}/>}
       {page === 'AI Skills' && currentUser.role==='owner' && <AiSkills/>}
       {page === 'Библиотека ответов' && currentUser.role==='owner' && <ReplyLibraryStatus onRule={(rule)=>{setRuleFocus(rule.text);setPage('Память');setNotice('Открыт проект правила для этого товара.')}} onOpen={(item)=>run(async()=>{await selectStore(item.store_id);setPage('Отзывы');setQuery(item.review_text.slice(0,80));const result=await api('/reviews/page?limit=30&q='+encodeURIComponent(item.review_text.slice(0,80)));setReviews(result.items);setReviewPage(result)})}/>}
-      {page === 'Память' && <MemoryRules key={ruleFocus} initialSearch={ruleFocus} items={memories} products={products} owner={currentUser.role==='owner'} onRefresh={refresh} onDelete={deleteMemory} onPropose={async(text,scope,kind)=>{await api('/memory/propose','POST',{text,scope,kind});await refresh();setApprovalOpen(true)}}/>}
+      {page === 'Память' && <MemoryRules key={ruleFocus} initialText={styleRuleDraft?.text} initialKind={styleRuleDraft?.kind} onConsumeInitial={()=>setStyleRuleDraft(null)} initialSearch={ruleFocus} items={memories} products={products} owner={currentUser.role==='owner'} onRefresh={refresh} onDelete={deleteMemory} onPropose={async(text,scope,kind)=>{await api('/memory/propose','POST',{text,scope,kind});await refresh();setApprovalOpen(true)}}/>}
 
 
 
-      {page === 'Настройки' && <section className="settings-workspace" data-section={settingsTab}><SettingsHeader active={settingsTab} onChange={setSettingsTab} owner={currentUser.role==='owner'} store={activeStore.name} dirty={Object.values(settingsChanges).some(Boolean)}/>{settingsTab==='automation'&&['queued','running'].includes(libraryState.job?.status)&&<div className="settings-state" role="status"><AppIcon name="История действий"/><div><b>Идёт проверка библиотеки ответов</b><span>Архив проверяется порциями в фоне. Свежие отзывы с текстом обрабатываются в приоритете, если включена подготовка ответов. Перед отправкой ответы проходят проверку.</span></div></div>}{security.safe_mode&&<div className="settings-state" role="status"><AppIcon name="shield"/><div><b>Отправка ответов заблокирована</b><span>Включена блокировка в разделе «Система». Она имеет приоритет над расписанием.</span></div></div>}
+      {page === 'Настройки' && <section className="settings-workspace" data-section={settingsTab}><SettingsHeader active={settingsTab} onChange={setSettingsTab} owner={currentUser.role==='owner'} store={activeStore.name} dirty={Object.values(settingsChanges).some(Boolean)}/><div className="settings-personal-appearance"><div><strong>Оформление</strong><small>Личная настройка для этого браузера.</small></div><button type="button" onClick={openAppearance}>Выбрать оформление</button></div>{settingsTab==='automation'&&['queued','running'].includes(libraryState.job?.status)&&<div className="settings-state" role="status"><AppIcon name="История действий"/><div><b>Идёт проверка библиотеки ответов</b><span>Архив проверяется порциями в фоне. Свежие отзывы с текстом обрабатываются в приоритете, если включена подготовка ответов. Перед отправкой ответы проходят проверку.</span></div></div>}{security.safe_mode&&<div className="settings-state" role="status"><AppIcon name="shield"/><div><b>Отправка ответов заблокирована</b><span>Включена блокировка в разделе «Система». Она имеет приоритет над расписанием.</span></div></div>}
       {page === 'Настройки' && settingsTab === 'security' && currentUser.role==='owner' && <section className="settings-system-stack"><SettingsEditor title="Режим отправки" description="Эти ограничения действуют на все магазины и имеют приоритет над расписанием." resource="/settings/modes" initial={{safe_mode:Boolean(security.safe_mode),test_mode:Boolean(security.test_mode)}} onSaved={(_,submitted)=>setSecurity({...security,...submitted})}>{(v,change)=><><label className="check"><input type="checkbox" checked={v.safe_mode} onChange={e=>change({safe_mode:e.target.checked})}/> Блокировать отправку ответов</label><label className="check"><input type="checkbox" checked={v.test_mode} onChange={e=>change({test_mode:e.target.checked})}/> Тестовый режим — без отправки покупателям</label></>}</SettingsEditor><details className="settings-advanced"><summary>Хранение и защита данных</summary><div className="metrics">{[['Хранение','На вашем сервере'],['Сторонний AI','Выключен'],['Поиск инструкций','Интернет'],['Ключ Wildberries',security.token==='ENCRYPTED'?'Зашифрован':security.token==='NOT_SET'?'Не подключён':security.token||'Проверяем…'],['Телеметрия','Выключена']].map(([n,v]) => <div className="metric" key={n}><span>{n}</span><b>{v}</b></div>)}</div></details><details className="settings-advanced"><summary>Поиск инструкций к товарам</summary><p className="muted">Если способ применения отсутствует в карточке товара, приложение ищет его в интернете по публичным названию и бренду товара. API-ключ, текст отзыва и данные покупателя в поисковый запрос не передаются.</p></details><details className="settings-advanced settings-backup-options"><summary>Переносимая зашифрованная копия</summary><div className="settings-detail-intro"><p className="muted">Отзывы, черновики, правила и настройки · файл .wbai</p><span className="pill green">AES-256-GCM</span></div><div className="portable-columns"><div><h4>1. Скачать копию</h4><label>Придумайте отдельный пароль<input type="password" minLength={12} autoComplete="new-password" value={portablePassword} onChange={e=>setPortablePassword(e.target.value)} placeholder="Минимум 12 символов"/></label><label>Повторите пароль<input type="password" minLength={12} autoComplete="new-password" value={portableConfirmation} onChange={e=>setPortableConfirmation(e.target.value)}/></label><button className="primary" disabled={busy||portablePassword.length<12||portablePassword!==portableConfirmation} onClick={()=>run(downloadPortable)}>Скачать зашифрованную копию</button><button onClick={()=>window.open('https://drive.google.com/drive/my-drive','_blank','noopener,noreferrer')}>Открыть Google Drive ↗</button><p className="muted">После скачивания загрузите файл .wbai в Google Drive. Пароль храните отдельно.</p></div><div><h4>2. Восстановить данные</h4><label>Файл копии<input type="file" accept=".wbai" onChange={e=>setRestoreFile(e.target.files?.[0]||null)}/></label><label>Пароль копии<input type="password" autoComplete="current-password" value={restorePassword} onChange={e=>setRestorePassword(e.target.value)}/></label><button disabled={busy||!restoreFile||restorePassword.length<12} onClick={()=>run(restorePortable)}>Восстановить из копии</button><p className="muted">Локальный пароль и текущая сессия сохранятся. Токены WB не входят в копию. После восстановления включаются SAFE MODE и TEST MODE.</p></div></div><details className="local-backups"><summary>Копии на сервере</summary><button disabled={busy} onClick={() => run(async () => {const r = await api('/backup','POST');setNotice('Создана копия: '+r.file);await refresh();})}>Создать копию на сервере</button>{security.backups?.map((b:string) => <small key={b}>{b}</small>)}</details></details><details className="settings-advanced"><summary>Диагностика соединений</summary><div className="table-wrap"><table><thead><tr><th>Время</th><th>Сервис</th><th>Операция</th><th>Результат</th></tr></thead><tbody>{security.audit?.map((a:Row) => <tr key={a.id}><td>{new Date(a.timestamp).toLocaleString('ru')}</td><td>{a.host}</td><td>{a.operation}</td><td>{a.status}</td></tr>)}</tbody></table></div></details></section>}
         {settingsTab==='connections'&&<MarketplaceConnection store={activeStore} stores={stores} name={marketName} connected={activeStore.connected} owner={currentUser.role==='owner'} canManage={canManageStore} busy={busy} token={token} setToken={setToken} config={connectionConfig} setConfig={setConnectionConfig} status={wbStatus} onSelect={(id:string)=>run(async()=>{if(!leaveSettings())return;await selectStore(id)})} onSave={()=>run(saveStoreToken)} onTest={()=>run(testStoreConnection)} onSync={(kind:'products'|'reviews'|'questions')=>run(()=>syncWildberries(kind))} productSync={productSync} reviewSync={reviewSync} questionSync={questionSync} addStore={currentUser.role==='owner'?<AddStorePanel provider={storeProvider} name={storeName} busy={busy} onProvider={setStoreProvider} onName={setStoreName} onAdd={()=>run(async()=>{await api('/stores','POST',{name:storeName,provider:storeProvider});setStoreName('');await refresh();})}/>:null}/>}
+        {settingsTab==='answers'&&<ReplyStyleSettings onReview={(text,kind)=>{if(!leaveSettings())return;setStyleRuleDraft({text,kind});setRuleFocus('');commitPage('Память')}}/>}
         {settingsTab==='answers'&&<div className="two-columns"><SettingsEditor title="Модель ответов" description="Настройка подготовки черновиков. Проверка правил выполняется отдельно." resource="/settings/performance" initial={{mode:performance}} disabled={currentUser.role!=='owner'} onSaved={value=>setPerformance(value.mode)}>{(v,change)=><><div className="settings-model-state"><b>{ai.selected||security.model||'Модель на сервере'}</b><span className={'pill '+(ai.available===true?'green':ai.available===false?'amber':'')}>{ai.available===true?'Доступна':ai.available===false?'Недоступна':'Не проверена'}</span></div><label>Режим подготовки<select value={v.mode} onChange={e=>change({mode:e.target.value})}><option value="economy">Короткие ответы</option><option value="normal">Обычный</option><option value="quality">Развёрнутые ответы</option></select></label><p className="muted">Развёрнутые ответы могут готовиться дольше. Проверка правил обязательна во всех режимах.</p><button type="button" disabled={busy} onClick={()=>void run(refreshAi)}>Проверить доступность модели</button><details><summary>Технические сведения</summary><p>Установлено: {ai.models?.join(', ')||'Нет данных'}</p></details></>}</SettingsEditor><SettingsEditor title="Поиск сведений о товарах" description="Используется, если подтверждённых данных в карточке товара недостаточно." resource="/settings/search" initial={{provider:searchCfg.provider||'duckduckgo',api_key:''}} disabled={currentUser.role!=='owner'} onSaved={setSearchCfg}>{(v,change)=><><label>Поисковый сервис<select value={v.provider} onChange={e=>change({provider:e.target.value})}><option value="duckduckgo">DuckDuckGo — без ключа</option><option value="tavily">Tavily — по ключу</option></select></label>{v.provider==='tavily'&&<label>API-ключ<input type="password" value={v.api_key} onChange={e=>change({api_key:e.target.value})} placeholder={searchCfg.configured?'Ключ сохранён; оставьте пустым, чтобы сохранить его':'Введите ключ'} /></label>}<p className="muted">{searchCfg.status}</p></>}</SettingsEditor></div>}
         {settingsTab==='answers'&&<div className="card settings-link-card"><div><h3>Стиль и правила ответов</h3><p className="muted">Единое место для правил по товарам, брендам и категориям.</p></div><button onClick={()=>setPage('Память')}>Открыть правила ответов →</button></div>}
         {settingsTab==='answers'&&<details className="settings-advanced"><summary>Голосовой ассистент</summary><p className="muted">Для этого браузера. Изменения голоса сохраняются автоматически.</p><div className="two-columns"><div className="card"><div className="card-heading"><div><h3>Голосовой ассистент</h3><p className="muted">Vosk и Silero работают на сервере приложения. Аудио не передаётся стороннему AI.</p></div><span className={'pill '+(wakeEnabled?'green':'amber')}>{wakeEnabled?'Микрофон активен':'Микрофон выключен'}</span></div><label className="check switch-row"><input type="checkbox" checked={voicePrefs.autoStart||false} onChange={e=>updateVoicePrefs({autoStart:e.target.checked})}/><span><b>Запускать ожидание автоматически</b><small>После входа ожидается ключевое слово</small></span></label><label>Ключевое слово<input value={voicePrefs.wakeWord||'брат'} maxLength={30} onChange={e=>updateVoicePrefs({wakeWord:e.target.value})}/></label><label>Время ожидания продолжения, секунд<input type="number" min="10" max="60" value={voicePrefs.listenSeconds||25} onChange={e=>updateVoicePrefs({listenSeconds:Number(e.target.value)})}/></label><div className="button-row"><button disabled={!assistantEnabled||!voice.stt} onClick={()=>wakeMonitor.current?stopWakeListening():void startWakeListening().catch(()=>setError('Разрешите доступ к микрофону в браузере.'))}>{wakeEnabled?'Выключить микрофон':'Включить микрофон'}</button><button disabled={!assistantEnabled||!voice.tts||voiceBusy} onClick={()=>speakText('Здравствуйте. Голосовой ассистент готов к работе.')}>Проверить голос</button></div></div><div className="card"><h3>Звучание</h3><label>Голос<select value={voicePrefs.speaker||'aidar'} onChange={e=>updateVoicePrefs({speaker:e.target.value})}>{(voice.speakers||['aidar']).map((speaker:string)=><option key={speaker} value={speaker}>{speaker==='aidar'?'Aidar — мужской':speaker}</option>)}</select></label><label>Скорость<select value={voicePrefs.rate||1} onChange={e=>updateVoicePrefs({rate:Number(e.target.value)})}><option value={.85}>Спокойно</option><option value={1}>Обычно</option><option value={1.15}>Быстро</option><option value={1.3}>Очень быстро</option></select></label><p className="muted">Во время ответа скажите «стоп», «хватит», «подожди» или «замолчи», чтобы прервать озвучивание. После ответа можно продолжать разговор без ключевого слова.</p></div></div></details>}

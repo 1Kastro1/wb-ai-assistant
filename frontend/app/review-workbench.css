@@ -172,3 +172,30 @@
   .shell.experience-shell.workspace-design .body[data-section="Отзывы"] .reviews-filter-bar .review-answer-tabs {margin-bottom:4px}
 }
 
+
+/* Questions reuse the same inbox/detail layout, including its mobile back action. */
+.questions-workspace .review-workbench {
+ --workbench-ink:var(--theme-ink,#182d27);--workbench-muted:var(--theme-muted,#4f665d);
+ --workbench-line:var(--theme-line,#d8e2dd);--workbench-accent:var(--theme-accent,#28594b);
+ --workbench-surface:var(--theme-paper,#fff);--workbench-tint:var(--theme-soft,#edf5ee);
+}
+.questions-workspace .workbench-panel-heading {background:var(--workbench-tint)}
+.questions-workspace .workbench-tools :is(input,select) {max-width:100%;min-width:0}
+.questions-workspace .workbench-tools .question-view-tabs {display:flex;flex-wrap:wrap}
+.questions-workspace .workbench-tools .question-search-row {display:flex;flex-wrap:wrap;gap:6px}
+.questions-workspace .workbench-tools .question-search-row .feedback-search {flex:1 1 100%;min-width:0}
+.questions-workspace .workbench-tools .question-search-row .feedback-search input {width:100%;min-width:0}
+
+/* The reference keeps the customer text above the editor inside one
+   glass detail card. Keep all existing validation and publication controls. */
+.shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio] .review-workbench {
+ --workbench-surface:var(--theme-paper);--workbench-tint:var(--theme-soft);--workbench-line:var(--theme-line);
+ & .workbench-inbox,& .workbench-detail {border-radius:var(--glass-radius);border-color:var(--glass-edge);background:rgb(var(--glass-rgb)/.58);box-shadow:inset 0 1px 2px #ffffff18,0 6px 21px -12px #2925261a}
+ & .workbench-row {border-radius:calc(var(--glass-radius) - 6px)}
+ & .workbench-row[data-current=true] {border-color:var(--theme-line);background:var(--theme-soft)}
+ & .workbench-detail .compact-review.card {background:transparent}
+ & .workbench-detail .compact-review .review-content.has-text {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+ & .workbench-detail .compact-review .customer-review {border:1px solid var(--theme-line);background:var(--theme-soft);color:var(--theme-ink);padding:12px 14px}
+ & .workbench-detail .compact-review textarea {min-height:110px}
+ & .workbench-detail .workbench-back {border-color:var(--theme-line);color:var(--theme-ink);background:var(--theme-paper)}
+}

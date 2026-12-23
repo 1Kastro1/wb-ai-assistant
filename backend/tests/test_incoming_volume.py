@@ -258,3 +258,57 @@ def test_compact_home_status_preserves_counts_and_member_scope(monkeypatch, inco
     assert data['tasks_total'] >= 81
     assert len(data['tasks']) == SAMPLE_LIMIT
     assert 'notifications_unread' not in data
+
+
+def test_dashboard_summary_matches_calendar_and_selected_store(incoming_rows):
+    from app.incoming_volume import dashboard_period_conditions
+    from sqlalchemy import select
+    current = datetime.fromisoformat('2026-12-02T03:30:00+03:00')
+    with Session() as db:
+        data = incoming_volume(db, 'chart', 'today', current=current, include_summary=True)
+        assert data['summary'] == {
+            'unanswered': 1, 'answered': 0, 'average_rating': 5.0,
+            'products': [{'id':'chart-product','name':'Product','count':1}],
+            'ratings': {'positive':1,'neutral':0,'negative':0}
+        }
+        ids = db.scalars(select(Review.id).where(Review.wb_account_id=='chart',
+                        *dashboard_period_conditions(Review.created_at,'today',current))).all()
+        assert set(ids) == {'chart:3', 'chart:4'}
+        assert 'summary' not in incoming_volume(db, 'chart', 'today', current=current)
+        assert 'summary' not in incoming_volume(db, None, 'today', current=current, include_summary=True)
+
+
+def test_summary_endpoint_rejects_non_active_store(client, incoming_rows):
+    assert client.post('/stores/chart/activate').status_code == 200
+    assert client.get('/dashboard/incoming',params={'store_id':'chart','include_summary':True}).status_code==200
+    assert client.get('/dashboard/incoming',params={'store_id':'different-store','include_summary':True}).status_code==403
+
+
+def test_sentiment_pagination_and_question_product_filters(client, seeded):
+    from app.db import Product, Review, Session
+    with Session() as db:
+        db.add(Review(id='q-test', wb_review_id='q-test', text='Как использовать?', rating=0, product_id='p1', marketplace='wb_question'))
+        db.commit()
+    filtered=client.get('/reviews/page',params={'sentiment':'negative','limit':1})
+    assert filtered.status_code==200
+    payload=filtered.json()
+    assert payload['total']>=2 and len(payload['items'])==1 and payload['has_more']
+    next_page=client.get('/reviews/page',params={'sentiment':'negative','offset':1,'limit':1}).json()
+    assert next_page['items'][0]['id'] != payload['items'][0]['id']
+    assert client.get('/reviews/page',params={'sentiment':'invalid'}).status_code==422
+    q=client.get('/questions/page',params={'product_id':'p1'})
+    assert q.status_code==200 and [x['id'] for x in q.json()['items']]==['q-test']
+    assert client.get('/questions/page',params={'product_id':'p2'}).json()['total']==0
+
+
+def test_product_sort_is_server_side_before_pagination(client, seeded):
+    from app.db import Product, Session
+    with Session() as db:
+        db.get(Product,'p1').part_number='ZZ-2'
+        db.get(Product,'p2').part_number='AA-1'
+        db.commit()
+    ascending=client.get('/products/page',params={'sort':'article','limit':1}).json()
+    assert ascending['total']==2 and ascending['items'][0]['id']=='p2'
+    assert client.get('/products/page',params={'sort':'article','limit':1,'offset':1}).json()['items'][0]['id']=='p1'
+    assert client.get('/products/page',params={'sort':'name-desc','limit':1}).json()['items'][0]['id']=='p1'
+    assert client.get('/products/page',params={'sort':'fake'}).status_code==422

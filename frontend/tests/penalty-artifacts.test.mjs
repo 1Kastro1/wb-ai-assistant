@@ -27,14 +27,14 @@ test('only the penalty reversal navigation item carries an accessible coming-soo
  assert.match(side,/data-coming-soon=\{name==='Сторнирование штрафов'\?true:undefined\}/);
  assert.match(side,/aria-label=\{name==='Сторнирование штрафов'\?'Сторнирование штрафов — Скоро \(в разработке\)'/);
  assert.match(side,/\{name==='Сторнирование штрафов'&&<span className="nav-coming-soon" aria-hidden="true"><span>Скоро<\/span><\/span>\}/);
- assert.match(side,/onClick=\{\(\)=>onPage\(name\)\}/);
+ assert.match(side,/onClick=\{\(\)=>\{if\(mobileOpen\)setMobileOpen\(false\);onPage\(name\)\}\}/);
 });
 test('coming-soon marker pulses without layout changes and supports compact and reduced-motion modes',()=>{
  const css=read('penalty-artifacts.css');
  assert.match(css,/\.nav-coming-soon\{[^}]*flex:0 0 auto[^}]*width:auto[^}]*min-width:max-content[^}]*white-space:nowrap/);
- assert.match(css,/\.nav-coming-soon\{[^}]*color:#86efac;background:#4ade801c/);
- assert.match(css,/\.nav-coming-soon::after\{[^}]*animation:nav-soon-ring 2\.4s ease-out infinite/);
- assert.match(css,/\.nav-coming-soon>span\{[^}]*animation:nav-soon-blink 2\.4s ease-in-out infinite/);
+ assert.match(css,/\.nav-coming-soon\{[^}]*color:var\(--soon-ink,#c8f3d9\);background:var\(--soon-bg,#254936\)/);
+ assert.match(css,/\.nav-coming-soon::after\{[^}]*animation:nav-soon-ring 1s ease-out 1/);
+ assert.match(css,/\.nav-coming-soon>span\{[^}]*animation:none/);
  assert.match(css,/@media\(min-width:901px\)\{[\s\S]*?\.sidebar\.is-collapsed nav button\[data-coming-soon\] \.nav-coming-soon\{[\s\S]*?position:absolute;top:6px;right:5px/);
  assert.match(css,/html\[data-motion=off\][^\n]*\.nav-coming-soon::after,\n[^\n]*\.nav-coming-soon>span\{animation:none\}/);
  assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{\s*[^{}]*\.nav-coming-soon::after,\s*[^{}]*\.nav-coming-soon>span\{animation:none\}/);

@@ -1,5 +1,6 @@
 import {ReactNode} from 'react';
 const paths:Record<string,ReactNode>={
+ 'AI Skills':<><path d="M12 3 13.9 9.1 20 11l-6.1 1.9L12 19l-1.9-6.1L4 11l6.1-1.9L12 3Z"/><path d="M19 3v4m-2-2h4M5 17v4m-2-2h4"/></>,
  plus:<><circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/></>,
  team:<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.9M16 3.2a4 4 0 0 1 0 7.6"/><circle cx="9" cy="7" r="4"/></>,
  shield:<><path d="M12 22S3 18 3 10V5l9-3 9 3v5c0 8-9 12-9 12Z"/><path d="m8 12 3 3 5-6"/></>,
@@ -21,6 +22,12 @@ const paths:Record<string,ReactNode>={
  'Память':<><rect x="5" y="3" width="14" height="18" rx="2"/><path d="m8 9 1 1 2-3M13 9h3m-8 6 1 1 2-3M13 15h3"/></>,
  'Настройки':<><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></>,
  filters:<><path d="M3 6h18M3 12h18M3 18h18"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></>,
+ 'arrow-up-right':<path d="M7 17 17 7M7 7h10v10"/>,
+ microphone:<><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-3 0h6"/></>,
+ speaker:<><path d="M3 9h4l5-4v14l-5-4H3Z"/><path d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></>,
+ 'speaker-off':<><path d="M3 9h4l5-4v14l-5-4H3Z"/><path d="m16 9 5 6m0-6-5 6"/></>,
+ 'arrow-up':<path d="M12 19V5m-6 6 6-6 6 6"/>,
+ stop:<rect x="6" y="6" width="12" height="12" rx="2"/>,
  search:<><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></>,
  close:<path d="m6 6 12 12M6 18 18 6"/>,
  logout:<><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></>,

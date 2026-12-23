@@ -11,10 +11,12 @@ type RuleKind='REVIEW_RULE'|'QUESTION_RULE';
 const scopes:Record<string,string>={global:'Все товары',brand:'Бренд',product:'Товар',category:'Категория'};
 const kindLabels:Record<string,string>={REVIEW_RULE:'Для отзывов',QUESTION_RULE:'Для вопросов',GLOBAL_RULE:'Отзывы и вопросы (старое правило)'};
 
-export default function MemoryRules({items,products,owner,onRefresh,onPropose,onDelete,initialKind='REVIEW_RULE',initialSearch=''}:{items:Row[];products:Row[];owner:boolean;onRefresh:()=>Promise<void>;onPropose:(text:string,scope:string,kind:RuleKind)=>Promise<void>;onDelete:(id:string)=>void;initialKind?:RuleKind;initialSearch?:string}){
+export default function MemoryRules({items,products,owner,onRefresh,onPropose,onDelete,initialKind='REVIEW_RULE',initialSearch='',initialText='',onConsumeInitial}:{items:Row[];products:Row[];owner:boolean;onRefresh:()=>Promise<void>;onPropose:(text:string,scope:string,kind:RuleKind)=>Promise<void>;onDelete:(id:string)=>void;initialKind?:RuleKind;initialSearch?:string;initialText?:string;onConsumeInitial?:()=>void}){
  const [audience,setAudience]=useState<RuleKind>(initialKind);
- const [ruleState,setRuleState]=useState(initialSearch?'all':'active'),[filter,setFilter]=useState('all'),[search,setSearch]=useState(initialSearch),[rule,setRule]=useState(''),[scopeKind,setScopeKind]=useState('global'),[target,setTarget]=useState('');
+ const [ruleState,setRuleState]=useState(initialSearch?'all':'active'),[filter,setFilter]=useState('all'),[search,setSearch]=useState(initialSearch),[rule,setRule]=useState(initialText),[scopeKind,setScopeKind]=useState('global'),[target,setTarget]=useState('');
  const [example,setExample]=useState(''),[rating,setRating]=useState(3),[product,setProduct]=useState(''),[result,setResult]=useState<Row|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const initialConsumed=useRef(false);
+ useEffect(()=>{if(initialText&&!initialConsumed.current){initialConsumed.current=true;onConsumeInitial?.()}},[initialText,onConsumeInitial]);
  const questions=audience==='QUESTION_RULE';
  const duplicate=useMemo(()=>duplicateRule(items,rule,audience,scopeKind==='global'?'global':scopeKind+':'+target.trim()),[items,rule,audience,scopeKind,target]);
  const [success,setSuccess]=useState('');

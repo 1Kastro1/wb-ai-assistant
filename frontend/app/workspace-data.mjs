@@ -1,6 +1,6 @@
 import {normalizeReviewFilters} from './review-filters.mjs';
 /** Load only the visible section. Keys are stable; URLs reflect current filters. */
-export function workspaceResources({page='shell',settingsTab='connections',owner=false,days=0,productQuery='',productKnowledge='all'}={}){
+export function workspaceResources({page='shell',settingsTab='connections',owner=false,days=0,productQuery='',productKnowledge='all',productSort='source'}={}){
  const common=[['stores','/stores'],['actions','/actions'],['assistant','/settings/assistant'],...(owner?[['security','/security']]:[])];
  const sections={
   'Ассистент':[['conversations','/conversations'],['voice','/voice/status'],['ai','/ollama'],['stats','/analytics'],['questionStats','/questions/stats']],
@@ -9,7 +9,7 @@ export function workspaceResources({page='shell',settingsTab='connections',owner
   'Аналитика':[['stats','/analytics?days='+days],['quality','/quality-report?days='+days],['overview','/analytics/marketplaces?days='+days],...(owner?[['metrics','/generation/metrics']]:[])],
   'Отзывы':[['jobs','/jobs'],['auto','/auto-replies/status']],
   'Вопросы':[['jobs','/jobs'],['auto','/auto-replies/status'],['questionStats','/questions/stats']],
-  'Товары':[['products','/products/page?limit=60&knowledge='+encodeURIComponent(productKnowledge)+'&q='+encodeURIComponent(productQuery)]],
+  'Товары':[['products','/products/page?limit=60&knowledge='+encodeURIComponent(productKnowledge)+'&q='+encodeURIComponent(productQuery)+(productSort==='source'?'':'&sort='+encodeURIComponent(productSort))]],
   'Память':[['memory','/memory'],['products','/products/page?limit=60&q=']],
   'Уведомления':[],
   'Настройки':({connections:[['sync','/sync/status'],['jobs','/jobs']],answers:[['search','/settings/search'],['performance','/settings/performance'],['ai','/ollama'],['voice','/voice/status']],security:[['portable','/settings/portable-sync'],['system','/system/status']],automation:[['schedule','/settings/schedule'],['auto','/auto-replies/status'],...(owner?[['library','/review-library/status']]:[])],notifications:owner?[['telegram','/settings/telegram']]:[],team:owner?[['users','/users'],['teamDashboard','/team/dashboard']]:[]})[settingsTab]||[]
