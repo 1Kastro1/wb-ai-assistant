@@ -135,6 +135,30 @@ def check_appearance(page, nav, output):
         expect(page.locator('.body')).to_have_attribute('data-section','Ассистент')
         page.set_viewport_size({'width':1920,'height':1080})
         if theme=='studio':
+            # Reference-led composition: genuine data beside art, and a centered
+            # empty-chat composer before suggestions, not a reskinned old page.
+            page.set_viewport_size({'width':1366,'height':768})
+            assert page.evaluate('()=>{const h=document.querySelector(".welcome h2"),c=document.querySelector(".composer"),s=document.querySelector(".suggestions");return h.getBoundingClientRect().top<c.getBoundingClientRect().top&&c.getBoundingClientRect().top<s.getBoundingClientRect().top}'), 'Empty chat order'
+            assert page.locator('.composer textarea').evaluate('el=>el.getBoundingClientRect().bottom<=window.innerHeight'), 'Composer is below viewport'
+            open_section(nav,'Главная')
+            expect(page.locator('.body')).to_have_attribute('data-section','Главная')
+            hero=page.locator('.studio-hero-card')
+            expect(hero).to_be_visible()
+            expect(hero.locator('img')).to_be_visible()
+            expect(page.locator('.incoming-main')).to_be_visible()
+            a=hero.bounding_box()
+            b=page.locator('.incoming-main').bounding_box()
+            assert abs(a['y']-b['y'])<=1 and a['x']+a['width']<=b['x'], 'Hero and chart must be adjacent'
+            readable('.studio-hero-card h2')
+            readable('.studio-hero-card .home-briefing-value')
+            page.locator('.incoming-loading').wait_for(state='hidden',timeout=30000)
+            expect(page.locator('.incoming-plot svg')).to_have_count(1)
+            page.screenshot(path=str(output/'studio-board-1366x768.png'),animations='disabled')
+            page.set_viewport_size({'width':390,'height':844})
+            assert page.evaluate('document.documentElement.scrollWidth-window.innerWidth')<=2
+            page.screenshot(path=str(output/'studio-board-390x844.png'),animations='disabled')
+            page.set_viewport_size({'width':1920,'height':1080})
+            open_section(nav,'Ассистент')
             page.keyboard.press('Control+k')
             palette=page.locator('.workspace-command')
             expect(palette).to_be_visible()

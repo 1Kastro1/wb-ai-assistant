@@ -410,30 +410,29 @@
 /* The Studio direction: editorial, warm-neutral surfaces, charcoal focus and
    real operational metrics. All five layouts continue to use existing data. */
 .shell.experience-shell.workspace-design[data-appearance=studio] {
- --theme-ink:#25302e;--theme-muted:#54615c;--theme-bg:#e9ebe5;--theme-paper:#fcfcf7;
- --theme-line:#d4d9d1;--theme-soft:#edf0e9;--theme-accent:#324c42;--theme-on:#fff;--theme-focus:#305f4c;
- --theme-nav:#f8f9f4;--theme-nav-hover:#e3e8df;--theme-nav-active:#263832;--theme-nav-active-ink:#f8fbf8;
+ --theme-ink:#22272a;--theme-muted:#565e62;--theme-bg:#e5e7e6;--theme-paper:#fafbf9;
+ --theme-line:#cfd5d4;--theme-soft:#ebeedd;--theme-accent:#262d31;--theme-on:#fff;--theme-focus:#395b66;
+ --theme-nav:#f8f9f8;--theme-nav-hover:#e3e7e6;--theme-nav-active:#292f33;--theme-nav-active-ink:#f7f9f8;
  --theme-ok:#236249;--theme-ok-bg:#dfece4;--theme-warn:#825116;--theme-warn-bg:#f8edd9;
- --studio-dark:#263832;--studio-dark-muted:#d1dfd5;
- --exp-shadow:none;
+ --studio-dark:#24292c;--studio-dark-muted:#d8dfdf;--exp-shadow:none;
 }
-.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .brand-mark rect {fill:#324c42}
-.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .brand-mark circle {stroke:#324c42}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .brand-mark rect {fill:#292f33}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .brand-mark circle {stroke:#292f33}
 .shell.experience-shell.workspace-design[data-appearance=studio] .sidebar nav button.active::before {display:none}
 .shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-switcher button.active {box-shadow:none;background:var(--theme-nav-active);color:var(--theme-nav-active-ink);border-color:var(--theme-accent)}
 .shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-switcher button.active :is(.market-copy b,.market-copy small) {color:var(--theme-nav-active-ink)}
 .shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-switcher button.active .market-publication.enabled {color:#bce5cc}
 .shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-switcher button.active .market-publication.paused {color:#f3d9a1}
 .shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-switcher button.active:not(:disabled):hover,
-.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar nav button.active:not(:disabled):hover {background:#324c42;color:white}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar nav button.active:not(:disabled):hover {background:#3a4247;color:white}
 .shell.experience-shell.workspace-design[data-appearance=studio] .sidebar :is(nav button,.market-switcher button,.profile-menu summary) {border-radius:10px}
 .shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .profile-menu summary {border-radius:10px}
 @media(min-width:1000px){
- .shell.experience-shell.workspace-design[data-appearance=studio] {--sidebar-width:260px;gap:0;align-items:start}
+ .shell.experience-shell.workspace-design[data-appearance=studio] {--sidebar-width:224px;gap:0;align-items:start}
  .shell.experience-shell.workspace-design[data-appearance=studio]:has(>.sidebar.is-collapsed) {--sidebar-width:86px}
  .shell.experience-shell.workspace-design[data-appearance=studio]>.sidebar {
   top:12px;width:calc(100% - 12px);height:calc(100dvh - 24px);margin:12px 0 12px 12px;
-  padding:15px 11px;border:1px solid var(--theme-line);border-radius:18px;background:var(--theme-nav);
+  padding:12px 9px;border:1px solid var(--theme-line);border-radius:18px;background:var(--theme-nav);
  }
  .shell.experience-shell.workspace-design[data-appearance=studio]>.sidebar.is-collapsed {padding-inline:6px}
  .shell.experience-shell.workspace-design[data-appearance=studio]>.main>header.experience-topbar {
@@ -487,12 +486,12 @@
 .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-overview h1 {font-size:1.9rem;font-weight:620;letter-spacing:-.03em}
 .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing {gap:10px;margin-bottom:12px}
 .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing-card {padding:16px;border-radius:16px;background:var(--theme-paper)}
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing-card:first-child {
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing>.home-briefing-card:first-child {
  --home-text:#f8fbf8;--home-muted:var(--studio-dark-muted);--home-accent:#c7e4d4;background:var(--studio-dark);border-color:var(--studio-dark);
 }
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing-card:first-child .home-briefing-value {font-size:2.4rem;font-weight:600;line-height:1.08}
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing-card:first-child h2 {color:var(--home-text)}
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing-card:first-child :is(p,small) {color:var(--home-muted)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing>.home-briefing-card:first-child .home-briefing-value {font-size:2.4rem;font-weight:600;line-height:1.08}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing>.home-briefing-card:first-child h2 {color:var(--home-text)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing>.home-briefing-card:first-child :is(p,small) {color:var(--home-muted)}
 .shell.experience-shell.workspace-design[data-appearance=studio] .home-incoming {padding:16px;border-radius:16px;background:var(--theme-paper);border-color:var(--theme-line)}
 .shell.experience-shell.workspace-design[data-appearance=studio] .home-work-feed {background:var(--theme-soft);border-radius:12px;padding:14px}
 .shell.experience-shell.workspace-design[data-appearance=studio] .home-incoming :is(.incoming-periods,.incoming-modes) button[aria-pressed=true] {
@@ -588,7 +587,7 @@
 .shell.experience-shell.workspace-design[data-appearance=graphite] .body .library-metric-top i {background:var(--theme-soft);color:var(--theme-ink)}
 .shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .review-tools-menu-panel .automation-details>summary {color:var(--theme-muted)}
 .shell.experience-shell.workspace-design[data-appearance=studio] .notification-button .notification-bell-count {background:var(--theme-accent);color:var(--theme-on)}
-.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .profile-menu .avatar {background:#324c42;color:white}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .profile-menu .avatar {background:#292f33;color:white}
 .shell.experience-shell.workspace-design[data-appearance=studio] .sidebar nav button.active {border-color:var(--theme-accent)}
 .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-overview {background:transparent}
 .shell.experience-shell.workspace-design[data-appearance=studio] .home-incoming .incoming-count {background:var(--theme-soft);border-color:var(--theme-line)}
@@ -614,20 +613,7 @@
  color:var(--theme-ink);background:var(--theme-paper);
 }
 
-/* Wide Studio overview is a working board: traffic and the live processing
-   panel sit next to each other; smaller screens keep natural reading order. */
-@media(min-width:1500px){
- .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard {
-  display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:12px;align-items:start;
- }
- .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard>:is(.home-overview,.home-briefing) {grid-column:1/-1;margin-bottom:0}
- .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard>:is(.home-incoming,.server-work) {margin:0;min-width:0}
- .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work {padding:16px}
- .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work .work-overview-totals {grid-template-columns:repeat(2,minmax(0,1fr))}
- .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work .work-overview-totals>div:nth-child(3) {border-left:0}
- .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work .work-overview-totals>div:nth-child(n+3) {border-top:1px solid var(--theme-line)}
- .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .incoming-market-grid {gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr))}
-}
+/* The Studio board places the actual traffic plot alongside the incoming hero. */
 .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work :is(.work-overview-totals,.process-primary-stat,.process-speed) {
  background:var(--theme-soft);border-color:var(--theme-line);color:var(--theme-ink);
 }
@@ -638,4 +624,225 @@
 .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work :is(.process-current,.work-technical>summary) {color:var(--theme-accent)}
 .shell.experience-shell.workspace-design .workspace-command-input input:focus {
  border:0;outline:none;box-shadow:none;
+}
+
+/* Studio, second pass: a work canvas with individual tiles, rather than a
+   giant dashboard card. Only the optional Studio theme adopts this layout. */
+.shell.experience-shell.workspace-design[data-appearance=studio] {
+ --theme-soft:#ecefed;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .workspace-atmosphere {
+ background:linear-gradient(142deg,#f1f2f1 0%,#e6e8e7 49%,#dce0df 100%);
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .workspace-atmosphere::before,
+.shell.experience-shell.workspace-design[data-appearance=studio] .workspace-atmosphere::after {
+ content:"";position:absolute;pointer-events:none;inset:auto;display:block;
+ border-radius:44%;background:linear-gradient(145deg,#fff8,#bec5c4aa 75%,#e6e8e688);
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .workspace-atmosphere::before {
+ width:100vw;height:83vh;top:-50vh;right:-20vw;transform:rotate(-22deg);
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .workspace-atmosphere::after {
+ width:75vw;height:65vh;left:-32vw;bottom:-38vh;transform:rotate(-29deg);opacity:.55;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio]>.main {background:transparent}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .brand b {font-size:12px;line-height:1.28}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .brand-mark {width:32px;height:32px;filter:none;box-shadow:none}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-switcher button {min-height:44px;padding:5px 7px;gap:7px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-copy b {font-size:12px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-copy small {font-size:10px;line-height:1.35}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar nav button {min-height:36px;font-size:12px;padding:6px 8px;gap:7px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar nav button.active {border-radius:11px;box-shadow:none}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .workbench-nav-caption {font-weight:550;color:var(--theme-muted)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .nav-label {font-size:10px;letter-spacing:0;font-weight:550}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body .eyebrow {color:var(--theme-muted)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard {display:block}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-overview {padding:10px 0 16px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-overview h1 {font-size:clamp(23px,2.1vw,34px);font-weight:620;letter-spacing:-.03em}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .studio-board {
+ margin:0 0 12px;padding:0;border:0;background:transparent;box-shadow:none;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-workspace {
+ display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:10px;align-items:stretch;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card {
+ position:relative;min-width:0;min-height:310px;display:grid;grid-template-columns:minmax(100px,.7fr) minmax(0,1fr);
+ grid-template-areas:"title title" "art art" "value desc" "meta meta";
+ align-content:space-between;align-items:center;gap:8px;
+ padding:17px;border-radius:20px;border:1px solid #cbd1d0;
+ background:radial-gradient(ellipse at 74% 21%,#fcfcfb 0%,#e4e8e6 55%,#f1f3f1 100%);
+ color:var(--theme-ink);overflow:hidden;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card h2 {
+ grid-area:title;display:flex;align-items:center;gap:8px;font-size:1.04rem;line-height:1.3;letter-spacing:-.01em;font-weight:600;
+ color:var(--theme-ink);margin:0;
+}
+.studio-board .studio-hero-card h2 svg {color:var(--theme-accent);flex:none}
+.studio-dialogue-mark {
+ grid-area:art;display:block;width:min(100%,260px);height:clamp(144px,14vw,218px);margin:0 auto;
+ transform-origin:center;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card .home-briefing-value {
+ grid-area:value;color:var(--theme-ink);font-size:clamp(2rem,4vw,3.8rem);font-weight:580;line-height:1;letter-spacing:-.045em;
+ overflow-wrap:anywhere;min-width:0;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card p {
+ grid-area:desc;font-size:.81rem;line-height:1.5;color:var(--theme-ink);justify-self:end;margin:0;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card small {
+ grid-area:meta;border-top:1px solid #d1d6d4;padding-top:8px;color:var(--theme-muted);font-size:.73rem;margin:0;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-main {
+ min-width:0;padding:16px;background:var(--theme-paper);border:1px solid var(--theme-line);border-radius:20px;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-main .incoming-header {display:grid;gap:9px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-header h2 {font-size:1.15rem;font-weight:600}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-controls {justify-content:flex-start;gap:5px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board :is(.incoming-modes,.incoming-periods) {border-radius:10px;padding:2px;gap:2px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board :is(.incoming-modes,.incoming-periods) button {min-height:32px;padding:3px 8px;font-size:.74rem;border-radius:8px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-counts {display:flex;margin:14px 0 5px;max-width:none;gap:17px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-count {background:none;border:0;padding:0;min-width:0;border-radius:0}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-count strong {font-size:1.7rem;font-weight:600;margin:3px 0 2px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-count>span {font-size:.75rem}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-plot {min-height:0}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support {
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0;min-width:0;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card {
+ min-height:110px;padding:13px;border-radius:16px;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card:first-child {
+ --home-text:#f9fbfa;--home-muted:#d6dcdd;--home-accent:#e0e6e6;
+ background:#282f33;border-color:#282f33;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card:first-child .home-briefing-value {font-size:2rem;font-weight:600}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card h2 {font-size:.8rem;font-weight:600}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card :is(p,small) {font-size:.72rem}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .home-work-feed {
+ align-self:stretch;background:var(--theme-paper);border:1px solid var(--theme-line);border-radius:16px;padding:14px;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .home-work-feed ol {max-height:210px;overflow:auto}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-stores {
+ margin:10px 0 0;padding:13px;border:1px solid var(--theme-line);border-radius:16px;background:var(--theme-paper);
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-market-grid {gap:8px;margin:0}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-market {border:1px solid var(--theme-line);padding:10px;border-radius:12px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-footer {padding:7px 4px 0;margin-top:3px;border:0}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-footer[open] {background:var(--theme-paper)}
+@media(max-width:1060px) {
+ .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-workspace {grid-template-columns:minmax(0,1fr)}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card {min-height:280px}
+ .studio-dialogue-mark {height:175px}
+}
+@media(max-width:540px){
+ .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card {padding:12px;min-height:250px;gap:6px}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-main {padding:12px}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-controls {display:grid;grid-template-columns:minmax(0,1fr)}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board :is(.incoming-modes,.incoming-periods) button {flex:1;min-height:40px}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card {min-width:0;padding:10px}
+ .studio-dialogue-mark {height:140px}
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference) {
+ .studio-dialogue-mark {transition:transform 240ms cubic-bezier(.23,1,.32,1)}
+ .studio-hero-card:hover .studio-dialogue-mark {transform:translateY(-3px) rotate(2deg)}
+}
+
+/* The empty chat is an open canvas. Its existing controls keep their handlers,
+   but visually form a centered prompt island, just like the reference. */
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) {
+ display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+ background:transparent;border:0;box-shadow:none;padding:10px 14px;min-height:0;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome)>.section-title {
+ order:0;align-self:stretch;margin-bottom:auto;width:100%;padding-bottom:0;border:0;align-items:center;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome)>.section-title h1 {font-size:1.02rem;letter-spacing:-.01em;color:var(--theme-muted);font-weight:600}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome)>.section-title .eyebrow {display:none}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) :is(.chat-scroll,.welcome) {display:contents}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome .spark {
+ order:1;margin:0;display:grid;place-items:center;width:40px;height:40px;border-radius:13px;background:var(--theme-paper);color:var(--theme-accent);border:1px solid var(--theme-line);transform:none;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome h2 {
+ order:2;text-align:center;margin:0;font-size:clamp(1.6rem,3vw,2.3rem);line-height:1.15;letter-spacing:-.035em;font-weight:590;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome>p {
+ order:3;text-align:center;max-width:52ch;margin:0;color:var(--theme-muted);font-size:.83rem;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .composer {
+ order:4;width:min(100%,700px);padding:10px;border:1px solid var(--theme-line);border-radius:18px;
+ box-shadow:0 10px 24px #23282b13;background:var(--theme-paper);margin:8px 0 0;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .composer textarea {
+ background:transparent;border:0;min-height:74px;padding:8px;box-shadow:none;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .composer:focus-within {outline:2px solid var(--theme-focus);outline-offset:2px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome .suggestions {
+ order:5;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:min(100%,700px);max-width:700px;
+ gap:8px;margin:0;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .suggestions button {
+ background:var(--theme-paper);color:var(--theme-ink);border-color:var(--theme-line);border-radius:11px;min-height:42px;padding:8px 10px;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome .private-note {
+ order:6;text-align:center;margin:0;color:var(--theme-muted);font-size:.72rem;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome)>.composer-note {
+ order:7;margin-top:auto;text-align:center;color:var(--theme-muted);font-size:.7rem;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .context-panel {border-radius:18px}
+@media(max-width:760px){
+ .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) {padding:8px 3px;gap:8px;min-height:unset;height:auto;overflow:visible}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome)>.section-title {margin:0 0 10px}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome h2 {font-size:1.55rem}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome p {font-size:.8rem}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome .suggestions {grid-template-columns:1fr}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome)>.composer-note {margin:0}
+}
+
+.shell.experience-shell.workspace-design[data-appearance=studio] .body[data-section] .workspace-section-guide {
+ background:transparent;border:0;border-bottom:1px solid var(--theme-line);border-radius:0;
+}
+.studio-dialogue-mark {
+ object-fit:contain;filter:drop-shadow(0 10px 12px #313c4022);
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference) {
+ .studio-hero-card:hover .studio-dialogue-mark {transform:perspective(600px) translateY(-4px) rotateY(6deg) rotateX(-3deg)}
+}
+@media(max-width:760px){
+ .shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-switcher button {min-width:106px;flex:1 0 106px;gap:4px;padding:5px 6px}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-switcher .market-symbol {width:23px!important;height:23px!important}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-switcher .market-copy b {font-size:11.5px;line-height:1.15;word-break:normal;overflow-wrap:normal}
+}
+
+/* Studio settings/library read as a compact workbench, not an oversized form. */
+.shell.experience-shell.workspace-design[data-appearance=studio] .body[data-section="Настройки"] .settings-workspace {
+ max-width:1100px;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .settings-workspace .settings-navigation {
+ display:flex;flex-wrap:wrap;width:fit-content;max-width:100%;padding:4px;gap:4px;border-radius:12px;background:var(--theme-soft);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .settings-workspace .settings-navigation button {
+ flex:0 1 auto;padding:7px 10px;justify-content:center;min-height:36px;border-radius:8px;
+ background:transparent;color:var(--theme-ink);border:1px solid transparent;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .settings-workspace .settings-navigation button.is-active {
+ background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent);
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .settings-workspace[data-section] .card {
+ border:1px solid var(--theme-line);border-radius:16px;background:var(--theme-paper);padding:17px;box-shadow:none;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .settings-workspace :is(.settings-title-icon,.settings-card-icon,.sync-card-icon,.settings-role,.settings-scope),
+.shell.experience-shell.workspace-design[data-appearance=studio] .library-metric-top i {
+ background:var(--theme-soft);color:var(--theme-accent);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .settings-workspace .settings-intro {margin-bottom:10px;gap:10px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .settings-workspace .settings-title-icon {width:34px;height:34px;border-radius:10px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .settings-workspace .settings-intro h1 {font-size:1.75rem;color:var(--theme-ink);font-weight:620;letter-spacing:-.03em}
+.shell.experience-shell.workspace-design[data-appearance=studio] .settings-workspace :is(h2,h3,label,.settings-context>span,.settings-context>span:last-child) {color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body :is(.marketplace-sync-card,.library-metric,.task-row,.analytics-period) {background:var(--theme-paper);color:var(--theme-ink);border-color:var(--theme-line);box-shadow:none}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body :is(input:not([type=checkbox]):not([type=radio]),select,textarea):focus {border-color:var(--theme-focus);box-shadow:0 0 0 2px #395b6620}
+.shell.experience-shell.workspace-design[data-appearance=studio] .workspace-command-input input:focus {border:0;outline:none;box-shadow:none}
+@media(max-width:720px){
+ .shell.experience-shell.workspace-design[data-appearance=studio] .settings-workspace .settings-navigation {width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .settings-workspace .settings-navigation button {justify-content:flex-start;min-height:44px;padding:7px}
 }

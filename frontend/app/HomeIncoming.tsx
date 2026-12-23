@@ -96,9 +96,9 @@ export function TrafficPlot({buckets,period,mode}:{buckets:Bucket[];period:Perio
 
 function StoreArrow(){return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8h9m-3.5-3.5L12 8l-3.5 3.5"/></svg>}
 
-export default function HomeIncoming({refreshToken,busy,onOpenStore,decision,onApproval,owner,feedScope,onHistory}:{
+export default function HomeIncoming({refreshToken,busy,onOpenStore,decision,onApproval,owner,feedScope,onHistory,studio=false}:{
  refreshToken:number;busy:boolean;onOpenStore:(storeId:string,kind:'reviews'|'questions',answered:boolean)=>void;
- decision:HomeDecision;onApproval:()=>void;owner:boolean;feedScope:string;onHistory:()=>void;
+ decision:HomeDecision;onApproval:()=>void;owner:boolean;feedScope:string;onHistory:()=>void;studio?:boolean;
 }){
  const [period,setPeriod]=useState<Period>('today');
  const [mode,setMode]=useState<Mode>('incoming');
@@ -142,25 +142,30 @@ export default function HomeIncoming({refreshToken,busy,onOpenStore,decision,onA
  const error=failed===key;
  const chartPeriod=({today:'сегодня',week:'7 дней',month:'30 дней'})[period];
  const updateState=data?(error?'Последний доступный расчёт':'График: '+chartPeriod+(mode==='answered'?' · отвеченные':' · входящие')):error?'График временно недоступен':'Загружаем график';
+ const todayState=today?(dayFailed?'stale':'ready'):(dayFailed||results[dayKey]?'unavailable':'loading');
+ const briefing={today,todayState,decision,updatedAt:data?.updated_at,updateState,onApproval} as const;
  return <>
-  <HomeBriefing today={today} todayState={today?(dayFailed?'stale':'ready'):(dayFailed||results[dayKey]?'unavailable':'loading')} decision={decision} updatedAt={data?.updated_at} updateState={updateState} onApproval={onApproval}/>
+  {!studio&&<HomeBriefing {...briefing}/>}
   <IncomingActivityView period={period} mode={mode} data={data} displayStores={displayStores} busy={busy} error={error}
+   studioHero={studio?<HomeBriefing {...briefing} layout="hero"/>:undefined}
+   studioSummary={studio?<HomeBriefing {...briefing} layout="support"/>:undefined}
    feed={<HomeWorkFeed key={feedScope} refreshToken={refreshToken} owner={owner} onHistory={onHistory}/>}
    onPeriod={value=>{setPeriod(value);setFailed('')}} onMode={value=>{setMode(value);setFailed('')}} onRetry={()=>{setFailed('');setRevision(value=>value+1)}} onOpenStore={onOpenStore}/>
  </>;
 }
 // The same presentation renders live data and isolated browser regression fixtures.
 // Loading/error states never borrow counts from another time period or mode.
-export function IncomingActivityView({period,mode,data,displayStores,busy,error,feed,onPeriod,onMode,onRetry,onOpenStore}:{
- period:Period;mode:Mode;data:Incoming|null;displayStores:StoreActivity[];busy:boolean;error:boolean;feed?:ReactNode;
+export function IncomingActivityView({period,mode,data,displayStores,busy,error,feed,studioHero,studioSummary,onPeriod,onMode,onRetry,onOpenStore}:{
+ period:Period;mode:Mode;data:Incoming|null;displayStores:StoreActivity[];busy:boolean;error:boolean;feed?:ReactNode;studioHero?:ReactNode;studioSummary?:ReactNode;
  onPeriod:(value:Period)=>void;onMode:(value:Mode)=>void;onRetry:()=>void;
  onOpenStore:(storeId:string,kind:'reviews'|'questions',answered:boolean)=>void;
 }){
  const answered=mode==='answered';
  const key=period+':'+mode;
  const empty=data&&data.totals.reviews===0&&data.totals.questions===0;
- return <section className="home-incoming" data-mode={mode} aria-labelledby="incoming-heading" aria-busy={!data&&!error}>
+ return <section className={'home-incoming'+(studioHero?' studio-board':'')} data-mode={mode} aria-labelledby="incoming-heading" aria-busy={!data&&!error}>
   <div className="incoming-workspace">
+  {studioHero}
   <div className="incoming-main">
   <div className="incoming-header">
    <div className="incoming-heading-copy"><h2 id="incoming-heading">{answered?'Отвеченные обращения':'Входящие обращения'}</h2><p>{period==='today'?'По часам · время Москвы':'По дням · время Москвы'}{' · все маркетплейсы'}{answered?' · по подтверждению публикации':''}</p></div>
@@ -190,6 +195,7 @@ export function IncomingActivityView({period,mode,data,displayStores,busy,error,
    <button type="button" onClick={onRetry}>Повторить</button></p>}
   {data?<TrafficPlot key={key} buckets={data.buckets} period={period} mode={mode}/>:<div className="incoming-loading" role="status">{error?<span className="incoming-error">График временно недоступен. <button type="button" onClick={onRetry}>Повторить</button></span>:answered?'Загружаем публикации…':'Загружаем обращения…'}</div>}
   </div>
+  {studioSummary}
   {feed}
   </div>
   {displayStores.length>0&&<section className="incoming-stores" aria-labelledby="incoming-stores-heading" aria-busy={!data&&!error}>

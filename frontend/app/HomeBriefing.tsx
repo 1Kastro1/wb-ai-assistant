@@ -3,6 +3,7 @@ import {useEffect,useState} from 'react';
 import {api} from './client';
 import {createBackgroundPoller} from './background-work.mjs';
 import {recentWork} from './home-briefing.mjs';
+import StudioDialogueMark from './StudioDialogueMark';
 
 const number=new Intl.NumberFormat('ru-RU');
 const moscowTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'});
@@ -14,30 +15,33 @@ function CardIcon({kind}:{kind:'incoming'|'decision'|'time'}){
  </svg>;
 }
 export type HomeDecision={count:number|null;scope:string;owner:boolean;limited:boolean;stale:boolean};
-export function HomeBriefing({today,todayState,decision,updatedAt,updateState,onApproval}:{
- today:{reviews:number;questions:number}|null;todayState:'loading'|'unavailable'|'stale'|'ready';decision:HomeDecision;updatedAt?:string;updateState:string;onApproval:()=>void;
+export function HomeBriefing({today,todayState,decision,updatedAt,updateState,onApproval,layout='all'}:{
+ today:{reviews:number;questions:number}|null;todayState:'loading'|'unavailable'|'stale'|'ready';decision:HomeDecision;updatedAt?:string;updateState:string;onApproval:()=>void;layout?:'all'|'hero'|'support';
 }){
  const canOpen=decision.count!==null&&decision.count>0&&!decision.stale;
- return <section className="home-briefing" aria-label="Что важно сейчас">
-  <article className="home-briefing-card">
+ const incoming=<article className={'home-briefing-card'+(layout==='hero'?' studio-hero-card':'')}>
+   {layout==='hero'&&<StudioDialogueMark/>}
    <h2><CardIcon kind="incoming"/>Новые отзывы и вопросы</h2>
    <div className="home-briefing-value">{today?number.format(today.reviews+today.questions):'—'}</div>
    <p>{today?`Отзывы: ${number.format(today.reviews)} · Вопросы: ${number.format(today.questions)}`:todayState==='loading'?'Загружаем обращения':'Нет свежих данных'}</p>
    <small>{todayState==='stale'?'Последняя доступная сводка · ':''}Созданы сегодня, МСК · все магазины</small>
-  </article>
-  <article className="home-briefing-card">
+  </article>;
+ const waiting=<article className="home-briefing-card">
    <h2><CardIcon kind="decision"/>Ждут решения</h2>
    <div className="home-briefing-value">{decision.count===null?'—':number.format(decision.count)+(decision.limited?'+':'')}</div>
    <p>{decision.count===null?'Очередь ещё не загружена':decision.stale?'Последняя доступная очередь':'На подтверждении в доступной очереди'}</p>
    <small>{decision.scope}{decision.owner?'':' · публикации'}{decision.limited?' · выборка ограничена':''}</small>
    {canOpen&&<button type="button" className="home-briefing-link" onClick={onApproval}>Открыть подтверждения <span aria-hidden="true">›</span></button>}
-  </article>
-  <article className="home-briefing-card">
+  </article>;
+ const updated=<article className="home-briefing-card">
    <h2><CardIcon kind="time"/>Последнее обновление</h2>
    <div className="home-briefing-value">{validTime(updatedAt)?<time dateTime={updatedAt}>{moscowTime.format(new Date(updatedAt!))}<span> МСК</span></time>:'—'}</div>
    <p>{validTime(updatedAt)?`${moscowDate.format(new Date(updatedAt!))} · ${updateState}`:updateState}</p>
    <small>Расчёт графика из локальной базы</small>
-  </article>
+  </article>;
+ if(layout==='hero')return incoming;
+ return <section className={'home-briefing'+(layout==='support'?' studio-briefing-support':'')} aria-label="Что важно сейчас">
+  {layout==='all'&&incoming}{waiting}{updated}
  </section>;
 }
 export function HomeWorkFeed({refreshToken,owner,onHistory}:{refreshToken:number;owner:boolean;onHistory:()=>void}){
