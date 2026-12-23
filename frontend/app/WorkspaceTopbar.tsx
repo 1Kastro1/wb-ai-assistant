@@ -63,7 +63,7 @@ export default function WorkspaceTopbar({page,activeStore,approver,requestCount,
    {safeMode&&mode.label!=='Отправка заблокирована'&&<span className="pill">Отправка заблокирована</span>}
  </>;
  return <header className={"workspace-header experience-topbar"+(reviews?" review-operations-topbar"+(reviewTools?" compact-review-topbar":""):"")}>
-  {reviews?<div className="workspace-location review-store-location">{glassAppearance&&<GlassMobileMenuTrigger/>}
+  {reviews?<div className="workspace-location review-store-location">
    {selectedStore&&<div className="review-topbar-store" title={selectedStore.name}>
     {marketplace&&<span className="review-topbar-store-mark" role="img" data-marketplace={selectedStore.provider} aria-label={marketplace.name}>{marketplace.mark}</span>}
     <span className="review-topbar-store-name">{selectedStore.name}</span>
@@ -76,7 +76,7 @@ export default function WorkspaceTopbar({page,activeStore,approver,requestCount,
    <button type="button" aria-pressed={!reviewSections.complaints} onClick={()=>reviewSections.onChange(false)}>Отзывы</button>
    <button type="button" aria-pressed={reviewSections.complaints} onClick={()=>reviewSections.onChange(true)}>Мои жалобы</button>
   </div>:<b className="review-topbar-section review-topbar-section-single">Отзывы</b>)}
-  {reviews&&reviewTools&&<>{reviewTools.search&&<div className="review-topbar-search">{reviewTools.search}</div>}<div className="review-mobile-store">{reviewTools.storePicker}</div><nav className="review-mobile-section" aria-label="Разделы приложения">{reviewTools.sectionPicker}</nav></>}
+  {reviews&&reviewTools&&<>{reviewTools.search&&<div className="review-topbar-search">{reviewTools.search}</div>}<div className="review-mobile-store">{glassAppearance&&<GlassMobileMenuTrigger/>}{reviewTools.storePicker}</div><nav className="review-mobile-section" aria-label="Разделы приложения">{reviewTools.sectionPicker}</nav></>}
   <div className="header-status">
    {reviews&&reviewTools?<span className={'pill publication-mode compact-review-mode is-'+mode.tone} role="status">{mode.label}</span>:statusControls}
    {reviews&&reviewTools&&<details className="review-tools-menu" ref={reviewMenu} onToggle={event=>{if(event.currentTarget.open)setOpen(false)}} onKeyDown={event=>{if(event.key==='Escape'&&event.currentTarget.open){event.preventDefault();event.stopPropagation();event.currentTarget.open=false;reviewMenuToggle.current?.focus();}}}>

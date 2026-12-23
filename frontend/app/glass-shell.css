@@ -146,3 +146,15 @@
   position:sticky;bottom:0;z-index:3;flex:none;margin-top:auto;border-radius:12px;background:rgb(var(--rail-paper)/.96);
  }
 }
+@media(max-width:900px){
+ .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio] .compact-review-topbar .review-mobile-store {
+  display:flex;align-items:center;gap:4px;min-width:0;
+ }
+ .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio] .compact-review-topbar .review-mobile-store>select {flex:1;min-width:0;width:0}
+ .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio] .compact-review-topbar .glass-mobile-menu-trigger {width:34px;min-width:34px;height:40px}
+}
+@media(min-width:901px){
+ .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio]>.sidebar:has(.workbench-nav-disclosure[aria-expanded=true]) .sidebar-brand-row {
+  position:sticky;top:0;z-index:4;border-radius:12px;background:rgb(var(--rail-paper)/.88);
+ }
+}
