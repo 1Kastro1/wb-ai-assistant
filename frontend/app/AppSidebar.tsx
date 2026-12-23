@@ -102,11 +102,15 @@ export default function AppSidebar({user,stores,page,nav,pending,unread,busy,log
   function placeProfilePanel(){
     const anchor=profileTrigger.current,panel=profilePanel.current;
     if(!anchor||!panel||!profile.current?.open)return;
-    if(rail.current?.dataset.drawerOpen==='true'){
-      // In the drawer the sticky account row is the containing block. Use its
-      // local coordinates rather than viewport offsets inside a scrolling rail.
-      profile.current.dataset.placement='above';
+    if(rail.current?.closest('[data-glass-theme]')){
+      // Glass rails always reserve a row below the trigger, even when closed.
+      profile.current.dataset.placement='below';
       for(const prop of ['left','top','width','max-height','visibility'])panel.style.removeProperty(prop);
+      if(rail.current.classList.contains('is-collapsed')){
+        const rect=anchor.getBoundingClientRect();
+        panel.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-212))+'px';
+        panel.style.top=(rect.bottom+2)+'px';
+      }
       return;
     }
     const rect=anchor.getBoundingClientRect(),edge=8;

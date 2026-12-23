@@ -184,3 +184,11 @@
  & .preview-table {max-width:100%;overflow:auto}
  & .catalog-upload a {color:var(--theme-accent);text-decoration:underline;text-underline-offset:2px}
 }
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Товары"] .catalog-view-tools {
+ & .catalog-inline-search {display:flex;flex:1 1 270px;align-items:center;gap:8px;min-width:0}
+ & .catalog-inline-search input {flex:1 1 120px;width:auto;min-width:0;border-radius:12px}
+ & .catalog-inline-search button {flex:none}
+}
+@media(max-width:700px){
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Товары"] .catalog-view-tools .catalog-inline-search {order:3;flex:1 1 100%}
+}

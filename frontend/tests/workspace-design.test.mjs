@@ -42,3 +42,12 @@ test('products expose only cross-catalog upload and uploaded catalog management 
  assert.match(upload,/\/enabled/);
  assert.doesNotMatch(upload,/fitment\/(?:internet|uniqom|questions)|products\/knowledge/);
 });
+
+test('catalog search is beside sorting and stale workspace loads cannot overwrite a new product result',()=>{
+ const page=read('page.tsx'),library=read('ProductLibrary.tsx');
+ assert.match(page,/<ProductLibrary[^\n]+search=\{<div className="catalog-inline-search">/);
+ assert.equal((page.match(/aria-label="Поиск товаров, в том числе по артикулу производителя"/g)||[]).length,1);
+ assert.match(library,/<\/select><\/label>\{search\}<div className="segmented"/);
+ assert.match(page,/productRequest===productSearchRequest\.current&&productScope===visibleScope\.current/);
+ assert.match(page,/useState\('name'\)/);
+});

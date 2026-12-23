@@ -312,3 +312,16 @@ def test_product_sort_is_server_side_before_pagination(client, seeded):
     assert client.get('/products/page',params={'sort':'article','limit':1,'offset':1}).json()['items'][0]['id']=='p1'
     assert client.get('/products/page',params={'sort':'name-desc','limit':1}).json()['items'][0]['id']=='p1'
     assert client.get('/products/page',params={'sort':'fake'}).status_code==422
+
+def test_product_sort_ignores_russian_case_before_pagination(client, seeded):
+    from app.db import Product, Session
+    with Session() as db:
+        db.get(Product,'p1').name='яблоко'
+        db.get(Product,'p2').name='Арбуз'
+        db.get(Product,'p1').part_number='a-2'
+        db.get(Product,'p2').part_number='B-1'
+        db.commit()
+    assert client.get('/products/page',params={'sort':'name','limit':1}).json()['items'][0]['id']=='p2'
+    assert client.get('/products/page',params={'sort':'name-desc','limit':1}).json()['items'][0]['id']=='p1'
+    assert client.get('/products/page',params={'sort':'article','limit':1}).json()['items'][0]['id']=='p1'
+    assert client.get('/products/page',params={'sort':'article','limit':1,'offset':1}).json()['items'][0]['id']=='p2'
