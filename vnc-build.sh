@@ -6,9 +6,9 @@ trap 'rc=$?; echo "BUILD FAILED (line $LINENO, exit $rc). Site not switched." >&
 cd /srv/wb-ai-assistant
 exec 8>/var/lock/wb-assistant-update.lock
 flock -n 8 || { echo 'STOP: another update/backup is running'; exit 1; }
-release=fc32fa3cb9b87979e4c9a2a88ab186280017ecba
-old=75159e979f19812dc9d2e8ee9e741c5e32e359cd
-tag=candidate-fc32fa3cb9b8
+release=49299233496c5f352ad710874d5450f6df867680
+old=fc32fa3cb9b87979e4c9a2a88ab186280017ecba
+tag=candidate-49299233496c
 api=wb-ai-assistant-backend
 web=wb-ai-assistant-frontend
 
