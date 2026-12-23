@@ -66,6 +66,8 @@ import './review-workbench.css';
 import './workspace-interaction.css';
 import './review-compact.css';
 import './appearance-presets.css';
+import './studio-shell.css';
+import StudioChatCanvas from './StudioChatCanvas';
 import './penalty-artifacts.css';
 import ScopeField from './ScopeField';
 import AccessEditor from './AccessEditor';
@@ -578,17 +580,128 @@ export default function App() {
   if (currentUser.must_change_password) return <main className="login"><div className="login-card"><LogoutButton pending={loggingOut} onLogout={()=>void logoutAccount()}/><div className="mark">М<span>·</span></div><p className="eyebrow">БЕЗОПАСНОСТЬ АККАУНТА</p><h1>Замените временный пароль</h1><p className="muted">{currentUser.display_name}, придумайте личный пароль. После замены потребуется войти ещё раз.</p><form onSubmit={e=>{e.preventDefault();run(async()=>{if(newPassword!==newPasswordConfirmation)throw new Error('Новые пароли не совпадают');await api('/auth/password','POST',{current_password:currentPassword,new_password:newPassword});setCsrf('');setLogged(false);setCurrentUser({});setCurrentPassword('');setNewPassword('');setNewPasswordConfirmation('');});}}><label>Временный пароль<input type="password" minLength={1} autoComplete="current-password" value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)} required autoFocus/></label><label>Новый пароль<input type="password" minLength={12} autoComplete="new-password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} required/></label><label>Повторите новый пароль<input type="password" minLength={12} autoComplete="new-password" value={newPasswordConfirmation} onChange={e=>setNewPasswordConfirmation(e.target.value)} required/></label><button className="primary" disabled={busy||newPassword.length<12}>Сохранить новый пароль →</button></form>{error&&<div className="error">{error}</div>}<small>Пароль должен содержать не менее 12 символов.</small></div></main>;
 
   return <div className="shell experience-shell workspace-design" data-appearance={appearance}><WorkspaceBackdrop/>{appearanceOpen&&<AppearanceSettings value={appearance} onChange={changeAppearance} onClose={closeAppearance}/>}<WorkspaceTransition section={page} store={stores.active||''} loading={sectionLoading}/>{commandOpen&&appearance==='studio'&&<WorkspaceCommandPalette nav={nav} role={currentUser.role} section={page} onSelect={chooseWorkspacePage} onClose={closeCommand}/>}
-    <AppSidebar user={currentUser} stores={stores} page={page} nav={nav.filter(([,name])=>name!=='Сторнирование штрафов'||currentUser.role==='owner')} pending={pending} unread={notifications.unread??0} busy={busy} loggingOut={loggingOut} onPage={chooseWorkspacePage} onStore={chooseWorkspaceStore} onLogout={()=>void logoutAccount()}/>
+    <AppSidebar onCommand={appearance==='studio'?openCommand:undefined} user={currentUser} stores={stores} page={page} nav={nav.filter(([,name])=>name!=='Сторнирование штрафов'||currentUser.role==='owner')} pending={pending} unread={notifications.unread??0} busy={busy} loggingOut={loggingOut} onPage={chooseWorkspacePage} onStore={chooseWorkspaceStore} onLogout={()=>void logoutAccount()}/>
     <main className={"main "+(sectionLoading?"is-section-loading":"")}><WorkspaceTopbar page={page} activeStore={stores.active} onAppearance={openAppearance} onCommand={appearance==='studio'?openCommand:undefined} reviewTools={page==='Отзывы'?{storePicker:<select aria-label="Выбрать магазин" title={activeStore.name} value={stores.active||''} disabled={busy||!(stores.items||[]).length} onChange={event=>chooseWorkspaceStore(event.target.value)}>{!stores.active&&<option value="">Нет магазина</option>}{(stores.items||[]).map((store:Row)=><option key={store.id} value={store.id}>{store.name}</option>)}</select>,sectionPicker:<WorkspaceSectionPicker nav={nav} role={currentUser.role} page={page} unread={notifications.unread??0} onPage={chooseWorkspacePage}/>,search:activeStore.provider==='wb'&&canManageStore&&showReviewComplaints?undefined:<><input aria-label="Поиск по отзывам" placeholder="Текст, товар или бренд" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')run(()=>findReviews())}}/><ActionButton label="Найти" pendingLabel="Ищем…" successLabel="Найдено" disabled={busy} onAction={()=>runWithResult(()=>findReviews())}/></>,state:<ReviewHeader compact publicationState={feedbackPublication('reviews')} automation={reviewAutomation} assistantEnabled={assistantEnabled} canManage={canManageStore} loading={reviewLoading||sectionLoading} count={reviews.length} total={sectionLoading&&!reviews.length?null:reviewPage.total??null}/>,logout:()=>void logoutAccount(),loggingOut}:undefined} reviewSections={page==='Отзывы'&&activeStore.provider==='wb'&&canManageStore?{complaints:showReviewComplaints,onChange:setShowReviewComplaints}:undefined} approver={isRegistrationApprover} requestCount={registrationRequests.length} registrationError={registrationError} pending={pending} assistantEnabled={assistantEnabled} busy={busy} unread={notifications.unread??0} notifications={notifications} stores={stores.items||[]} notificationError={notificationError} testMode={security.test_mode===true} safeMode={security.safe_mode===true} modeKnown={currentUser.role==='owner'&&resourceTimes.security?.stale===false} realPublishEnabled={security.real_publish_enabled===true} onTeam={()=>{setPage('Настройки');setSettingsTab('team')}} onApproval={()=>setApprovalOpen(true)} onPreview={()=>notificationPoller.current?.wake()} onNotifications={()=>setPage('Уведомления')}/>
       {busy && <div className="progress" role="status">Выполняем действие…</div>}{error && <div className="error alert" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}{notice && <div className="workspace-toast" role="status">{notice}<button aria-label="Закрыть уведомление" onClick={()=>setNotice('')}>×</button></div>}
       <div className="body" data-section={page} data-settings-tab={page==='Настройки'?settingsTab:undefined}>{sectionLoading&&<SectionSkeleton title={page==='Память'?'Правила ответов':page}/>}{sectionError&&<div className="generation-notice" role="status">{sectionError}<button onClick={()=>run(()=>refresh())}>Повторить загрузку</button></div>}
       <WorkspaceSectionGuide page={page}/>
       {!assistantEnabled && ['Ассистент','Отзывы','Вопросы'].includes(page) && <section className="card" role="status"><h3>Подготовка ответов выключена</h3><p>Ассистент отключён владельцем. Генерация сейчас не выполняется.</p>{currentUser.role==='owner'?<button className="primary" disabled={busy} aria-busy={busy} onClick={()=>run(toggleAssistant)}>Включить ассистента</button>:<p className="muted">Владелец может включить его в настройках автоматизации.</p>}</section>}
 
-      {page === 'Ассистент' && <div className="assistant-layout"><section className="chat"><div className="section-title"><div><p className="eyebrow">ПОМОЩНИК ВАШЕЙ КОМАНДЫ</p><h1>Ассистент маркетплейсов</h1></div><div className="button-row"><button className="subtle" onClick={() => {setConversation(null); setMessages([]); setContext({});}}>＋ Новый разговор</button></div></div><div className="chat-scroll">{!assistantEnabled&&<div className="notice"><b>Ассистент отключён владельцем.</b> Чат, голос и генерация новых ответов приостановлены.</div>}{messages.length === 0 ? <div className="welcome"><div className="spark">✦</div><h2>С чего начнём сегодня?</h2><p>Помогу разобраться с отзывами и вопросами покупателей,<br/>подготовить точные и дружелюбные ответы.</p><div className="suggestions">{['Что сегодня требует внимания?', 'Покажи отзывы без ответа', 'Покажи пять негативных отзывов', 'Какие ответы ждут подтверждения?'].map((t, i) => <button key={t} disabled={busy||!assistantEnabled} onClick={() => send(t)}><span>{<AppIcon name={['История действий','Отзывы','filters','check'][i]}/>}</span>{t}<b><AppIcon name="arrow-up-right"/></b></button>)}</div><div className="private-note">⛨ Переписка хранится в общей базе приложения.</div></div> : messages.map((m, i) => <div key={i} className={'message ' + m.role}><div className="message-avatar">{m.role === 'assistant' ? '✦' : 'М'}</div><div className="message-content"><b>{m.role === 'assistant' ? 'Ассистент' : 'Вы'}</b><p>{m.text}</p>{m.role==='assistant'&&<button className="speak-message" disabled={!assistantEnabled||!voice.tts||voiceBusy} onClick={()=>speakText(m.text)}>🔊 Озвучить</button>}</div></div>)}{context.last_result_ids?.length > 0 && <button className="inline-action" onClick={openReviews}>Открыть найденные отзывы ({context.last_result_ids.length}) →</button>}</div><form className="composer" onSubmit={e => {e.preventDefault(); send();}}><textarea disabled={!assistantEnabled} placeholder={assistantEnabled?"Напишите, что нужно сделать…":"Ассистент отключён"} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => {if(e.key === 'Enter' && !e.shiftKey) {e.preventDefault(); if(!busy) send();}}} /><div><small>{recording?'Говорите — я слушаю…':voiceBusy?'Ассистент говорит…':wakeAwake?'Диалог активен · я слушаю':wakeEnabled?'Микрофон активен · скажите «Брат»':ai.available===true ? `${ai.selected} · на сервере приложения` : ai.available===false?'AI на сервере недоступен':'Проверяем готовность AI…'}<span className={'dot '+(recording?'recording':'')} /></small><div className="composer-actions"><button type="button" className={'voice-toggle '+(voiceEnabled?'active':'')} disabled={!assistantEnabled||!voice.tts} onClick={toggleVoice} aria-label={voiceEnabled?'Выключить озвучивание':'Включить озвучивание'}><AppIcon name={voiceEnabled?'speaker':'speaker-off'}/></button><button type="button" className={'microphone '+(recording?'active':'')} disabled={!assistantEnabled||busy||voiceBusy||!voice.stt||wakeEnabled} onClick={recording?stopRecording:startRecording} aria-label={recording?'Остановить запись':'Говорить с ассистентом'}><AppIcon name={recording?'stop':'microphone'}/></button><button className="send" disabled={!assistantEnabled||busy || !input.trim()} aria-label="Отправить сообщение"><AppIcon name="arrow-up"/></button></div></div></form><small className="composer-note">{wakeEnabled?'Скажите «Брат». После ответа продолжайте разговор без повторения ключевого слова.':'Разрешите микрофон в браузере и обновите страницу для голосовой активации.'}</small></section><aside className="context-panel"><p className="eyebrow">КОНТЕКСТ МАГАЗИНА</p><h3>На вашем контроле</h3><div className="context-stat"><span>Без ответа</span><b>{stats.unanswered ?? '—'}</b></div><div className="context-stat"><span>Вопросы без ответа</span><b>{questionStats.unanswered ?? '—'}</b></div><div className="context-stat"><span>Ручная проверка</span><b className="orange">{stats.manual ?? '—'}</b></div><div className="context-stat"><span>Черновики</span><b>{stats.drafts ?? '—'}</b></div><button className="subtle full" onClick={() => setPage('Главная')}>Открыть обзор →</button><hr/><div className="context-note"><span>⛨</span><b>Решения остаются за вами</b><p>{publicationModeText(security,activeStore.publication_state)}</p></div><hr/><details className="conversation-history"><summary>История разговоров ({conversations.length})</summary>{conversations.length ? conversations.map(c => <div className="conversation" key={c.id}><button onClick={() => run(async () => {setConversation(c.id); setMessages(await api('/conversations/' + c.id)); setContext(c.context);})}>{c.title}</button><button aria-label="Переименовать разговор" onClick={async()=>{const title=await askText('Название разговора',c.title);if(title)run(async()=>{await api('/conversations/'+c.id,'PATCH',{title});await refresh();});}}>✎</button><button aria-label="Удалить разговор" onClick={() => run(async () => {await api('/conversations/' + c.id, 'DELETE'); if(conversation === c.id){setConversation(null);setMessages([]);} await refresh();})}>×</button></div>) : <p className="muted">Здесь появятся ваши разговоры.</p>}</details></aside></div>}
+      {page === 'Ассистент' && (() => {
+        const studio = appearance === 'studio';
+        const newConversation = () => {setConversation(null);setMessages([]);setContext({});};
+        const notice = !assistantEnabled&&<div className="notice">
+          <b>Ассистент отключён владельцем.</b> Чат, голос и генерация новых ответов приостановлены.
+        </div>;
+        const intro = <>
+          <div className="spark">{studio?<AppIcon name="Ассистент"/>:'✦'}</div>
+          <h2>С чего начнём сегодня?</h2>
+          <p>Помогу разобраться с отзывами и вопросами покупателей,{studio?' ':<br/>}подготовить точные и дружелюбные ответы.</p>
+        </>;
+        const prompts = [
+          {text:'Что сегодня требует внимания?', icon:studio?'Аналитика':'История действий'},
+          {text:'Покажи отзывы без ответа', icon:'Отзывы'},
+          {text:'Покажи пять негативных отзывов', icon:'filters'},
+          {text:'Какие ответы ждут подтверждения?', icon:studio?'Очередь ответов':'check'},
+        ];
+        const suggestions = <div className="suggestions">
+          {prompts.map(({text,icon})=><button key={text} disabled={busy||!assistantEnabled} onClick={()=>send(text)}>
+            <span><AppIcon name={icon}/></span>
+            {studio?<span className="suggestion-label">{text}</span>:text}
+            <b><AppIcon name="arrow-up-right"/></b>
+          </button>)}
+        </div>;
+        const privacyNote = <div className="private-note">
+          {studio?<AppIcon name="shield"/>:'⛨ '}Переписка хранится в общей базе приложения.
+        </div>;
+        const foundReviews = context.last_result_ids?.length > 0 && <button className="inline-action" onClick={openReviews}>
+          Открыть найденные отзывы ({context.last_result_ids.length}) →
+        </button>;
+        const conversationBody = messages.map((m,i)=><div key={i} className={'message '+m.role}>
+          <div className="message-avatar">{m.role==='assistant'?(studio?<AppIcon name="Ассистент"/>:'✦'):'М'}</div>
+          <div className="message-content">
+            <b>{m.role==='assistant'?'Ассистент':'Вы'}</b><p>{m.text}</p>
+            {m.role==='assistant'&&<button className="speak-message" disabled={!assistantEnabled||!voice.tts||voiceBusy} onClick={()=>speakText(m.text)}>
+              {studio?<AppIcon name="speaker"/>:'🔊'} Озвучить
+            </button>}
+          </div>
+        </div>);
+        const composer = <form className="composer" onSubmit={e=>{e.preventDefault();send();}}>
+          <textarea aria-label="Сообщение ассистенту" disabled={!assistantEnabled}
+            placeholder={assistantEnabled?'Напишите, что нужно сделать…':'Ассистент отключён'}
+            value={input} onChange={e=>setInput(e.target.value)}
+            onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!busy)send();}}}
+          />
+          <div>
+            <small>{recording?'Говорите — я слушаю…':voiceBusy?'Ассистент говорит…':wakeAwake?'Диалог активен · я слушаю':wakeEnabled?'Микрофон активен · скажите «Брат»':ai.available===true?`${ai.selected} · на сервере приложения`:ai.available===false?'AI на сервере недоступен':'Проверяем готовность AI…'}
+              <span className={'dot '+(recording?'recording':'')}/>
+            </small>
+            <div className="composer-actions">
+              <button type="button" className={'voice-toggle '+(voiceEnabled?'active':'')} disabled={!assistantEnabled||!voice.tts}
+                onClick={toggleVoice} aria-label={voiceEnabled?'Выключить озвучивание':'Включить озвучивание'}>
+                <AppIcon name={voiceEnabled?'speaker':'speaker-off'}/>
+              </button>
+              <button type="button" className={'microphone '+(recording?'active':'')} disabled={!assistantEnabled||busy||voiceBusy||!voice.stt||wakeEnabled}
+                onClick={recording?stopRecording:startRecording} aria-label={recording?'Остановить запись':'Говорить с ассистентом'}>
+                <AppIcon name={recording?'stop':'microphone'}/>
+              </button>
+              <button className="send" disabled={!assistantEnabled||busy||!input.trim()} aria-label="Отправить сообщение">
+                <AppIcon name="arrow-up"/>
+              </button>
+            </div>
+          </div>
+        </form>;
+        const footer = <small className="composer-note">
+          {wakeEnabled?'Скажите «Брат». После ответа продолжайте разговор без повторения ключевого слова.':'Разрешите микрофон в браузере и обновите страницу для голосовой активации.'}
+        </small>;
+        const storeContext = <>
+          <p className="eyebrow">КОНТЕКСТ МАГАЗИНА</p><h3>На вашем контроле</h3>
+          <div className="context-stat"><span>Без ответа</span><b>{stats.unanswered??'—'}</b></div>
+          <div className="context-stat"><span>Вопросы без ответа</span><b>{questionStats.unanswered??'—'}</b></div>
+          <div className="context-stat"><span>Ручная проверка</span><b className="orange">{stats.manual??'—'}</b></div>
+          <div className="context-stat"><span>Черновики</span><b>{stats.drafts??'—'}</b></div>
+          <button className="subtle full" onClick={()=>setPage('Главная')}>Открыть обзор →</button>
+          <hr/>
+          <div className="context-note">
+            <span>{studio?<AppIcon name="shield"/>:'⛨'}</span><b>Решения остаются за вами</b>
+            <p>{publicationModeText(security,activeStore.publication_state)}</p>
+          </div>
+          <hr/>
+          <details className="conversation-history">
+            <summary>История разговоров ({conversations.length})</summary>
+            {conversations.length?conversations.map(c=><div className="conversation" key={c.id}>
+              <button onClick={()=>run(async()=>{setConversation(c.id);setMessages(await api('/conversations/'+c.id));setContext(c.context);})}>{c.title}</button>
+              <button aria-label="Переименовать разговор" onClick={async()=>{const title=await askText('Название разговора',c.title);if(title)run(async()=>{await api('/conversations/'+c.id,'PATCH',{title});await refresh();});}}>✎</button>
+              <button aria-label="Удалить разговор" onClick={()=>run(async()=>{await api('/conversations/'+c.id,'DELETE');if(conversation===c.id){setConversation(null);setMessages([]);}await refresh();})}>×</button>
+            </div>):<p className="muted">Здесь появятся ваши разговоры.</p>}
+          </details>
+        </>;
+
+        if(studio)return <StudioChatCanvas
+          empty={messages.length===0} onNewConversation={newConversation}
+          storeContext={storeContext} notice={notice} intro={intro} suggestions={suggestions}
+          privacyNote={privacyNote} conversation={conversationBody} results={foundReviews} composer={composer} footer={footer}
+        />;
+
+        return <div className="assistant-layout">
+          <section className="chat">
+            <div className="section-title">
+              <div><p className="eyebrow">ПОМОЩНИК ВАШЕЙ КОМАНДЫ</p><h1>Ассистент маркетплейсов</h1></div>
+              <div className="button-row"><button className="subtle" onClick={newConversation}>＋ Новый разговор</button></div>
+            </div>
+            <div className="chat-scroll">
+              {notice}
+              {messages.length===0?<div className="welcome">{intro}{suggestions}{privacyNote}</div>:conversationBody}
+              {foundReviews}
+            </div>
+            {composer}{footer}
+          </section>
+          <aside className="context-panel">{storeContext}</aside>
+        </div>;
+      })()}
 
       {page === 'Главная' && <section className="home-dashboard">
-        <HomeWelcome busy={busy} onRefresh={()=>runWithResult(async()=>{setHomeChartRefresh(value=>value+1);await refresh()})}/>
+        <HomeWelcome studio={appearance==='studio'} busy={busy} onRefresh={()=>runWithResult(async()=>{setHomeChartRefresh(value=>value+1);await refresh()})}/>
         <HomeIncoming key={currentUser.id} refreshToken={homeChartRefresh} busy={busy} studio={appearance==='studio'}
           decision={{count:resourceTimes.actions?(currentUser.role==='owner'||stores.active?pending:null):null,scope:currentUser.role==='owner'?'Все магазины и правила':activeStore.name,owner:currentUser.role==='owner',limited:actions.length>=100,stale:resourceTimes.actions?.stale===true}}
           owner={currentUser.role==='owner'} feedScope={currentUser.id+':'+currentUser.role}

@@ -30,7 +30,7 @@ function tickStep(max:number){
  return ([1,2,5,10].find(value=>value*magnitude>=max/4)??10)*magnitude;
 }
 
-export function TrafficPlot({buckets,period,mode}:{buckets:Bucket[];period:Period;mode:Mode}){
+export function TrafficPlot({buckets,period,mode,compact=false}:{buckets:Bucket[];period:Period;mode:Mode;compact?:boolean}){
  const container=useRef<HTMLDivElement>(null);
  const [width,setWidth]=useState(640),[active,setActive]=useState<number|null>(null);
  useEffect(()=>{
@@ -40,7 +40,8 @@ export function TrafficPlot({buckets,period,mode}:{buckets:Bucket[];period:Perio
   observer.observe(element);
   return()=>observer.disconnect();
  },[]);
- const top=12,bottom=178,right=width-12;
+ const height=compact?132:208;
+ const top=12,bottom=height-30,right=width-12;
  const step=tickStep(Math.max(1,...buckets.flatMap(bucket=>[bucket.reviews,bucket.questions])));
  const axisMaximum=step*4;
  const left=Math.max(36,number.format(axisMaximum).length*7+12);
@@ -66,7 +67,7 @@ export function TrafficPlot({buckets,period,mode}:{buckets:Bucket[];period:Perio
    Math.min(buckets.length-1,Math.max(0,(current??(event.key==='ArrowRight'?-1:buckets.length))+(event.key==='ArrowRight'?1:-1))));
  }
  return <div className="incoming-plot" ref={container}>
-  <svg width="100%" height="208" viewBox={`0 0 ${width} 208`} role="img" aria-label={`График ${mode==='answered'?'отвеченных':'входящих'} отзывов и вопросов. Для просмотра точек используйте стрелки.`}
+  <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`График ${mode==='answered'?'отвеченных':'входящих'} отзывов и вопросов. Для просмотра точек используйте стрелки.`}
    tabIndex={0} onPointerMove={selectPoint} onPointerDown={selectPoint} onPointerLeave={event=>{if(event.pointerType==='mouse')setActive(null)}} onKeyDown={moveSelection} onBlur={()=>setActive(null)}>
    {[0,1,2,3,4].map(tick=><g key={tick}>
     <line className="incoming-grid" x1={left} x2={right} y1={y(tick*step)} y2={y(tick*step)}/>
@@ -75,7 +76,7 @@ export function TrafficPlot({buckets,period,mode}:{buckets:Bucket[];period:Perio
    {buckets.map((point,index)=>{
     const last=buckets.length-1;
     const show=index===0||index===last||(index%interval===0&&last-index>=interval/2);
-    return show&&<text key={point.start} className="incoming-tick" x={x(index)} y={199} textAnchor={index===0&&last?'start':index===last&&last?'end':'middle'}>{label(index)}</text>;
+    return show&&<text key={point.start} className="incoming-tick" x={x(index)} y={height-9} textAnchor={index===0&&last?'start':index===last&&last?'end':'middle'}>{label(index)}</text>;
    })}
    {buckets.length>1&&<polygon className="incoming-area" points={`${x(0)},${bottom} ${lines[0]} ${x(buckets.length-1)},${bottom}`}/>}
    {series.map((item,index)=><g key={item.key} className={`incoming-series ${item.key}`}>
@@ -163,6 +164,7 @@ export function IncomingActivityView({period,mode,data,displayStores,busy,error,
  const answered=mode==='answered';
  const key=period+':'+mode;
  const empty=data&&data.totals.reviews===0&&data.totals.questions===0;
+ const total=data?data.totals.reviews+data.totals.questions:0;
  return <section className={'home-incoming'+(studioHero?' studio-board':'')} data-mode={mode} aria-labelledby="incoming-heading" aria-busy={!data&&!error}>
   <div className="incoming-workspace">
   {studioHero}
@@ -193,11 +195,13 @@ export function IncomingActivityView({period,mode,data,displayStores,busy,error,
   </div>
   {error&&data&&<p className="incoming-error" role="status">Не удалось обновить график. Показаны последние данные.
    <button type="button" onClick={onRetry}>Повторить</button></p>}
-  {data?<TrafficPlot key={key} buckets={data.buckets} period={period} mode={mode}/>:<div className="incoming-loading" role="status">{error?<span className="incoming-error">График временно недоступен. <button type="button" onClick={onRetry}>Повторить</button></span>:answered?'Загружаем публикации…':'Загружаем обращения…'}</div>}
+  {data?<TrafficPlot key={key} buckets={data.buckets} period={period} mode={mode} compact={Boolean(studioHero)}/>:<div className="incoming-loading" role="status">{error?<span className="incoming-error">График временно недоступен. <button type="button" onClick={onRetry}>Повторить</button></span>:answered?'Загружаем публикации…':'Загружаем обращения…'}</div>}
   </div>
   {studioSummary}
-  {feed}
+  {!studioHero&&feed}
   </div>
+  <div className={studioHero?'studio-board-lower':undefined} style={studioHero?undefined:{display:'contents'}}>
+  {studioHero&&feed}
   {displayStores.length>0&&<section className="incoming-stores" aria-labelledby="incoming-stores-heading" aria-busy={!data&&!error}>
    <h3 id="incoming-stores-heading">По магазинам</h3>
    <div className="incoming-market-grid">
@@ -210,6 +214,13 @@ export function IncomingActivityView({period,mode,data,displayStores,busy,error,
    </article>)}
    </div>
   </section>}
+  {studioHero&&<section className="studio-distribution" aria-label="Доли отзывов и вопросов">
+   <h3>Состав обращений</h3><p>{modes[mode]} · {periods[period]}</p>
+   <div className="studio-distribution-body"><div className="studio-distribution-ring" aria-hidden="true" style={{background:total&&data?`conic-gradient(var(--home-review) 0 ${data.totals.reviews/total*100}%,var(--home-question) 0 100%)`:undefined}}/>
+    <div>{series.map(item=><div key={item.key}><i className={'incoming-dot '+item.key}/>{item.label}<strong>{data?number.format(data.totals[item.key]):'—'}</strong></div>)}</div></div>
+   {!total&&<small>{data?'Нет обращений за период':error?'Нет данных':'Загружаем…'}</small>}
+  </section>}
+  </div>
   {data&&<footer className="incoming-footer">
    {data&&<details><summary>Данные по {period==='today'?'часам':'дням'}</summary>
     <div className="incoming-table"><table><thead><tr><th scope="col">{period==='today'?'Время':'Дата'}</th><th scope="col">Отзывы</th><th scope="col">Вопросы</th></tr></thead>

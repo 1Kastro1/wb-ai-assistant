@@ -1,5 +1,6 @@
 import {ReactNode} from 'react';
 const paths:Record<string,ReactNode>={
+ 'AI Skills':<><path d="M12 3 13.9 9.1 20 11l-6.1 1.9L12 19l-1.9-6.1L4 11l6.1-1.9L12 3Z"/><path d="M19 3v4m-2-2h4M5 17v4m-2-2h4"/></>,
  plus:<><circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/></>,
  team:<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.9M16 3.2a4 4 0 0 1 0 7.6"/><circle cx="9" cy="7" r="4"/></>,
  shield:<><path d="M12 22S3 18 3 10V5l9-3 9 3v5c0 8-9 12-9 12Z"/><path d="m8 12 3 3 5-6"/></>,

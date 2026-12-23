@@ -410,11 +410,11 @@
 /* The Studio direction: editorial, warm-neutral surfaces, charcoal focus and
    real operational metrics. All five layouts continue to use existing data. */
 .shell.experience-shell.workspace-design[data-appearance=studio] {
- --theme-ink:#22272a;--theme-muted:#565e62;--theme-bg:#e5e7e6;--theme-paper:#fafbf9;
- --theme-line:#cfd5d4;--theme-soft:#ebeedd;--theme-accent:#262d31;--theme-on:#fff;--theme-focus:#395b66;
- --theme-nav:#f8f9f8;--theme-nav-hover:#e3e7e6;--theme-nav-active:#292f33;--theme-nav-active-ink:#f7f9f8;
+ --theme-ink:#282521;--theme-muted:#655f57;--theme-bg:#edeae4;--theme-paper:#fffcf8;
+ --theme-line:#ded9d1;--theme-soft:#f0ede7;--theme-accent:#2f2c29;--theme-on:#fff;--theme-focus:#745b46;
+ --theme-nav:#fffcf9;--theme-nav-hover:#f2eee8;--theme-nav-active:#302d29;--theme-nav-active-ink:#fffdfa;
  --theme-ok:#236249;--theme-ok-bg:#dfece4;--theme-warn:#825116;--theme-warn-bg:#f8edd9;
- --studio-dark:#24292c;--studio-dark-muted:#d8dfdf;--exp-shadow:none;
+ --studio-dark:#302d29;--studio-dark-muted:#e4ded6;--exp-shadow:none;
 }
 .shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .brand-mark rect {fill:#292f33}
 .shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .brand-mark circle {stroke:#292f33}
@@ -450,14 +450,6 @@
 .shell.experience-shell.workspace-design[data-appearance=studio] .workspace-command-trigger kbd {font:inherit;font-size:.7rem;border:1px solid var(--theme-line);border-radius:5px;background:var(--theme-paper);padding:2px 4px;color:var(--theme-muted)}
 .shell.experience-shell.workspace-design[data-appearance=studio] .experience-topbar .workspace-command-trigger:not(:disabled):hover {border-color:var(--theme-accent);background:var(--theme-nav-hover)}
 @media(max-width:650px){.shell.experience-shell.workspace-design[data-appearance=studio] .workspace-command-trigger kbd {display:none}}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .context-panel {background:var(--theme-paper);border-color:var(--theme-line);color:var(--theme-ink)}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome {text-align:left;max-width:680px;margin-inline:auto;padding:36px 16px}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome h2 {font-size:1.75rem;color:var(--theme-ink);letter-spacing:-.025em;margin-bottom:10px}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome .spark {margin:0 0 14px;background:var(--theme-soft);color:var(--theme-accent);border:1px solid var(--theme-line);box-shadow:none;animation:none}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome .suggestions {max-width:none;gap:8px;margin-inline:0}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome .private-note {text-align:left;color:var(--theme-muted)}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .composer {border-color:var(--theme-line);box-shadow:0 6px 20px #2638320d;background:var(--theme-paper)}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .context-note {background:var(--theme-soft);border-color:var(--theme-line);color:var(--theme-ink)}
 .shell.experience-shell.workspace-design[data-appearance=studio] .workbench-row[data-current=true] {box-shadow:none;background:var(--theme-soft);border-color:var(--theme-accent)}
 .shell.experience-shell.workspace-design[data-appearance=studio] .workbench-row[data-current=true] .workbench-open-review {color:var(--theme-ink)}
 .shell.experience-shell.workspace-design[data-appearance=studio] .body .primary:not(:disabled):hover {background:var(--theme-accent);color:var(--theme-on);filter:brightness(.91)}
@@ -482,26 +474,6 @@
 .shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .home-incoming :is(.incoming-periods,.incoming-modes) button:not(:disabled):hover {
  background:var(--home-surface);color:var(--home-text);
 }
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-overview {padding:10px 2px 13px;border:0;margin:0 0 8px}
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-overview h1 {font-size:1.9rem;font-weight:620;letter-spacing:-.03em}
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing {gap:10px;margin-bottom:12px}
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing-card {padding:16px;border-radius:16px;background:var(--theme-paper)}
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing>.home-briefing-card:first-child {
- --home-text:#f8fbf8;--home-muted:var(--studio-dark-muted);--home-accent:#c7e4d4;background:var(--studio-dark);border-color:var(--studio-dark);
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing>.home-briefing-card:first-child .home-briefing-value {font-size:2.4rem;font-weight:600;line-height:1.08}
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing>.home-briefing-card:first-child h2 {color:var(--home-text)}
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing>.home-briefing-card:first-child :is(p,small) {color:var(--home-muted)}
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-incoming {padding:16px;border-radius:16px;background:var(--theme-paper);border-color:var(--theme-line)}
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-work-feed {background:var(--theme-soft);border-radius:12px;padding:14px}
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-incoming :is(.incoming-periods,.incoming-modes) button[aria-pressed=true] {
- background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent);
-}
-@media(min-width:1200px){
- .shell.experience-shell.workspace-design[data-appearance=studio] .home-briefing {grid-template-columns:1.5fr 1fr 1fr}
- .shell.experience-shell.workspace-design[data-appearance=studio] .home-briefing-card {min-height:124px}
-}
-
 /* Controls inherit paired theme colours instead of old lavender effects. */
 .shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) :is(.filter-chip,.selection-toolbar.has-selection,.filter-options label:has(input:checked)) {
  color:var(--theme-ink);background:var(--theme-soft);border-color:var(--theme-line);box-shadow:none;
@@ -519,8 +491,8 @@
  }
  .shell.experience-shell.workspace-design[data-appearance=studio] :is(.sidebar nav button,.experience-topbar button,.body .primary,.body .action-button):not(:disabled):active {scale:.98}
 }
-.appearance-choice[data-preview=studio] .appearance-miniature {background:#e2e7df;--tile-accent:#324c42;--tile-side:#fcfcf7;--tile-paper:#f8f9f4;gap:5px}
-.appearance-choice[data-preview=studio] .appearance-miniature>span {grid-template-columns:1.5fr 1fr}
+.appearance-choice[data-preview=studio] .appearance-miniature {background:#eeeae2;--tile-accent:#302d29;--tile-side:#fffdf9;--tile-paper:#faf7f1;gap:5px}
+.appearance-choice[data-preview=studio] .appearance-miniature>span {grid-template-columns:1fr 1fr}
 .appearance-choice[data-preview=studio] .appearance-miniature>span>i:first-child {grid-column:1/2;grid-row:auto}
 
 /* Native dialog and local-only quick navigation. No HTTP, no commands that
@@ -602,13 +574,7 @@
 .shell.experience-shell.workspace-design[data-appearance=studio] .body .workbench-detail .draft-save-action[data-save-status=saved] {background:var(--theme-ok-bg);color:var(--theme-ok)}
 .shell.experience-shell.workspace-design[data-appearance=studio] .body .workbench-detail .draft-save-action[data-save-status=saving] {background:var(--theme-soft);color:var(--theme-ink)}
 .shell.experience-shell.workspace-design[data-appearance=studio] .body .workbench-detail .draft-save-action:is([data-save-status=conflict],[data-save-status=error]) {background:var(--theme-warn-bg);color:var(--theme-warn)}
-@media(max-width:760px){
- .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome {padding:15px 8px}
- .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome h2 {font-size:1.35rem}
- .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome .spark {width:32px;height:32px;margin-bottom:8px;font-size:18px}
- .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome p {font-size:.84rem;line-height:1.5}
- .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome .suggestions {margin-block:10px}
-}
+
 .shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .notification-tabs b {
  color:var(--theme-ink);background:var(--theme-paper);
 }
@@ -629,15 +595,15 @@
 /* Studio, second pass: a work canvas with individual tiles, rather than a
    giant dashboard card. Only the optional Studio theme adopts this layout. */
 .shell.experience-shell.workspace-design[data-appearance=studio] {
- --theme-soft:#ecefed;
+ --theme-soft:#efebe5;
 }
 .shell.experience-shell.workspace-design[data-appearance=studio] .workspace-atmosphere {
- background:linear-gradient(142deg,#f1f2f1 0%,#e6e8e7 49%,#dce0df 100%);
+ background:linear-gradient(142deg,#f7f5f0 0%,#efece6 49%,#eae6df 100%);
 }
 .shell.experience-shell.workspace-design[data-appearance=studio] .workspace-atmosphere::before,
 .shell.experience-shell.workspace-design[data-appearance=studio] .workspace-atmosphere::after {
  content:"";position:absolute;pointer-events:none;inset:auto;display:block;
- border-radius:44%;background:linear-gradient(145deg,#fff8,#bec5c4aa 75%,#e6e8e688);
+ border-radius:44%;background:linear-gradient(145deg,#fff9,#d4cdc07a 75%,#f0ede888);
 }
 .shell.experience-shell.workspace-design[data-appearance=studio] .workspace-atmosphere::before {
  width:100vw;height:83vh;top:-50vh;right:-20vw;transform:rotate(-22deg);
@@ -657,146 +623,98 @@
 .shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .nav-label {font-size:10px;letter-spacing:0;font-weight:550}
 .shell.experience-shell.workspace-design[data-appearance=studio] .body .eyebrow {color:var(--theme-muted)}
 .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard {display:block}
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-overview {padding:10px 0 16px}
-.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-overview h1 {font-size:clamp(23px,2.1vw,34px);font-weight:620;letter-spacing:-.03em}
+/* The Studio chart controls retain semantic state in both modes. */
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board :is(.incoming-periods,.incoming-modes) button[aria-pressed=true] {
+ background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent);
+}
+/* Equal lead tiles, four operational readouts, then an activity triptych.
+   Geometry is local to the Studio board, including its narrow layouts. */
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard {
+ --home-surface:var(--theme-paper);--home-text:var(--theme-ink);--home-muted:var(--theme-muted);
+ --home-review:#474039;--home-question:#ac9071;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-overview {
+ padding:0;margin:0 0 15px;border:0;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-overview h1 {font-size:clamp(22px,1.8vw,28px);font-weight:550;letter-spacing:-.04em}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-overview p {margin:3px 0 0;font-size:12px}
 .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .studio-board {
- margin:0 0 12px;padding:0;border:0;background:transparent;box-shadow:none;
+ --home-text:var(--theme-ink);--home-muted:var(--theme-muted);--home-review:#474039;--home-question:#9c8061;--home-accent:var(--theme-accent);
+ margin:0 0 14px;padding:0;border:0;background:transparent;box-shadow:none;
+ container-type:inline-size;
 }
 .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-workspace {
- display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:10px;align-items:stretch;
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board :is(.studio-hero-card,.incoming-main,.home-work-feed,.incoming-stores,.studio-distribution,.studio-briefing-support .home-briefing-card) {
+ min-width:0;background:var(--theme-paper);border:1px solid var(--theme-line);border-radius:16px;box-shadow:0 2px 6px #52403305;
 }
 .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card {
- position:relative;min-width:0;min-height:310px;display:grid;grid-template-columns:minmax(100px,.7fr) minmax(0,1fr);
- grid-template-areas:"title title" "art art" "value desc" "meta meta";
- align-content:space-between;align-items:center;gap:8px;
- padding:17px;border-radius:20px;border:1px solid #cbd1d0;
- background:radial-gradient(ellipse at 74% 21%,#fcfcfb 0%,#e4e8e6 55%,#f1f3f1 100%);
- color:var(--theme-ink);overflow:hidden;
+ position:relative;display:grid;grid-template-columns:1fr auto;grid-template-rows:auto minmax(100px,1fr) auto;grid-template-areas:"title title" "art art" "value meta";align-items:center;
+ padding:15px;gap:3px;overflow:hidden;background:radial-gradient(ellipse at 68% 30%,#fffcf7 0%,#eee8df 64%,#e4dcd1);
 }
 .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card h2 {
- grid-area:title;display:flex;align-items:center;gap:8px;font-size:1.04rem;line-height:1.3;letter-spacing:-.01em;font-weight:600;
- color:var(--theme-ink);margin:0;
+ grid-area:title;display:flex;align-items:center;gap:7px;line-height:1.3;font-size:.88rem;font-weight:580;margin:0;letter-spacing:-.016em;color:var(--theme-ink)
 }
-.studio-board .studio-hero-card h2 svg {color:var(--theme-accent);flex:none}
-.studio-dialogue-mark {
- grid-area:art;display:block;width:min(100%,260px);height:clamp(144px,14vw,218px);margin:0 auto;
- transform-origin:center;
+.studio-board .studio-hero-card h2 svg {width:15px;height:15px;color:var(--theme-accent);flex:none}
+.studio-dialogue-mark {grid-area:art;display:block;width:min(78%,270px);height:clamp(115px,11vw,168px);margin:auto;transform-origin:center}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card :is(.home-briefing-value,small) {
+ border:1px solid #d6cec3;border-radius:20px;padding:4px 9px;margin:0;background:#fffaf2d9;color:#463f36;font-size:.73rem;font-weight:560;line-height:1.3;letter-spacing:0;
 }
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card .home-briefing-value {
- grid-area:value;color:var(--theme-ink);font-size:clamp(2rem,4vw,3.8rem);font-weight:580;line-height:1;letter-spacing:-.045em;
- overflow-wrap:anywhere;min-width:0;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card p {
- grid-area:desc;font-size:.81rem;line-height:1.5;color:var(--theme-ink);justify-self:end;margin:0;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card small {
- grid-area:meta;border-top:1px solid #d1d6d4;padding-top:8px;color:var(--theme-muted);font-size:.73rem;margin:0;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-main {
- min-width:0;padding:16px;background:var(--theme-paper);border:1px solid var(--theme-line);border-radius:20px;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-main .incoming-header {display:grid;gap:9px}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-header h2 {font-size:1.15rem;font-weight:600}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-controls {justify-content:flex-start;gap:5px}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board :is(.incoming-modes,.incoming-periods) {border-radius:10px;padding:2px;gap:2px}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board :is(.incoming-modes,.incoming-periods) button {min-height:32px;padding:3px 8px;font-size:.74rem;border-radius:8px}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-counts {display:flex;margin:14px 0 5px;max-width:none;gap:17px}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-count {background:none;border:0;padding:0;min-width:0;border-radius:0}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-count strong {font-size:1.7rem;font-weight:600;margin:3px 0 2px}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-count>span {font-size:.75rem}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card .home-briefing-value {grid-area:value;justify-self:start}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card small {grid-area:meta;justify-self:end}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-main {padding:14px 15px 6px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-main .incoming-header {display:grid;gap:7px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-header h2 {font-size:.97rem;font-weight:600}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-header p {font-size:.72rem;margin:2px 0 0}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-controls {justify-content:space-between;gap:5px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board :is(.incoming-modes,.incoming-periods) {border-radius:8px;padding:2px;gap:1px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board :is(.incoming-modes,.incoming-periods) button {min-height:27px;padding:2px 6px;font-size:.70rem;border-radius:6px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-controls svg {width:13px;height:13px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-counts {display:flex;margin:8px 0 0;max-width:none;gap:16px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-count {background:none;border:0;display:flex;align-items:baseline;gap:5px;padding:0;min-width:0}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-count strong {font-size:.86rem;font-weight:650;margin:0}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-count>span {font-size:.7rem}
 .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-plot {min-height:0}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support {
- display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0;min-width:0;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card {
- min-height:110px;padding:13px;border-radius:16px;
-}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-area {fill:#f1ece4}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-loading {min-height:132px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support {grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0;min-width:0}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card {min-height:108px;padding:12px;gap:4px;justify-content:start}
 .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card:first-child {
- --home-text:#f9fbfa;--home-muted:#d6dcdd;--home-accent:#e0e6e6;
- background:#282f33;border-color:#282f33;
+ --home-text:#fffcf7;--home-muted:#e4ded5;--home-accent:#fffcf7;background:#302d29;border-color:#302d29;
 }
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card:first-child .home-briefing-value {font-size:2rem;font-weight:600}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card h2 {font-size:.8rem;font-weight:600}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card :is(p,small) {font-size:.72rem}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .home-work-feed {
- align-self:stretch;background:var(--theme-paper);border:1px solid var(--theme-line);border-radius:16px;padding:14px;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .home-work-feed ol {max-height:210px;overflow:auto}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-stores {
- margin:10px 0 0;padding:13px;border:1px solid var(--theme-line);border-radius:16px;background:var(--theme-paper);
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-market-grid {gap:8px;margin:0}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-market {border:1px solid var(--theme-line);padding:10px;border-radius:12px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-value {font-size:1.48rem;font-weight:570;line-height:1.15;letter-spacing:-.04em}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card h2 {display:flex;align-items:center;gap:6px;font-size:.78rem;font-weight:600}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card h2 svg {flex:none;width:15px;height:15px;align-self:center}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card :is(p,small) {font-size:.69rem;line-height:1.35}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-board-lower {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:10px;margin-top:12px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-board-lower>:is(section,aside) {margin:0;padding:13px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-board-lower h3 {font-size:.87rem;font-weight:620;color:var(--theme-ink);margin:0 0 3px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-board-lower :is(.studio-distribution>p,.home-work-feed>p) {font-size:.73rem;color:var(--theme-muted);margin:3px 0 9px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .home-work-feed ol {max-height:165px;overflow:auto}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-market-grid {display:grid;grid-template-columns:minmax(0,1fr);gap:7px;margin:8px 0 0;max-height:185px;overflow:auto}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-market {border:1px solid var(--theme-line);padding:5px;border-radius:10px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-market-values {display:flex;flex-wrap:wrap}
+.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-market-values button {flex:1 1 98px;min-height:32px;font-size:.70rem;gap:4px}
+.studio-distribution-body {display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:6px 0}
+.studio-distribution-ring {width:clamp(65px,7vw,100px);aspect-ratio:1;border-radius:50%;background:var(--theme-soft);mask:radial-gradient(closest-side,transparent 64%,#000 66%)}
+.studio-distribution-body>div+div {flex:1;min-width:85px;display:grid;gap:7px}
+.studio-distribution-body>div+div>div {display:flex;align-items:center;gap:5px;font-size:.72rem;color:var(--theme-muted)}
+.studio-distribution-body strong {margin-left:auto;font-variant-numeric:tabular-nums;color:var(--theme-ink)}
 .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-footer {padding:7px 4px 0;margin-top:3px;border:0}
-.shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-footer[open] {background:var(--theme-paper)}
-@media(max-width:1060px) {
- .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-workspace {grid-template-columns:minmax(0,1fr)}
- .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card {min-height:280px}
- .studio-dialogue-mark {height:175px}
+@container(max-width:740px) {
+ .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-board-lower {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
-@media(max-width:540px){
- .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card {padding:12px;min-height:250px;gap:6px}
- .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-main {padding:12px}
- .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .incoming-controls {display:grid;grid-template-columns:minmax(0,1fr)}
- .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board :is(.incoming-modes,.incoming-periods) button {flex:1;min-height:40px}
- .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card {min-width:0;padding:10px}
- .studio-dialogue-mark {height:140px}
+@container(max-width:610px) {
+ .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board :is(.incoming-workspace,.studio-board-lower) {grid-template-columns:minmax(0,1fr)}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-hero-card {min-height:200px}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board :is(.incoming-modes,.incoming-periods) button {min-height:40px}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .studio-board .studio-briefing-support .home-briefing-card {padding:10px;overflow-wrap:anywhere}
 }
 @media(hover:hover) and (prefers-reduced-motion:no-preference) {
  .studio-dialogue-mark {transition:transform 240ms cubic-bezier(.23,1,.32,1)}
  .studio-hero-card:hover .studio-dialogue-mark {transform:translateY(-3px) rotate(2deg)}
-}
-
-/* The empty chat is an open canvas. Its existing controls keep their handlers,
-   but visually form a centered prompt island, just like the reference. */
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) {
- display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
- background:transparent;border:0;box-shadow:none;padding:10px 14px;min-height:0;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome)>.section-title {
- order:0;align-self:stretch;margin-bottom:auto;width:100%;padding-bottom:0;border:0;align-items:center;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome)>.section-title h1 {font-size:1.02rem;letter-spacing:-.01em;color:var(--theme-muted);font-weight:600}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome)>.section-title .eyebrow {display:none}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) :is(.chat-scroll,.welcome) {display:contents}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome .spark {
- order:1;margin:0;display:grid;place-items:center;width:40px;height:40px;border-radius:13px;background:var(--theme-paper);color:var(--theme-accent);border:1px solid var(--theme-line);transform:none;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome h2 {
- order:2;text-align:center;margin:0;font-size:clamp(1.6rem,3vw,2.3rem);line-height:1.15;letter-spacing:-.035em;font-weight:590;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome>p {
- order:3;text-align:center;max-width:52ch;margin:0;color:var(--theme-muted);font-size:.83rem;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .composer {
- order:4;width:min(100%,700px);padding:10px;border:1px solid var(--theme-line);border-radius:18px;
- box-shadow:0 10px 24px #23282b13;background:var(--theme-paper);margin:8px 0 0;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .composer textarea {
- background:transparent;border:0;min-height:74px;padding:8px;box-shadow:none;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .composer:focus-within {outline:2px solid var(--theme-focus);outline-offset:2px}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome .suggestions {
- order:5;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:min(100%,700px);max-width:700px;
- gap:8px;margin:0;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .suggestions button {
- background:var(--theme-paper);color:var(--theme-ink);border-color:var(--theme-line);border-radius:11px;min-height:42px;padding:8px 10px;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome .private-note {
- order:6;text-align:center;margin:0;color:var(--theme-muted);font-size:.72rem;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome)>.composer-note {
- order:7;margin-top:auto;text-align:center;color:var(--theme-muted);font-size:.7rem;
-}
-.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .context-panel {border-radius:18px}
-@media(max-width:760px){
- .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) {padding:8px 3px;gap:8px;min-height:unset;height:auto;overflow:visible}
- .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome)>.section-title {margin:0 0 10px}
- .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome h2 {font-size:1.55rem}
- .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome p {font-size:.8rem}
- .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome) .welcome .suggestions {grid-template-columns:1fr}
- .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .chat:has(.welcome)>.composer-note {margin:0}
 }
 
 .shell.experience-shell.workspace-design[data-appearance=studio] .body[data-section] .workspace-section-guide {

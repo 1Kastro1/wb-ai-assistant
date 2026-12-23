@@ -74,8 +74,11 @@ def check_appearance(page, nav, output):
         assert page.evaluate(geometry)==before, f'{theme}: opening account moved the layout'
         readable('.profile-options button')
         readable('.profile-options p')
-        seam=page.evaluate("()=>{let a=document.querySelector('.profile-menu summary').getBoundingClientRect(),b=document.querySelector('.profile-options').getBoundingClientRect();return [Math.abs(a.x-b.x),Math.abs(a.width-b.width),Math.abs(a.bottom-b.top)]}")
+        seam=page.evaluate("()=>{let d=document.querySelector('.profile-menu'),a=d.querySelector('summary').getBoundingClientRect(),b=d.querySelector('.profile-options').getBoundingClientRect();return [Math.abs(a.x-b.x),Math.abs(a.width-b.width),Math.abs(d.dataset.placement==='above'?a.top-b.bottom:a.bottom-b.top)]}")
         assert max(seam)<=2, (theme,seam)
+        if theme=='studio':
+            assert page.evaluate('''() => Boolean(document.querySelector('.sidebar nav').compareDocumentPosition(
+                document.querySelector('.profile-menu summary')) & Node.DOCUMENT_POSITION_FOLLOWING)'''), 'Studio account should follow the main navigation'
         logout.hover()
         readable('.profile-options button')
         page.screenshot(path=str(output / f'account-{theme}-1920x1080.png'),animations='disabled')
@@ -140,6 +143,13 @@ def check_appearance(page, nav, output):
             page.set_viewport_size({'width':1366,'height':768})
             assert page.evaluate('()=>{const h=document.querySelector(".welcome h2"),c=document.querySelector(".composer"),s=document.querySelector(".suggestions");return h.getBoundingClientRect().top<c.getBoundingClientRect().top&&c.getBoundingClientRect().top<s.getBoundingClientRect().top}'), 'Empty chat order'
             assert page.locator('.composer textarea').evaluate('el=>el.getBoundingClientRect().bottom<=window.innerHeight'), 'Composer is below viewport'
+            assert page.evaluate('''() => document.querySelector('.studio-chat-layout .context-panel').getBoundingClientRect().right
+                < document.querySelector('.studio-chat-layout .chat').getBoundingClientRect().left'''), 'Studio context should be on the left'
+            assert page.locator('.suggestions button').evaluate_all('''buttons =>
+                new Set(buttons.map(b=>Math.round(b.getBoundingClientRect().top))).size===1'''), 'Suggestions should be a single desktop row'
+            expect(page.locator('.composer .send')).to_be_disabled()
+            expect(page.locator('.composer .send svg')).to_be_visible()
+            assert page.locator('.composer .send').evaluate('e=>Number(getComputedStyle(e).opacity)===1'), 'The disabled icon must remain legible'
             open_section(nav,'Главная')
             expect(page.locator('.body')).to_have_attribute('data-section','Главная')
             hero=page.locator('.studio-hero-card')
@@ -149,11 +159,38 @@ def check_appearance(page, nav, output):
             a=hero.bounding_box()
             b=page.locator('.incoming-main').bounding_box()
             assert abs(a['y']-b['y'])<=1 and a['x']+a['width']<=b['x'], 'Hero and chart must be adjacent'
+            assert abs(a['width']-b['width'])<=2, 'The two top panels should be equal width'
+            expect(page.locator('.studio-briefing-support > .home-briefing-card')).to_have_count(4)
             readable('.studio-hero-card h2')
             readable('.studio-hero-card .home-briefing-value')
             page.locator('.incoming-loading').wait_for(state='hidden',timeout=30000)
             expect(page.locator('.incoming-plot svg')).to_have_count(1)
             page.screenshot(path=str(output/'studio-board-1366x768.png'),animations='disabled')
+            pill=nav.locator('.studio-navigation-pill[data-ready=true]')
+            expect(pill).to_be_visible()
+            # Verify the same indicator moves to the destination icon and that
+            # reduced motion jumps directly to the new position.
+            for motion,destination in [('no-preference','Отзывы'),('reduce','Главная')]:
+                page.emulate_media(reduced_motion=motion)
+                movement=pill.evaluate("""(el,label)=>new Promise(resolve=>{
+                    const target=el.closest('nav').querySelector('button[aria-label="'+label+'"]');
+                    const center=e=>{const r=e.getBoundingClientRect();return r.top+r.height/2};
+                    const start=center(el);target.click();
+                    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+                        const animations=el.getAnimations();
+                        animations.forEach(a=>{a.pause();a.currentTime=a.effect.getTiming().duration*.42});
+                        const actual=center(el),end=center(target.querySelector('.nav-icon'));
+                        Promise.all(animations.map(a=>{a.finish();return a.finished.catch(()=>{})}))
+                            .then(()=>resolve({start,actual,end,count:animations.length,final:center(el)}));
+                    }));
+                })""",destination)
+                assert abs(movement['final']-movement['end'])<=2,movement
+                if motion=='reduce':
+                    assert movement['count']==0,movement
+                else:
+                    lo,hi=sorted([movement['start'],movement['end']])
+                    assert movement['count'] and lo+1<movement['actual']<hi-1,movement
+            page.emulate_media(reduced_motion='no-preference')
             page.set_viewport_size({'width':390,'height':844})
             assert page.evaluate('document.documentElement.scrollWidth-window.innerWidth')<=2
             page.screenshot(path=str(output/'studio-board-390x844.png'),animations='disabled')
