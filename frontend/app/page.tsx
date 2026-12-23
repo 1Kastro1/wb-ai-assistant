@@ -1,6 +1,6 @@
 'use client';
 import dynamic from 'next/dynamic';
-import { useEffect, useRef, useState, FormEvent } from 'react';
+import { useEffect, useRef, useState, FormEvent, type CSSProperties } from 'react';
 import {api,apiAudio,apiDownload,setCsrf} from './client';
 import {createAudioCapture,speechChunks,wavFromAudio} from './voice-utils';
 import MarketplaceConnection from './MarketplaceConnection';
@@ -43,7 +43,7 @@ import SettingsEditor,{settingsDirty} from './SettingsEditor';
 import './sidebar-controls.css';
 import {AnimatedNumber,WorkspaceBackdrop,WorkspaceTransition} from './WorkspaceMotion';
 import WorkspaceTopbar from './WorkspaceTopbar';
-import AppearanceSettings,{useWorkspaceAppearance} from './AppearanceSettings';
+import AppearanceSettings,{isGlassTheme,useWorkspaceAppearance} from './AppearanceSettings';
 import WorkspaceSectionGuide from './WorkspaceSectionGuide';
 import ReviewWorkbench from './ReviewWorkbench';
 import {loadNotificationSnapshot} from './notification-read.mjs';
@@ -67,6 +67,10 @@ import './workspace-interaction.css';
 import './review-compact.css';
 import './appearance-presets.css';
 import './studio-shell.css';
+import './glass-theme.css';
+import './glass-shell.css';
+import './glass-dashboard.css';
+import './glass-preferences.css';
 import StudioChatCanvas from './StudioChatCanvas';
 import './penalty-artifacts.css';
 import ScopeField from './ScopeField';
@@ -121,14 +125,16 @@ export default function App() {
   const [logged, setLogged] = useState(false), [ready, setReady] = useState(false), [initialized, setInitialized] = useState(true), [username, setUsername] = useState(''), [password, setPassword] = useState(''), [confirmation, setConfirmation] = useState('');
   const [registering,setRegistering]=useState(false),[inviteToken,setInviteToken]=useState(''),[invitePosition,setInvitePosition]=useState(''),[registerName,setRegisterName]=useState(''),[createdInvite,setCreatedInvite]=useState('');
   const [currentUser,setCurrentUser]=useState<Row>({}),[users,setUsers]=useState<Row[]>([]),[activities,setActivities]=useState<Row[]>([]),[newUser,setNewUser]=useState<Row>({username:'',display_name:'',password:'',position:'Менеджер WB'});
-  const {appearance,changeAppearance}=useWorkspaceAppearance(currentUser.id);
+  const {appearance,changeAppearance,glassPreferences,changeGlass}=useWorkspaceAppearance(currentUser.id);
+  const glassTheme=isGlassTheme(appearance)?appearance:undefined;
+  const studioLayout=appearance==='studio'||Boolean(glassTheme);
   const [appearanceOpen,setAppearanceOpen]=useState(false);
   const [commandOpen,setCommandOpen]=useState(false);
   const commandTrigger=useRef<HTMLElement|null>(null);
   function openCommand(){commandTrigger.current=document.activeElement instanceof HTMLElement?document.activeElement:null;setCommandOpen(true)}
   function closeCommand(){setCommandOpen(false);requestAnimationFrame(()=>commandTrigger.current?.focus({preventScroll:true}))}
   useEffect(()=>{
-    if(appearance!=='studio'||!logged)return;
+    if(!studioLayout||!logged)return;
     const shortcut=(event:KeyboardEvent)=>{
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'&&!event.altKey&&!event.shiftKey&&!document.querySelector('dialog[open]')){
         event.preventDefault();openCommand();
@@ -136,7 +142,7 @@ export default function App() {
     };
     document.addEventListener('keydown',shortcut);
     return()=>document.removeEventListener('keydown',shortcut);
-  },[appearance,logged]);
+  },[studioLayout,logged]);
 
   const appearanceTrigger=useRef<HTMLElement|null>(null);
   function openAppearance(){appearanceTrigger.current=document.activeElement instanceof HTMLElement?document.activeElement:null;setAppearanceOpen(true)}
@@ -579,16 +585,16 @@ export default function App() {
   if (!logged) return <AuthScreen registering={registering} initialized={initialized} username={username} password={password} confirmation={confirmation} busy={busy} error={error} receipt={registrationReceipt} onUsername={setUsername} onPassword={setPassword} onConfirmation={setConfirmation} onSubmit={login} onToggle={()=>{setRegistering(!registering);setUsername('');setPassword('');setConfirmation('');setError('')}} onCheck={()=>run(async()=>{if(!registrationReceipt)return;const result=await api('/auth/registration/status','POST',{receipt:registrationReceipt.receipt});const saved={...registrationReceipt,...result};setRegistrationReceipt(saved);try{sessionStorage.setItem('registration-receipt',JSON.stringify(saved))}catch{}})} onLogin={()=>{setUsername(registrationReceipt?.username||username);setRegistrationReceipt(null);setRegistering(false);setPassword('');setError('');try{sessionStorage.removeItem('registration-receipt')}catch{}}}/>;
   if (currentUser.must_change_password) return <main className="login"><div className="login-card"><LogoutButton pending={loggingOut} onLogout={()=>void logoutAccount()}/><div className="mark">М<span>·</span></div><p className="eyebrow">БЕЗОПАСНОСТЬ АККАУНТА</p><h1>Замените временный пароль</h1><p className="muted">{currentUser.display_name}, придумайте личный пароль. После замены потребуется войти ещё раз.</p><form onSubmit={e=>{e.preventDefault();run(async()=>{if(newPassword!==newPasswordConfirmation)throw new Error('Новые пароли не совпадают');await api('/auth/password','POST',{current_password:currentPassword,new_password:newPassword});setCsrf('');setLogged(false);setCurrentUser({});setCurrentPassword('');setNewPassword('');setNewPasswordConfirmation('');});}}><label>Временный пароль<input type="password" minLength={1} autoComplete="current-password" value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)} required autoFocus/></label><label>Новый пароль<input type="password" minLength={12} autoComplete="new-password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} required/></label><label>Повторите новый пароль<input type="password" minLength={12} autoComplete="new-password" value={newPasswordConfirmation} onChange={e=>setNewPasswordConfirmation(e.target.value)} required/></label><button className="primary" disabled={busy||newPassword.length<12}>Сохранить новый пароль →</button></form>{error&&<div className="error">{error}</div>}<small>Пароль должен содержать не менее 12 символов.</small></div></main>;
 
-  return <div className="shell experience-shell workspace-design" data-appearance={appearance}><WorkspaceBackdrop/>{appearanceOpen&&<AppearanceSettings value={appearance} onChange={changeAppearance} onClose={closeAppearance}/>}<WorkspaceTransition section={page} store={stores.active||''} loading={sectionLoading}/>{commandOpen&&appearance==='studio'&&<WorkspaceCommandPalette nav={nav} role={currentUser.role} section={page} onSelect={chooseWorkspacePage} onClose={closeCommand}/>}
-    <AppSidebar onCommand={appearance==='studio'?openCommand:undefined} user={currentUser} stores={stores} page={page} nav={nav.filter(([,name])=>name!=='Сторнирование штрафов'||currentUser.role==='owner')} pending={pending} unread={notifications.unread??0} busy={busy} loggingOut={loggingOut} onPage={chooseWorkspacePage} onStore={chooseWorkspaceStore} onLogout={()=>void logoutAccount()}/>
-    <main className={"main "+(sectionLoading?"is-section-loading":"")}><WorkspaceTopbar page={page} activeStore={stores.active} onAppearance={openAppearance} onCommand={appearance==='studio'?openCommand:undefined} reviewTools={page==='Отзывы'?{storePicker:<select aria-label="Выбрать магазин" title={activeStore.name} value={stores.active||''} disabled={busy||!(stores.items||[]).length} onChange={event=>chooseWorkspaceStore(event.target.value)}>{!stores.active&&<option value="">Нет магазина</option>}{(stores.items||[]).map((store:Row)=><option key={store.id} value={store.id}>{store.name}</option>)}</select>,sectionPicker:<WorkspaceSectionPicker nav={nav} role={currentUser.role} page={page} unread={notifications.unread??0} onPage={chooseWorkspacePage}/>,search:activeStore.provider==='wb'&&canManageStore&&showReviewComplaints?undefined:<><input aria-label="Поиск по отзывам" placeholder="Текст, товар или бренд" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')run(()=>findReviews())}}/><ActionButton label="Найти" pendingLabel="Ищем…" successLabel="Найдено" disabled={busy} onAction={()=>runWithResult(()=>findReviews())}/></>,state:<ReviewHeader compact publicationState={feedbackPublication('reviews')} automation={reviewAutomation} assistantEnabled={assistantEnabled} canManage={canManageStore} loading={reviewLoading||sectionLoading} count={reviews.length} total={sectionLoading&&!reviews.length?null:reviewPage.total??null}/>,logout:()=>void logoutAccount(),loggingOut}:undefined} reviewSections={page==='Отзывы'&&activeStore.provider==='wb'&&canManageStore?{complaints:showReviewComplaints,onChange:setShowReviewComplaints}:undefined} approver={isRegistrationApprover} requestCount={registrationRequests.length} registrationError={registrationError} pending={pending} assistantEnabled={assistantEnabled} busy={busy} unread={notifications.unread??0} notifications={notifications} stores={stores.items||[]} notificationError={notificationError} testMode={security.test_mode===true} safeMode={security.safe_mode===true} modeKnown={currentUser.role==='owner'&&resourceTimes.security?.stale===false} realPublishEnabled={security.real_publish_enabled===true} onTeam={()=>{setPage('Настройки');setSettingsTab('team')}} onApproval={()=>setApprovalOpen(true)} onPreview={()=>notificationPoller.current?.wake()} onNotifications={()=>setPage('Уведомления')}/>
+  return <div className="shell experience-shell workspace-design" data-appearance={appearance} data-layout={studioLayout?'studio':undefined} data-glass-theme={glassTheme} data-glass-lights={glassTheme?(glassPreferences.lights?'on':'off'):undefined} data-glass-motion={glassTheme?(glassPreferences.motion?'on':'off'):undefined} style={glassTheme?{'--glass-opacity':(100-glassPreferences.transparency)/100,'--glass-blur':glassPreferences.blur+'px','--glass-speed':glassPreferences.speed/100} as CSSProperties:undefined}><WorkspaceBackdrop/>{appearanceOpen&&<AppearanceSettings value={appearance} onChange={changeAppearance} onClose={closeAppearance} glassPreferences={glassPreferences} changeGlass={changeGlass}/>}<WorkspaceTransition section={page} store={stores.active||''} loading={sectionLoading}/>{commandOpen&&studioLayout&&<WorkspaceCommandPalette nav={nav} role={currentUser.role} section={page} onSelect={chooseWorkspacePage} onClose={closeCommand}/>}
+    <AppSidebar glassTheme={glassTheme} onCommand={studioLayout?openCommand:undefined} user={currentUser} stores={stores} page={page} nav={nav.filter(([,name])=>name!=='Сторнирование штрафов'||currentUser.role==='owner')} pending={pending} unread={notifications.unread??0} busy={busy} loggingOut={loggingOut} onPage={chooseWorkspacePage} onStore={chooseWorkspaceStore} onLogout={()=>void logoutAccount()}/>
+    <main className={"main "+(sectionLoading?"is-section-loading":"")}><WorkspaceTopbar page={page} activeStore={stores.active} onAppearance={openAppearance} onCommand={studioLayout?openCommand:undefined} glassAppearance={glassTheme?{theme:glassTheme,onChange:changeAppearance,motion:glassPreferences.motion,onMotion:()=>changeGlass({...glassPreferences,motion:!glassPreferences.motion})}:undefined} reviewTools={page==='Отзывы'?{storePicker:<select aria-label="Выбрать магазин" title={activeStore.name} value={stores.active||''} disabled={busy||!(stores.items||[]).length} onChange={event=>chooseWorkspaceStore(event.target.value)}>{!stores.active&&<option value="">Нет магазина</option>}{(stores.items||[]).map((store:Row)=><option key={store.id} value={store.id}>{store.name}</option>)}</select>,sectionPicker:<WorkspaceSectionPicker nav={nav} role={currentUser.role} page={page} unread={notifications.unread??0} onPage={chooseWorkspacePage}/>,search:activeStore.provider==='wb'&&canManageStore&&showReviewComplaints?undefined:<><input aria-label="Поиск по отзывам" placeholder="Текст, товар или бренд" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')run(()=>findReviews())}}/><ActionButton label="Найти" pendingLabel="Ищем…" successLabel="Найдено" disabled={busy} onAction={()=>runWithResult(()=>findReviews())}/></>,state:<ReviewHeader compact publicationState={feedbackPublication('reviews')} automation={reviewAutomation} assistantEnabled={assistantEnabled} canManage={canManageStore} loading={reviewLoading||sectionLoading} count={reviews.length} total={sectionLoading&&!reviews.length?null:reviewPage.total??null}/>,logout:()=>void logoutAccount(),loggingOut}:undefined} reviewSections={page==='Отзывы'&&activeStore.provider==='wb'&&canManageStore?{complaints:showReviewComplaints,onChange:setShowReviewComplaints}:undefined} approver={isRegistrationApprover} requestCount={registrationRequests.length} registrationError={registrationError} pending={pending} assistantEnabled={assistantEnabled} busy={busy} unread={notifications.unread??0} notifications={notifications} stores={stores.items||[]} notificationError={notificationError} testMode={security.test_mode===true} safeMode={security.safe_mode===true} modeKnown={currentUser.role==='owner'&&resourceTimes.security?.stale===false} realPublishEnabled={security.real_publish_enabled===true} onTeam={()=>{setPage('Настройки');setSettingsTab('team')}} onApproval={()=>setApprovalOpen(true)} onPreview={()=>notificationPoller.current?.wake()} onNotifications={()=>setPage('Уведомления')}/>
       {busy && <div className="progress" role="status">Выполняем действие…</div>}{error && <div className="error alert" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}{notice && <div className="workspace-toast" role="status">{notice}<button aria-label="Закрыть уведомление" onClick={()=>setNotice('')}>×</button></div>}
       <div className="body" data-section={page} data-settings-tab={page==='Настройки'?settingsTab:undefined}>{sectionLoading&&<SectionSkeleton title={page==='Память'?'Правила ответов':page}/>}{sectionError&&<div className="generation-notice" role="status">{sectionError}<button onClick={()=>run(()=>refresh())}>Повторить загрузку</button></div>}
       <WorkspaceSectionGuide page={page}/>
       {!assistantEnabled && ['Ассистент','Отзывы','Вопросы'].includes(page) && <section className="card" role="status"><h3>Подготовка ответов выключена</h3><p>Ассистент отключён владельцем. Генерация сейчас не выполняется.</p>{currentUser.role==='owner'?<button className="primary" disabled={busy} aria-busy={busy} onClick={()=>run(toggleAssistant)}>Включить ассистента</button>:<p className="muted">Владелец может включить его в настройках автоматизации.</p>}</section>}
 
       {page === 'Ассистент' && (() => {
-        const studio = appearance === 'studio';
+        const studio = studioLayout;
         const newConversation = () => {setConversation(null);setMessages([]);setContext({});};
         const notice = !assistantEnabled&&<div className="notice">
           <b>Ассистент отключён владельцем.</b> Чат, голос и генерация новых ответов приостановлены.
@@ -701,8 +707,8 @@ export default function App() {
       })()}
 
       {page === 'Главная' && <section className="home-dashboard">
-        <HomeWelcome studio={appearance==='studio'} busy={busy} onRefresh={()=>runWithResult(async()=>{setHomeChartRefresh(value=>value+1);await refresh()})}/>
-        <HomeIncoming key={currentUser.id} refreshToken={homeChartRefresh} busy={busy} studio={appearance==='studio'}
+        <HomeWelcome glassTheme={glassTheme} studio={studioLayout} busy={busy} onRefresh={()=>runWithResult(async()=>{setHomeChartRefresh(value=>value+1);await refresh()})}/>
+        <HomeIncoming key={currentUser.id} refreshToken={homeChartRefresh} busy={busy} studio={studioLayout} glassTheme={glassTheme} onAssistant={()=>chooseWorkspacePage('Ассистент')}
           decision={{count:resourceTimes.actions?(currentUser.role==='owner'||stores.active?pending:null):null,scope:currentUser.role==='owner'?'Все магазины и правила':activeStore.name,owner:currentUser.role==='owner',limited:actions.length>=100,stale:resourceTimes.actions?.stale===true}}
           owner={currentUser.role==='owner'} feedScope={currentUser.id+':'+currentUser.role}
           onApproval={()=>setApprovalOpen(true)} onHistory={()=>setPage('История действий')}

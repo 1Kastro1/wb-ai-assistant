@@ -1,8 +1,10 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {Fragment,useEffect,useState} from 'react';
 import {api} from './client';
 import {createBackgroundPoller} from './background-work.mjs';
 import {recentWork} from './home-briefing.mjs';
+import GlassSculpture from './GlassSculpture';
+export type GlassDashboardTheme='pearl'|'ice'|'glass-graphite';
 import StudioDialogueMark from './StudioDialogueMark';
 
 const number=new Intl.NumberFormat('ru-RU');
@@ -15,8 +17,8 @@ function CardIcon({kind}:{kind:'incoming'|'decision'|'time'|'review'|'question'}
  </svg>;
 }
 export type HomeDecision={count:number|null;scope:string;owner:boolean;limited:boolean;stale:boolean};
-export function HomeBriefing({today,todayState,decision,updatedAt,updateState,onApproval,layout='all'}:{
- today:{reviews:number;questions:number}|null;todayState:'loading'|'unavailable'|'stale'|'ready';decision:HomeDecision;updatedAt?:string;updateState:string;onApproval:()=>void;layout?:'all'|'hero'|'support';
+export function HomeBriefing({today,todayState,decision,updatedAt,updateState,onApproval,layout='all',glassTheme,onAssistant}:{
+ today:{reviews:number;questions:number}|null;todayState:'loading'|'unavailable'|'stale'|'ready';decision:HomeDecision;updatedAt?:string;updateState:string;onApproval:()=>void;layout?:'all'|'hero'|'support';glassTheme?:GlassDashboardTheme;onAssistant?:()=>void;
 }){
  const canOpen=decision.count!==null&&decision.count>0&&!decision.stale;
  const incoming=<article className={'home-briefing-card'+(layout==='hero'?' studio-hero-card':'')}>
@@ -39,14 +41,21 @@ export function HomeBriefing({today,todayState,decision,updatedAt,updateState,on
    <p>{validTime(updatedAt)?`${moscowDate.format(new Date(updatedAt!))} · ${updateState}`:updateState}</p>
    <small>Расчёт графика из локальной базы</small>
   </article>;
+ if(glassTheme&&layout==='hero')return <article className="glass-hero">
+   <h2>Работа ассистента</h2>
+   <GlassSculpture theme={glassTheme}/>
+   <div className="glass-hero-foot">{onAssistant&&<button type="button" onClick={onAssistant}>К ассистенту <span aria-hidden="true">↗</span></button>}
+    <div className="glass-hero-pill"><span>{todayState==='stale'?'Последняя сводка':todayState==='loading'?'Загружаем':today?'Сегодня · МСК':'Нет свежих данных'}</span><strong aria-label="Обращений сегодня">{today?number.format(today.reviews+today.questions):'—'}</strong></div>
+   </div>
+  </article>;
  if(layout==='hero')return incoming;
  return <section className={'home-briefing'+(layout==='support'?' studio-briefing-support':'')} aria-label="Что важно сейчас">
-  {layout==='all'&&incoming}{waiting}
-  {layout==='support'&&(['reviews','questions'] as const).map(kind=><article key={kind} className="home-briefing-card">
+  {layout==='all'&&incoming}{!glassTheme&&waiting}
+  {layout==='support'&&(['reviews','questions'] as const).map(kind=><Fragment key={kind}>{glassTheme&&kind==='questions'&&waiting}<article className="home-briefing-card">
    <h2><CardIcon kind={kind==='reviews'?'review':'question'}/>{kind==='reviews'?'Новые отзывы':'Новые вопросы'}</h2>
    <div className="home-briefing-value">{today?number.format(today[kind]):'—'}</div>
    <small>{todayState==='stale'?'Последняя сводка':todayState==='loading'?'Загружаем':!today?'Нет свежих данных':'Сегодня, МСК'} · все магазины</small>
-  </article>)}{updated}
+  </article></Fragment>)}{updated}
  </section>;
 }
 export function HomeWorkFeed({refreshToken,owner,onHistory}:{refreshToken:number;owner:boolean;onHistory:()=>void}){

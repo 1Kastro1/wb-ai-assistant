@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import AppIcon from './AppIcon';
+import {glassThemes,type GlassTheme} from './AppearanceSettings';
 import {publicationBadge} from './presentation.mjs';
 import './notification-center.css';
 import './review-topbar.css';
@@ -13,6 +14,7 @@ type Props={
  reviewTools?:{storePicker:ReactNode;sectionPicker:ReactNode;search?:ReactNode;state?:ReactNode;logout:()=>void;loggingOut:boolean};
  reviewSections?:{complaints:boolean;onChange:(complaints:boolean)=>void};
  onAppearance?:()=>void;onCommand?:()=>void;
+ glassAppearance?:{theme:GlassTheme;onChange:(theme:GlassTheme)=>void;motion:boolean;onMotion:()=>void};
  onTeam:()=>void;onApproval:()=>void;onNotifications:()=>void;onPreview?:()=>void;
 };
 export function NotificationPreview({data={},stores=[],error='',onOpen,onClose,id}:{data?:Row;stores?:Row[];error?:string;onOpen:()=>void;onClose:()=>void;id:string}){
@@ -34,7 +36,7 @@ export function NotificationPreview({data={},stores=[],error='',onOpen,onClose,i
 }
 const marketplaceBrand:Record<string,{mark:string;name:string}>={wb:{mark:'W',name:'Wildberries'},ozon:{mark:'O',name:'Ozon'},yandex:{mark:'Я',name:'Яндекс Маркет'}};
 
-export default function WorkspaceTopbar({page,activeStore,approver,requestCount,registrationError,pending,assistantEnabled,busy,unread,testMode,safeMode,modeKnown,realPublishEnabled,notifications,stores,notificationError,reviewSections,reviewTools,onAppearance,onCommand,onTeam,onApproval,onNotifications,onPreview}:Props){
+export default function WorkspaceTopbar({page,activeStore,approver,requestCount,registrationError,pending,assistantEnabled,busy,unread,testMode,safeMode,modeKnown,realPublishEnabled,notifications,stores,notificationError,reviewSections,reviewTools,onAppearance,onCommand,glassAppearance,onTeam,onApproval,onNotifications,onPreview}:Props){
  const [open,setOpen]=useState(false),[pointerOpen,setPointerOpen]=useState(false),id=useId();
  const mode=publicationBadge({known:modeKnown===true,testMode,safeMode,realPublishEnabled:realPublishEnabled===true});
  const selectedStore=stores?.find(store=>store.id===activeStore);
@@ -81,6 +83,7 @@ export default function WorkspaceTopbar({page,activeStore,approver,requestCount,
     <div className="review-tools-menu-panel" onClick={event=>{if((event.target as HTMLElement).closest('.approval-button')&&reviewMenu.current)reviewMenu.current.open=false}}>{statusControls}{reviewTools.state}{onCommand&&<button type="button" className="appearance-menu-action workspace-command-trigger" onClick={()=>{reviewMenuToggle.current?.focus();onCommand();if(reviewMenu.current)reviewMenu.current.open=false}}><AppIcon name="search"/>Быстрый переход</button>}{onAppearance&&<button type="button" className="appearance-menu-action" onClick={()=>{if(reviewMenu.current)reviewMenuToggle.current?.focus();onAppearance();if(reviewMenu.current)reviewMenu.current.open=false}}><AppIcon name="Настройки"/>Оформление</button>}<button type="button" className="compact-review-logout" disabled={reviewTools.loggingOut} onClick={reviewTools.logout}><AppIcon name="logout"/>{reviewTools.loggingOut?'Выходим…':'Выйти из аккаунта'}</button></div>
    </details>}
    {onCommand&&!(reviews&&reviewTools)&&<button type="button" className="workspace-command-trigger" aria-label="Быстрый переход" onClick={onCommand}><AppIcon name="search"/><span>Перейти…</span><kbd>Ctrl K</kbd></button>}
+   {glassAppearance&&!(reviews&&reviewTools)&&<div className="glass-toolbar"><div className="glass-theme-switcher" role="group" aria-label="Стеклянные темы">{glassThemes.map(item=><button type="button" key={item.id} data-glass-option={item.id} aria-pressed={glassAppearance.theme===item.id} onClick={()=>glassAppearance.onChange(item.id)}>{item.title}</button>)}</div><button type="button" className="glass-motion-toggle" aria-label={glassAppearance.motion?'Приостановить анимацию оформления':'Возобновить анимацию оформления'} title={glassAppearance.motion?'Приостановить анимацию оформления':'Возобновить анимацию оформления'} onClick={glassAppearance.onMotion}><svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="2.3" strokeLinecap="round" aria-hidden="true">{glassAppearance.motion?<path d="M8 5v14m8-14v14"/>:<path fill="currentColor" stroke="none" d="M7 4l13 8L7 20Z"/>}</svg></button></div>}
    {onAppearance&&!(reviews&&reviewTools)&&<button type="button" className="appearance-quick-action" title="Оформление" aria-label="Оформление" onClick={onAppearance}><AppIcon name="Настройки"/></button>}
    <button ref={trigger} type="button" className="notification-button" aria-label={'Уведомления: '+unread+' непрочитанных'} aria-expanded={open} aria-haspopup="dialog" aria-controls={open?id:undefined} onClick={event=>{setOpen(value=>!value);if(!open){if(reviewMenu.current)reviewMenu.current.open=false;setPointerOpen(event.detail>0);onPreview?.()}}}><AppIcon name="Уведомления"/>{unread>0&&<span className="notification-bell-count">{unread>99?'99+':unread}</span>}</button>
   </div>

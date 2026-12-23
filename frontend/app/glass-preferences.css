@@ -1,0 +1,17 @@
+/* Appearance preferences are scoped to this dialog and the optional glass header. */
+.appearance-choice[data-preview=pearl] .appearance-miniature{background:#e5e3dd;--tile-accent:#383639;--tile-side:#fffcf2;--tile-paper:#f5f4f1}
+.appearance-choice[data-preview=ice] .appearance-miniature{background:#cfd9ec;--tile-accent:#615eaf;--tile-side:#ecf0fc;--tile-paper:#f0f3fa}
+.appearance-choice[data-preview=glass-graphite] .appearance-miniature{background:#242222;--tile-accent:#795b3e;--tile-side:#4c423a;--tile-paper:#342f2c}
+.glass-adjustments{min-width:0;margin:13px 0 0;border:1px solid #dfe5f1;border-radius:12px;padding:10px 12px;color:#243452;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.glass-adjustments legend{padding:0 6px;font-size:.84rem;font-weight:650}
+.glass-slider{min-width:0;display:grid;gap:6px;margin:0;font-size:.75rem}
+.glass-slider>span{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.glass-slider output{font-variant-numeric:tabular-nums;color:#4c5a73}
+.glass-slider input[type=range]{width:100%;margin:0;accent-color:#596b93}
+.glass-adjustment-toggles{grid-column:1/-1;display:flex;align-items:center;gap:8px 13px;flex-wrap:wrap;font-size:.78rem}
+.glass-adjustment-toggles label{display:flex;align-items:center;gap:5px;margin:0}
+.glass-adjustment-toggles input[type=checkbox]{margin:0;width:17px;height:17px;accent-color:#596b93}
+.glass-adjustment-toggles button{margin-left:auto;min-height:32px;padding:4px 9px;font-size:.75rem}
+.glass-adjustments>small{grid-column:1/-1;color:#58657d;font-size:.73rem}
+@media(max-width:520px){.glass-adjustments{grid-template-columns:1fr;gap:7px}.glass-adjustment-toggles button{margin-left:0}}
+.glass-adjustments input[type=range]{padding:0;min-height:24px;box-shadow:none;background:transparent;border:0}

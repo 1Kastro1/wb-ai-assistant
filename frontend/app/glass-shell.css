@@ -1,0 +1,78 @@
+/* Reference rail only; all six legacy presets keep their own chrome. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] {
+  --rail-paper:255 255 255; --rail-halo:255 208 125; --rail-rad:25px; --rail-edge:#ffffffab;
+  --rail-active:#2b2b2f; --rail-on:#fafafa; --rail-hue:#97948d;
+  --rail-fill:var(--rail-active); --rail-pill:32px;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=ice] {
+  --rail-rad:34px; --rail-halo:181 224 255; --rail-hue:#888bc8;
+  --rail-fill:linear-gradient(115deg,#514db1,#7b7fbc); --rail-pill:15px;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] {
+  --rail-paper:49 47 48; --rail-halo:255 181 82; --rail-hue:#a48362;
+  --rail-rad:20px; --rail-edge:#fff2dc36; --rail-on:#f7f5ef;
+  --rail-fill:linear-gradient(90deg,#ffbd6a40,transparent); --rail-pill:5px;
+}
+@media(min-width:901px){
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] {
+    --rail-pad:clamp(16px,2.2vw,38px);
+    --sidebar-width:calc(clamp(234px,19.5vw,306px) + var(--rail-pad));
+    &:has(>.sidebar.is-collapsed){--sidebar-width:calc(72px + var(--rail-pad))}
+    &>.sidebar {
+      position:sticky; top:var(--rail-pad); align-self:start; isolation:isolate; display:flex; flex-direction:column;
+      width:calc(100% - var(--rail-pad)); height:calc(100dvh - 2 * var(--rail-pad)); max-height:1060px;
+      margin:var(--rail-pad) 0 var(--rail-pad) var(--rail-pad); padding:clamp(12px,1.15vw,20px);
+      border:1px solid var(--rail-edge); border-radius:var(--rail-rad); overflow:auto; scrollbar-width:none; scrollbar-gutter:auto;
+      background:transparent; backdrop-filter:none; transform:none; box-shadow:inset 1px 1px 2px #ffffff68,inset -1px -1px 3px #fff3,0 18px 48px -23px #17182733;
+      &::before {content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;
+        background:linear-gradient(125deg,#ffffff22,transparent 28% 51%,#ffffff15 51.4%,transparent 68%),radial-gradient(ellipse 96% 28% at 12% 72%,color-mix(in srgb,var(--rail-hue) 31%,transparent),transparent),rgb(var(--rail-paper)/var(--glass-opacity,.4));
+        backdrop-filter:blur(var(--glass-blur,5px)) saturate(130%);-webkit-backdrop-filter:blur(var(--glass-blur,5px)) saturate(130%)}
+      &>* {flex-shrink:0}
+      & .sidebar-brand-row {margin:4px 0 0;position:relative}
+      & .brand .brand-mark {width:32px;height:32px}
+      & .brand .sidebar-copy b {font:600 14px/1.16 "Segoe UI",sans-serif;letter-spacing:-.18px;color:var(--theme-ink)}
+      & .studio-rail-command {background:transparent;color:var(--theme-muted);border:0;box-shadow:none;min-height:26px;margin:6px 0 0}
+      & .studio-rail-command kbd {border-color:var(--theme-line)}
+      & .market-switcher {position:relative;display:grid;grid-template-columns:1fr;gap:4px;margin:clamp(8px,1vh,18px) 0 0;overflow:visible}
+      & .market-switcher .nav-label,& .workbench-nav-caption {text-transform:none;letter-spacing:0;font:500 12px/1.25 "Segoe UI",sans-serif;color:var(--theme-muted);padding:0 10px;margin:8px 0}
+      & .market-switcher button {width:100%;min-height:clamp(34px,4.9vh,52px);height:auto;padding:3px 12px;gap:13px;border:1px solid transparent;border-radius:12px}
+      & .market-switcher button.active {background:rgb(var(--rail-paper)/.59);border-color:var(--rail-edge)}
+      & .market-switcher .market-symbol {width:27px!important;height:27px!important;border-radius:9px}
+      & .market-switcher .market-copy b {font-size:14px;line-height:1.12;font-weight:550}
+      & .market-switcher .market-copy small {font-size:10px;line-height:1.1;margin:0}
+      & .workbench-navigation {flex:0 0 auto;background:transparent;overflow:visible;margin:clamp(11px,2vh,28px) 0 0;padding:0}
+      & .workspace-nav-group {position:relative}
+      & .workbench-navigation .workspace-nav-group+.workspace-nav-group {margin-top:5px;padding-top:4px;border-top:1px solid var(--theme-line)}
+      & .workbench-navigation .workspace-nav-links {gap:4px}
+      & .workbench-navigation .workspace-nav-groups button {position:relative;gap:13px;padding:0 12px;min-height:clamp(34px,4.9vh,52px);border-radius:var(--rail-pill);font-size:14px}
+      & .workbench-navigation .workspace-nav-groups button .nav-copy {font-size:14px;line-height:1.15}
+      & .workbench-navigation .workspace-nav-groups .workbench-nav-disclosure {min-height:34px}
+      & .workbench-navigation button .nav-icon,& .workbench-navigation button .nav-icon svg {width:20px;height:20px;flex:0 0 20px}
+      & .studio-navigation-pill[data-ready=true] {width:var(--glass-pill-width);height:var(--glass-pill-height);background:var(--rail-fill);border-radius:var(--rail-pill);transform:translate(var(--glass-pill-left),var(--glass-pill-top));z-index:0}
+      & .workbench-navigation>.studio-navigation-pill[data-ready=true]~.workspace-nav-groups button .nav-icon {mix-blend-mode:normal;color:inherit}
+      & .workbench-navigation>.studio-navigation-pill[data-ready=true]~.workspace-nav-groups button:is([aria-current=page],[data-current=true]:not([aria-expanded=true])) {color:var(--rail-on)}
+      & .workbench-navigation button:focus-visible {outline:2px solid var(--theme-ink);outline-offset:1px}
+      & .profile-menu {margin-top:auto;padding-top:6px}
+      & .profile-menu summary {position:relative;border:0;border-top:1px solid var(--theme-line);border-radius:0;background:transparent}
+      & .profile-menu .profile-options {background:rgb(var(--rail-paper));color:var(--theme-ink)}
+      &.is-collapsed {padding-inline:7px}
+      &.is-collapsed .workbench-navigation .workspace-nav-groups button,&.is-collapsed .market-switcher button {justify-content:center;padding-inline:0}
+    }
+    &[data-glass-theme=glass-graphite] .studio-navigation-pill[data-ready=true] {box-shadow:inset 3px 0 #f2d4ad}
+  }
+}
+[data-glass-theme] .glass-rail-lights {display:block;pointer-events:none;user-select:none;z-index:0;overflow:clip;opacity:.86}
+[data-glass-theme] .glass-rail-lights.scatter {position:absolute;inset:-3px}
+[data-glass-theme] .glass-rail-lights.interlude {position:relative;flex:1 0 24px;min-height:24px}
+[data-glass-theme] .glass-rail-lights i {position:absolute;width:var(--size);height:var(--size);border-radius:100%;background:white;box-shadow:0 0 4px 1px rgb(var(--rail-halo)),0 0 10px 3px rgb(var(--rail-halo)/.8),0 0 21px 8px rgb(var(--rail-halo)/.46);animation:wb-glass-rail-glow calc(5s / var(--glass-speed,1)) ease-in-out infinite both;animation-delay:calc(var(--phase) * 5s / var(--glass-speed,1))}
+[data-glass-theme] .glass-rail-lights i:nth-child(3n)::after,[data-glass-theme] .glass-rail-lights i:nth-child(3n)::before {content:"";position:absolute;inset:32% -140%;background:linear-gradient(90deg,transparent,white,transparent);border-radius:50%}
+[data-glass-theme] .glass-rail-lights i::before {transform:rotate(90deg)}
+@keyframes wb-glass-rail-glow {0%,62%,100%{opacity:0;transform:translateY(3px) scale(.5)}18%{opacity:.9}25%{opacity:.52}35%{opacity:1;transform:translateY(0) scale(1.05)}46%{opacity:.85}62%{transform:translateY(-3px) scale(.45)}}
+[data-glass-theme][data-glass-lights=off] .glass-rail-lights i {display:none}
+[data-glass-theme][data-glass-motion=off] .glass-rail-lights i {animation:none;opacity:.32}
+[data-glass-theme][data-glass-motion=off] .sidebar .workbench-navigation .studio-navigation-pill {transition:none!important}
+@media(prefers-reduced-motion:reduce) {[data-glass-theme] .glass-rail-lights i{animation:none;opacity:.32}}
+@media(max-width:900px){[data-glass-theme] .glass-rail-lights{display:none}}
+@media(forced-colors:active){[data-glass-theme] .glass-rail-lights{display:none}}
+/* Keep soft glows continuous across group boundaries; the rail clips at its outside edge. */
+[data-glass-theme] .glass-rail-lights.scatter {overflow:visible}

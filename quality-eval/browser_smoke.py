@@ -214,6 +214,65 @@ def check_appearance(page, nav, output):
     page.locator('input[name=workspace-appearance][value=current]').check()
     page.get_by_role('button',name='Готово').click()
 
+def check_glass_appearance(page, nav, output):
+    """Glass themes: personal settings, real dashboard layout, non-mutating views."""
+    page.set_viewport_size({'width':1440,'height':900})
+    open_section(nav,'Ассистент')
+    def choose(theme):
+        page.locator('.appearance-quick-action').click()
+        page.locator(f'input[name=workspace-appearance][value={theme}]').check()
+        page.get_by_role('button',name='Готово').click()
+        expect(page.locator('.shell')).to_have_attribute('data-appearance',theme)
+    choose('graphite')
+    # The legacy dark appearance is intentionally not an alias for the new glass theme.
+    assert page.locator('.shell').get_attribute('data-glass-theme') is None
+    for theme in ('pearl','ice','glass-graphite'):
+        choose(theme)
+        expect(page.locator('.shell')).to_have_attribute('data-glass-theme',theme)
+        expect(page.locator('.sidebar .glass-rail-lights i')).to_have_count(48)
+        open_section(nav,'Главная')
+        expect(page.locator('.glass-hero')).to_be_visible()
+        expect(page.locator('.glass-sculpture')).to_be_visible()
+        expect(page.locator('.incoming-main')).to_be_visible()
+        page.locator('.incoming-loading').wait_for(state='hidden',timeout=30000)
+        expect(page.locator('.incoming-plot svg')).to_have_count(1)
+        expect(page.locator('.studio-briefing-support > .home-briefing-card')).to_have_count(4)
+        expect(page.locator('.glass-trend')).to_be_visible()
+        assert page.evaluate('document.documentElement.scrollWidth-window.innerWidth')<=2,theme
+        if theme=='glass-graphite':
+            # Catch an accidentally inherited light card on the new dark palette.
+            colors=page.locator('.glass-hero').evaluate("el=>[getComputedStyle(el).backgroundImage,getComputedStyle(el).color]")
+            assert '56, 55, 55' in colors[0] or '56 55 55' in colors[0],colors
+        page.screenshot(path=str(output/f'glass-{theme}-1440x900.png'),animations='disabled')
+        # Profile remains anchored and reachable, without moving the workspace.
+        geometry="""()=>[...document.querySelectorAll('.sidebar-brand-row,.market-switcher,.sidebar nav,.experience-topbar')].map(e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]})"""
+        before=page.evaluate(geometry)
+        page.get_by_label('Меню аккаунта').click()
+        logout=page.locator('.profile-options button')
+        expect(logout).to_be_visible()
+        assert page.evaluate(geometry)==before,theme
+        page.keyboard.press('Escape')
+        expect(logout).not_to_be_visible()
+        page.locator('.appearance-quick-action').click()
+        page.get_by_role('slider',name='Прозрачность стекла').fill('75')
+        assert page.locator('.shell').evaluate("el=>getComputedStyle(el).getPropertyValue('--glass-opacity').trim()")=='0.25'
+        page.get_by_label('Огоньки',exact=True).uncheck()
+        expect(page.locator('.shell')).to_have_attribute('data-glass-lights','off')
+        page.get_by_role('button',name='Сбросить',exact=True).click()
+        expect(page.locator('.shell')).to_have_attribute('data-glass-lights','on')
+        page.get_by_role('button',name='Готово').click()
+        page.get_by_label('Приостановить анимацию оформления').click()
+        expect(page.locator('.shell')).to_have_attribute('data-glass-motion','off')
+        page.get_by_label('Возобновить анимацию оформления').click()
+        page.set_viewport_size({'width':390,'height':844})
+        assert page.evaluate('document.documentElement.scrollWidth-window.innerWidth')<=2,theme
+        page.screenshot(path=str(output/f'glass-{theme}-390x844.png'),animations='disabled')
+        page.set_viewport_size({'width':1440,'height':900})
+        open_section(nav,'Ассистент')
+    # Preserve the older default appearance for any further checks.
+    choose('current')
+
+
 def main():
     if os.environ.get('WB_BROWSER_SMOKE_ISOLATED')!='1':
         raise RuntimeError('Run only in the isolated GitHub smoke workflow')
@@ -277,6 +336,7 @@ def main():
                 overflow = page.evaluate('document.documentElement.scrollWidth - window.innerWidth')
                 assert overflow <= 2, f'{label} at {width}px overflows the document by {overflow}px'
         check_appearance(page, nav, output)
+        check_glass_appearance(page, nav, output)
         context.close()
         browser.close()
     print('Browser smoke: isolated account creation, library and rule similarity views passed')

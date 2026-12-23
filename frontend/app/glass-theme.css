@@ -1,0 +1,122 @@
+/* Reference materials are opt-in. The operational pages reuse the app's semantic palette. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] {
+  --glass-base:#deddd9; --glass-shine:#faf9f7; --glass-hue:#97948d; --glass-rgb:255 255 255;
+  --glass-edge:#ffffffab; --glass-radius:19px;
+  --theme-ink:#252528; --theme-muted:#555558; --theme-line:#2723241c;
+  --theme-paper:#faf9f7; --theme-soft:#eceae6; --theme-accent:#2b2b2f; --theme-on:#fafafa;
+  --theme-ok:#226044; --theme-ok-bg:#def1e5; --theme-warn:#794b13; --theme-warn-bg:#f8ecd8;
+  --theme-bg:var(--glass-base); --theme-focus:var(--theme-accent); --theme-nav:var(--theme-paper);
+  --theme-nav-hover:var(--theme-soft); --theme-nav-active:var(--theme-soft); --theme-nav-active-ink:var(--theme-ink);
+  --studio-rail:var(--theme-paper); --studio-rail-line:var(--theme-line); --studio-rail-soft:var(--theme-soft);
+  --glass-backdrop:
+    radial-gradient(ellipse 42% 52% at -6% 57%,var(--glass-hue),transparent 90%),
+    linear-gradient(124deg,transparent 11%,color-mix(in srgb,var(--glass-shine) 68%,transparent) 25%,transparent 25.2% 60%,#ffffff13 60.2%,transparent 78%),
+    radial-gradient(ellipse 56% 68% at 86% 91%,var(--glass-shine),transparent),
+    linear-gradient(145deg,var(--glass-shine),var(--glass-base) 47%);
+  color-scheme:light; color:var(--theme-ink); background:var(--glass-base);
+  & .workspace-atmosphere {background:var(--glass-backdrop);pointer-events:none}
+  & .glass-theme-switcher {display:inline-flex;align-items:center;gap:3px;max-width:100%;padding:3px;background:rgb(var(--glass-rgb)/.6);border:1px solid var(--glass-edge);border-radius:24px;color:var(--theme-ink)}
+  & .glass-theme-switcher button,& .glass-motion-toggle {min-height:32px;min-width:32px;border:1px solid transparent;border-radius:20px;box-shadow:none;background:transparent;color:var(--theme-muted);font:inherit;font-size:12px;line-height:1.15;padding:6px 9px;white-space:nowrap;cursor:pointer}
+  & .glass-theme-switcher button[aria-pressed=true] {background:var(--theme-accent);color:var(--theme-on)}
+  & .glass-motion-toggle {background:rgb(var(--glass-rgb)/.7);border-color:var(--glass-edge);color:var(--theme-ink)}
+  & :is(.glass-motion-toggle,.glass-theme-switcher button):focus-visible {outline:2px solid var(--theme-focus);outline-offset:2px}
+  & :is(.glass-motion-toggle,.glass-theme-switcher button[aria-pressed=false]):hover {background:var(--theme-soft);color:var(--theme-ink)}
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=ice] {
+ --glass-base:#cfd9ec;--glass-shine:#f9fcff;--glass-hue:#888bc8;--glass-radius:28px;
+ --theme-ink:#172444;--theme-muted:#4c597a;--theme-line:#29386621;--theme-paper:#f6f9ff;--theme-soft:#e4ebf8;--theme-accent:#484292;--theme-on:#fff;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] {
+ color-scheme:dark;--glass-base:#19181a;--glass-shine:#47433f;--glass-hue:#a48362;--glass-rgb:49 47 48;--glass-edge:#fff2dc36;--glass-radius:14px;
+ --theme-ink:#f7f5ef;--theme-muted:#c0bbb6;--theme-line:#fff5e51d;--theme-paper:#302e30;--theme-soft:#3c3838;--theme-accent:#f2d4ad;--theme-on:#292525;
+ --theme-ok:#a8e7c7;--theme-ok-bg:#233d31;--theme-warn:#ffd394;--theme-warn-bg:#493626;
+}
+@media(min-width:901px){
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme]>.main {
+  min-width:0;
+  &>header.workspace-header.experience-topbar {padding:0;min-height:42px;width:auto;margin:var(--rail-pad,32px) var(--rail-pad,32px) 0 clamp(20px,2.65vw,44px);background:transparent}
+  &>.body {padding:clamp(20px,2.3vw,34px) var(--rail-pad,32px) 40px clamp(20px,2.65vw,44px)}
+ }
+}
+@media(max-width:1100px){
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .experience-topbar:not(.review-operations-topbar)>.header-status {display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;min-width:0}
+}
+@media(max-width:580px){
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .glass-theme-switcher button {min-width:24px;font-size:11px;padding-inline:5px}
+}
+
+/* High contrast on operational screens; never change the placement of controls. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] :is(.body .card,.body .toolbar,.body .feedback-heading,.body .review-filters,.body .filter-trigger,.body .draft,.body .chat,.body .settings-header,.body .settings-navigation,.body .workspace-section-guide,.body .settings-personal-appearance,.body .workspace-session,.body .home-chart,.body .home-ops-summary,.body .dialog,.notification-preview-item) {
+ background-color:var(--theme-paper);background-image:none;border-color:var(--theme-line);color:var(--theme-ink);box-shadow:none;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] :is(.body h1,.body h2,.body h3,.body h4,.body label,.body strong,.body .review-product-copy,.body .review-product-copy b) {color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] :is(.body .muted,.body small,.body .review-meta,.body .editor-status,.body .workbench-tools .feedback-manual>summary,.body .draft-undo-action,.body .new-variant,.body .workbench-back,.notification-preview-item p,.notification-preview-item small) {color:var(--theme-muted)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] :is(.body .pill.amber,.body .pill.orange,.body .save-error,.body .generation-notice,.compact-review-topbar .publication-mode) {background:var(--theme-warn-bg);color:var(--theme-warn);border-color:var(--theme-line)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] :is(.body .pill.green,.body .save-state.saved,.workbench-detail .draft-save-action[data-save-status=saved]) {background:var(--theme-ok-bg);color:var(--theme-ok)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .workbench-detail .draft-save-action[data-save-status=saving] {background:var(--theme-soft);color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .workbench-detail .draft-save-action:is([data-save-status=conflict],[data-save-status=error]) {background:var(--theme-warn-bg);color:var(--theme-warn);border-color:var(--theme-line)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .workbench-detail .review-open-detail .customer-review {background:var(--theme-soft);color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] :is(.body .review-filter-dialog,.body .complaint-drawer,.body .review-complaint,.body .complaint-card,.body .activity-entry) {background:var(--theme-paper);color:var(--theme-ink);border-color:var(--theme-line)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .experience-topbar.review-operations-topbar .review-topbar-section button[aria-pressed=false] {color:var(--theme-muted)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .experience-topbar.review-operations-topbar .review-topbar-section button[aria-pressed=false]:hover {color:var(--theme-ink);background:var(--theme-soft)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .experience-topbar .review-topbar-search .action-button {
+  background:var(--theme-soft);color:var(--theme-ink);border:1px solid var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body :is(.customer-review .review-text,.customer-review dt,.published-reply,.draft .inline-editor input) {
+ color:var(--theme-ink);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body :is(.customer-review-sections .empty,.review-source-note) {color:var(--theme-muted)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body :is(.primary-actions,.published-reply,.inline-editor) {
+ background:var(--theme-paper);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .notification-popover :is(.notification-popover-heading,.notification-preview-all,.notification-preview-item) {
+ background:var(--theme-paper);border-color:var(--theme-line);color:var(--theme-ink);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .assistant-layout .context-panel,
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .assistant-layout .chat,
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body .card .card {
+ background:var(--theme-paper);color:var(--theme-ink);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .assistant-layout .context-note,
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .assistant-layout .composer,
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body :is(.empty,.segmented,.workspace-section-icon) {
+ background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .assistant-layout :is(.context-stat,.context-note p,.private-note,.composer-note,.message-content p) {color:var(--theme-muted)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .assistant-layout :is(.context-stat b,.context-note b,.welcome h2) {color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .assistant-layout .context-stat b.orange {color:var(--theme-warn)!important}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body .eyebrow {color:var(--theme-accent)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .experience-topbar :is(.notification-button,.appearance-quick-action,.review-tools-menu>summary),
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .experience-topbar .review-tools-menu-panel :is(button,summary) {
+ background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body :is(.question-filter-tabs,.notification-tabs,.library-tabs,.rule-kind-tabs,.penalty-section-switch,.analytics-period,.segmented,.complaint-section-tabs) button:is([aria-pressed=true],[aria-selected=true],[aria-current=page],.active) {
+ background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body button.primary:not(:disabled):hover {
+ background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent);filter:brightness(.91);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body :is(.product-table th,.product-table tr:hover td) {
+ background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body :is(.feedback-filter-panel,.feedback-search,.feedback-manual[open],.automation-details>div,.feedback-selection) {
+ background:var(--theme-paper);color:var(--theme-ink);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body .feedback-selection>span {color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body .product-thumbnail {color:var(--theme-muted);background:var(--theme-soft)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body .library-metric :is(strong,small) {color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body .library-metric-top i {background:var(--theme-soft);color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] {
+ & .workspace-atmosphere::before,& .workspace-atmosphere::after {content:none}
+ & .glass-toolbar {display:inline-flex;align-items:center;gap:6px;max-width:100%;flex-shrink:0}
+ & .header-status .glass-motion-toggle {display:inline-grid;place-items:center;flex:none;padding:0;width:34px;height:34px;color:var(--theme-ink);background:var(--theme-paper);border-color:var(--theme-line)}
+ & .header-status .glass-theme-switcher button {display:inline-flex;align-items:center;height:auto;width:auto}
+ & .header-status .glass-theme-switcher button[aria-pressed=true] {background:var(--theme-accent);color:var(--theme-on)}
+}
+/* Explicit foreground/background pairs for dark review and question actions. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body :is(.workbench-back,.feedback-actions .subtle,.draft-actions .new-variant,.context-panel .subtle,.settings-personal-appearance button) {
+ background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body :is(.workbench-back,.feedback-actions .subtle,.draft-actions .new-variant,.context-panel .subtle,.settings-personal-appearance button):hover:not(:disabled) {
+ background:var(--theme-paper);color:var(--theme-accent);border-color:var(--theme-accent);
+}
