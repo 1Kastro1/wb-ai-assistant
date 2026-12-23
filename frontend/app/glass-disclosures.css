@@ -166,3 +166,21 @@
  & .activity-entry-head b {color:var(--theme-ink)}
  & .activity-avatar {background:var(--theme-soft);color:var(--theme-accent)}
 }
+
+/* The compact cross-catalog panel keeps the existing upload/preview controls
+   legible on each material; it no longer nests a second legacy accordion. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Товары"] .product-tools .cross-catalog {
+ color:var(--theme-ink);min-width:0;
+ & .catalog-upload {margin-bottom:18px}
+ & .upload-dropzone {background:var(--theme-paper);border:1px dashed color-mix(in srgb,var(--theme-accent) 48%,var(--theme-paper));border-radius:16px;color:var(--theme-ink)}
+ & .upload-dropzone:is(:hover,.dragging) {background:var(--theme-soft);border-color:var(--theme-accent)}
+ & .upload-dropzone small,& .context-stat small {color:var(--theme-muted)}
+ & input[type=file] {color:var(--theme-ink);background:var(--theme-soft);border:1px solid var(--theme-line);border-radius:12px;max-width:100%}
+ & input[type=file]::file-selector-button {color:var(--theme-on);background:var(--theme-accent);border:0;border-radius:999px;padding:7px 12px;margin-inline-end:8px;cursor:pointer}
+ & .fitment-steps span,& .import-counts span {background:var(--theme-paper);color:var(--theme-ink);border:1px solid var(--theme-line);border-radius:999px}
+ & .fitment-steps .done {color:var(--theme-ok);border-color:var(--theme-ok)}
+ & .import-preview,& .fitment-result,& .context-stat {background:var(--theme-paper);color:var(--theme-ink);border:1px solid var(--theme-line);border-radius:14px}
+ & .fitment-result.confirmed {border-color:var(--theme-ok)}
+ & .preview-table {max-width:100%;overflow:auto}
+ & .catalog-upload a {color:var(--theme-accent);text-decoration:underline;text-underline-offset:2px}
+}

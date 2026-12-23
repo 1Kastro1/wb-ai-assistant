@@ -16,17 +16,17 @@ test('store-specific product panels have distinct sibling keys on every marketpl
  const file=path.join(__dirname,'../app/page.tsx'),source=fs.readFileSync(file,'utf8');
  const ast=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX),keys={};
  function visit(node){
-  if(ts.isJsxSelfClosingElement(node)&&['ProductKnowledgeOverview','CrossCatalog','ProductLibrary'].includes(node.tagName.getText(ast))){
+  if(ts.isJsxSelfClosingElement(node)&&['CrossCatalogUploads','ProductLibrary'].includes(node.tagName.getText(ast))){
    const key=node.attributes.properties.find(a=>ts.isJsxAttribute(a)&&a.name.text==='key');
    assert(key&&key.initializer&&ts.isJsxExpression(key.initializer));
    keys[node.tagName.getText(ast)]=key.initializer.expression.getText(ast);
   }
   ts.forEachChild(node,visit);
  }
- visit(ast);assert.equal(Object.keys(keys).length,3);
+ visit(ast);assert.equal(Object.keys(keys).length,2);
  for(const active of ['wb','ozon','yandex','wb']){
   const evaluated=Object.values(keys).map(expression=>new Function('stores','return '+expression)({active}));
-  assert.equal(new Set(evaluated).size,3,'Sibling keys must identify the panel as well as its store');
+  assert.equal(new Set(evaluated).size,2,'Sibling keys must identify the panel as well as its store');
   assert(evaluated.every(key=>key.includes(active)));
  }
 });

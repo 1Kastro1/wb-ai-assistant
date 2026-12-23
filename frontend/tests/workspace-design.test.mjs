@@ -33,3 +33,12 @@ test('new surface rules are attached to the existing final theme and owned shell
  assert.match(style,/workspace-mobile-navigation select/);
  assert.match(css,/prefers-reduced-motion:reduce/);
 });
+test('products expose only cross-catalog upload and uploaded catalog management in the disclosure',()=>{
+ const page=read('page.tsx'),upload=read('CrossCatalogUploads.tsx');
+ assert.match(page,/<CrossCatalogUploads key=\{'cross-catalog:'\+stores.active\}/);
+ assert.doesNotMatch(page,/<(?:ProductKnowledgeOverview|CrossCatalog)\b/);
+ assert.match(upload,/owner&&<CatalogUpload/);
+ assert.match(upload,/\/fitment\/catalogs/);
+ assert.match(upload,/\/enabled/);
+ assert.doesNotMatch(upload,/fitment\/(?:internet|uniqom|questions)|products\/knowledge/);
+});
