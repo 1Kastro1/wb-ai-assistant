@@ -103,7 +103,7 @@ def check_appearance(page, nav, output):
             before=page.evaluate(geometry)
             page.get_by_label('Меню аккаунта').click()
             expect(logout).to_be_visible()
-            assert page.evaluate(geometry)==before, f'{theme}: condensed rail moved'
+            assert page.evaluate(geometry)==before, f'{theme}: condensed rail moved: {before} -> {page.evaluate(geometry)}'
             assert logout.evaluate('el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}'), 'Menu is clipped'
             page.keyboard.press('Escape')
             expect(logout).not_to_be_visible()

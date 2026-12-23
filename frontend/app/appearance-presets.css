@@ -363,3 +363,9 @@
  background:var(--theme-paper);color:var(--theme-ink);border-color:var(--theme-line);
 }
 .shell.experience-shell.workspace-design[data-appearance=graphite] .body .feedback-selection>span {color:var(--theme-ink)}
+
+/* The grid owns the rail width. Do not animate its padding independently:
+   the account trigger must already be in its final position on the next click. */
+.shell.experience-shell.workspace-design>.sidebar {
+ transition-property:background-color,border-color;
+}
