@@ -127,7 +127,7 @@ export default function App() {
   const [currentUser,setCurrentUser]=useState<Row>({}),[users,setUsers]=useState<Row[]>([]),[activities,setActivities]=useState<Row[]>([]),[newUser,setNewUser]=useState<Row>({username:'',display_name:'',password:'',position:'Менеджер WB'});
   const {appearance,changeAppearance,glassPreferences,changeGlass}=useWorkspaceAppearance(currentUser.id);
   const glassTheme=isGlassTheme(appearance)?appearance:undefined;
-  const studioLayout=appearance==='studio'||Boolean(glassTheme);
+  const studioLayout=Boolean(glassTheme);
   const [appearanceOpen,setAppearanceOpen]=useState(false);
   const [commandOpen,setCommandOpen]=useState(false);
   const commandTrigger=useRef<HTMLElement|null>(null);

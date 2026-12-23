@@ -2,14 +2,9 @@
 import {useEffect,useRef,useState} from 'react';
 
 const presets=[
- {id:'current',title:'Текущий',description:'Вернуться к привычному интерфейсу.'},
- {id:'lavender',title:'Лаванда',description:'Светлая боковая панель и акцент на сводке.'},
- {id:'mint',title:'Мята',description:'Горизонтальная навигация и больше места для работы.'},
- {id:'graphite',title:'Графит',description:'Тёмный интерфейс. В отзывах редактор слева, очередь справа.'},
- {id:'studio',title:'Студия',description:'Спокойное рабочее пространство, панель показателей и быстрый переход между разделами.'},
  {id:'pearl',title:'Жемчуг',description:'Молочное стекло, золотистые огоньки, спокойный фон.'},
  {id:'ice',title:'Лёд',description:'Холодное голубое стекло и сиреневые акценты.'},
- {id:'glass-graphite',title:'Графит · стекло',description:'Дымчатая тёмная панель с янтарными бликами.'},
+ {id:'glass-graphite',title:'Графит',description:'Дымчатая тёмная панель с янтарными бликами.'},
 ] as const;
 export type Appearance=typeof presets[number]['id'];
 export type GlassTheme='pearl'|'ice'|'glass-graphite';
@@ -23,20 +18,26 @@ export function normalizeGlass(value:unknown):GlassPreferences{
  return {transparency:number(raw.transparency,60,25,80),blur:number(raw.blur,5,0,14),speed:number(raw.speed,100,50,175),lights:typeof raw.lights==='boolean'?raw.lights:true,motion:typeof raw.motion==='boolean'?raw.motion:true};
 }
 const glassKey=(id:string)=>'workspace-glass-preferences:'+encodeURIComponent(id);
-const valid=(value:unknown):Appearance=>presets.find(p=>p.id===value)?.id??'current';
+// Map previously saved themes to the closest new material without touching account data.
+export function normalizeAppearance(value:unknown):Appearance {
+ if(isGlassTheme(value))return value;
+ if(value==='graphite')return 'glass-graphite';
+ if(value==='lavender')return 'ice';
+ return 'pearl';
+}
 const key=(id:string)=>'workspace-appearance:'+encodeURIComponent(id);
 
 export function useWorkspaceAppearance(accountId?:string){
- const [saved,setSaved]=useState<{accountId?:string;value:Appearance}>({value:'current'});
+ const [saved,setSaved]=useState<{accountId?:string;value:Appearance}>({value:'pearl'});
  useEffect(()=>{
-  let value:Appearance='current';
-  if(accountId)try{value=valid(localStorage.getItem(key(accountId)))}catch{}
+  let value:Appearance='pearl';
+  if(accountId)try{const stored=localStorage.getItem(key(accountId));value=normalizeAppearance(stored);if(stored!==value)localStorage.setItem(key(accountId),value)}catch{}
   setSaved({accountId,value});
  },[accountId]);
- const appearance=saved.accountId===accountId?saved.value:'current';
+ const appearance=saved.accountId===accountId?saved.value:'pearl';
  function changeAppearance(value:Appearance){
   if(!accountId)return;
-  const next=valid(value);
+  const next=normalizeAppearance(value);
   setSaved({accountId,value:next});
   try{localStorage.setItem(key(accountId),next)}catch{}
  }

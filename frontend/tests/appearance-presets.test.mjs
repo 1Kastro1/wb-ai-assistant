@@ -8,7 +8,7 @@ test('appearance is a local account-scoped preference and does not remount the w
  assert.match(pref,/workspace-appearance:'\+encodeURIComponent\(id\)/);
  assert.match(pref,/localStorage.getItem\(key\(accountId\)\)/);
  assert.match(pref,/localStorage.setItem\(key\(accountId\),next\)/);
- assert.match(pref,/saved.accountId===accountId\?saved.value:'current'/);
+ assert.match(pref,/saved.accountId===accountId\?saved.value:'pearl'/);
  assert.doesNotMatch(pref,/\bfetch\s*\(|\bapi\s*\(/);
  assert.match(page,/useWorkspaceAppearance\(currentUser.id\)/);
  assert.match(page,/data-appearance=\{appearance\}/);
@@ -17,12 +17,12 @@ test('appearance is a local account-scoped preference and does not remount the w
 
 test('theme controls are personal and preserve the existing complaint gate',()=>{
  const pref=read('AppearanceSettings.tsx'),top=read('WorkspaceTopbar.tsx'),page=read('page.tsx'),css=read('appearance-presets.css');
- for(const [id,title] of [['current','Текущий'],['lavender','Лаванда'],['mint','Мята'],['graphite','Графит'],['studio','Студия']])assert.match(pref,new RegExp("id:'"+id+"',title:'"+title+"'"));
+ for(const [id,title] of [['pearl','Жемчуг'],['ice','Лёд'],['glass-graphite','Графит']])assert.match(pref,new RegExp("id:'"+id+"',title:'"+title+"'"));
+ for(const legacy of ['current','lavender','mint','graphite','studio'])assert.doesNotMatch(pref,new RegExp("id:'"+legacy+"'"));
  assert.match(pref,/type="radio" name="workspace-appearance"/);
  assert.match(page,/reviewSections=\{page==='Отзывы'&&activeStore.provider==='wb'&&canManageStore/);
  assert.match(top,/onClick=\{onAppearance\}/);
- assert.match(css,/\[data-appearance=mint\]>\.sidebar/);
- assert.match(css,/\[data-appearance=graphite\] \.workbench-inbox \{grid-column:2/);
+ assert.match(css,/\[data-layout=studio\]/);
  assert.match(css,/prefers-reduced-motion:reduce/);
 });
 
