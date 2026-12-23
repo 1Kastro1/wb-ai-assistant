@@ -1,8 +1,10 @@
 from datetime import datetime, timezone
 import re
+import sqlite3
 from sqlalchemy import create_engine, event, String, Text, Integer, Boolean, JSON, ForeignKey, UniqueConstraint, Float, Computed, Index
 from .draft_flags import DraftFlag
 from .catalog_lookup_sql import brand_lookup_key, article_lookup_key
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from sqlalchemy.dialects.postgresql import JSONB
 from .config import DATABASE, DATABASE_URL
@@ -20,12 +22,20 @@ IS_SQLITE = DATABASE_URL.startswith('sqlite:')
 engine = create_engine(DATABASE_URL, connect_args={'check_same_thread': False, 'timeout': 30} if IS_SQLITE else {'connect_timeout': 15}, pool_pre_ping=True)
 
 
+@event.listens_for(Engine, 'connect')
+def register_sqlite_casefold(connection, _):
+    # Every SQLite engine serving application queries needs this deterministic
+    # SQL function, including independently constructed/test engines.
+    # Do not change connection pragmas or PostgreSQL connections here.
+    if isinstance(connection, sqlite3.Connection):
+        connection.create_function('unicode_casefold', 1, lambda value: str(value or '').casefold(), deterministic=True)
+
+
 @event.listens_for(engine, 'connect')
 def pragmas(connection, _):
     if not IS_SQLITE:
         return
     # SQLite's built-in lower() only handles ASCII. Review topics contain Cyrillic.
-    connection.create_function('unicode_casefold', 1, lambda value: str(value or '').casefold(), deterministic=True)
     connection.create_function('unicode_dislike', 1, lambda value: int(bool(re.search(r'(?<!\w)не\s+понрав', str(value or '').casefold()))), deterministic=True)
     connection.create_function('unicode_no_effect', 1, lambda value: int(bool(re.search(r'(?<!\w)не\s+(?:помог|работает|отмыл|очищает|очистил)', str(value or '').casefold()))), deterministic=True)
     connection.execute('PRAGMA foreign_keys=ON')

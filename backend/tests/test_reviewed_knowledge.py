@@ -83,6 +83,20 @@ class ReviewedKnowledgeTests(unittest.TestCase):
         self.auth.update(role='manager',permissions=['wb:operate'],store_ids=['owner'])
         self.assertEqual(self.client.post('/products/knowledge/refresh').status_code,403)
 
+    def test_product_sort_casefold_is_available_on_an_independent_sqlite_engine(self):
+        self.seed_knowledge()
+        with self.factory() as db:
+            db.get(Product,'ngk').name='яблоко'
+            db.get(Product,'p').name='Арбуз'
+            db.commit()
+        first=self.client.get('/products/page',params={'sort':'name','limit':1})
+        self.assertEqual(first.status_code,200,first.text)
+        self.assertEqual(first.json()['items'][0]['id'],'p')
+        descending=self.client.get('/products/page',params={'sort':'name-desc','limit':1})
+        self.assertEqual(descending.status_code,200,descending.text)
+        self.assertEqual(descending.json()['items'][0]['id'],'ngk')
+        self.assertNotIn('foreign-ngk',{item['id'] for item in self.client.get('/products/page').json()['items']})
+
     def test_manual_counter_matches_filter_and_excludes_answered_low_ratings(self):
         with self.factory() as db:
             summary=analytics(db,account_id='owner');counts=review_filter_counts(db,account_id='owner')
