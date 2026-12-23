@@ -211,3 +211,66 @@
  & footer button.primary {background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent);border-radius:12px}
  & :is(button,input):focus-visible {outline:2px solid var(--theme-focus);outline-offset:2px;box-shadow:none}
 }
+
+/* Floating information has to be legible independently of the glass behind it.
+   Use an opaque, paired surface/ink for chart hints, confirmation panels and
+   drawers; do not make a readable overlay depend on the card's transparency. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] {
+ --popup-surface:var(--theme-paper);
+ --popup-ink:var(--theme-ink);
+ --popup-muted:var(--theme-muted);
+ --popup-edge:color-mix(in srgb,var(--theme-ink) 24%,var(--theme-paper));
+ & .body .incoming-plot .incoming-tooltip {
+  background:var(--popup-surface);color:var(--popup-ink);border:1px solid var(--popup-edge);
+  border-radius:12px;box-shadow:0 6px 20px -8px #11101866,inset 0 1px 0 var(--glass-edge);
+  font-size:.8rem;line-height:1.45;font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;z-index:3;opacity:1;
+ }
+ & .body .incoming-plot .incoming-tooltip :is(b,strong,span) {color:var(--popup-ink)}
+ & .body .incoming-plot .incoming-tooltip strong {text-align:right;font-weight:650}
+ & :is(.modal-card,.approval-modal,dialog.access-editor,dialog.product-drawer,dialog.complaint-drawer) {
+  background:var(--popup-surface);color:var(--popup-ink);border-color:var(--popup-edge);
+  box-shadow:0 16px 54px -18px #13121880;
+  & :is(h2,h3,h4,label,legend) {color:var(--popup-ink)}
+  & :is(.muted,.drawer-heading p,.eyebrow,.card-heading p,.complaint-detail-meta dt,.complaint-detail-date,.complaint-source-note) {color:var(--popup-muted)}
+  & :is(.drawer-heading,.complaint-drawer-heading,.complaint-drawer-footer,.section-title,.complaint-detail-product,.complaint-detail-card) {
+   background:var(--popup-surface);color:var(--popup-ink);border-color:var(--popup-edge);
+  }
+  & :is(fieldset,.complaint-review-extra,.complaint-source-note) {border-color:var(--popup-edge)}
+  & :is(.complaint-detail-text,.complaint-detail-meta dd) {color:var(--popup-ink)}
+  & :is(.action-preview,.inline-editor,.drawer-status,.complaint-state) {background:var(--theme-soft);color:var(--popup-ink);border-color:var(--popup-edge)}
+  & :is(.action-preview small,fieldset small) {color:var(--popup-muted)}
+  & :is(.complaint-review-extra>summary,.complaint-drawer-footer a) {color:var(--theme-accent)}
+  & .complaint-drawer-footer a {background:var(--theme-soft);border-color:var(--popup-edge)}
+  & :is(input:not([type=checkbox],[type=radio]),select,textarea) {background:var(--theme-soft);color:var(--popup-ink);border-color:var(--popup-edge)}
+  & :is(input,textarea)::placeholder {color:var(--popup-muted);opacity:1}
+  & button:not(.primary,.danger,.export-choice) {background:var(--theme-soft);color:var(--popup-ink);border-color:var(--popup-edge)}
+  & button.primary {background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent)}
+  & :is(button,input,select,textarea,a[href],summary):focus-visible {outline:2px solid var(--theme-focus);outline-offset:2px}
+ }
+ & .approval-modal .review-export {
+  color:var(--popup-ink);
+  & :is(.export-store,.export-job,.export-last,.export-job-footer) {border-color:var(--popup-edge)}
+  & .export-job {background:var(--popup-surface);color:var(--popup-ink)}
+  & :is(.export-store>div>span,.export-consent,.export-personal,.export-stages,.export-job-numbers>span,.export-job-footer>span,.export-last) {color:var(--popup-muted)}
+  & .export-last strong {color:var(--popup-ink)}
+  & .export-personal {background:var(--theme-soft);border-color:var(--popup-edge)}
+  & :is(.export-saved,.export-state.sending) {color:var(--theme-ok);background:var(--theme-ok-bg)}
+  & .export-state {color:var(--theme-accent);background:var(--theme-soft)}
+  & .export-attention {color:var(--theme-warn)}
+  & .export-stages .current {color:var(--theme-accent)}
+  & .export-stages .done {color:var(--theme-ok)}
+  & :is(.export-stages i,.export-progress) {background:var(--theme-soft)}
+  & .export-progress i {background:var(--theme-accent)}
+  & .export-choice {background:var(--theme-soft);color:var(--popup-ink);border-color:var(--popup-edge);box-shadow:none}
+  & .export-choice:not(.positive) :is(.export-choice-description,.export-choice-arrow) {color:var(--popup-muted)}
+  & .export-choice:not(.positive) :is(.export-choice-symbol,.export-choice-action) {color:var(--theme-accent);border-color:var(--popup-edge)}
+  & .export-choice:not(.positive) .export-choice-symbol {background:var(--popup-surface)}
+  & .export-choice.positive {background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent);box-shadow:none}
+  & .export-choice.positive :is(strong,.export-choice-description,.export-choice-arrow,.export-choice-action,.export-choice-symbol) {color:var(--theme-on)}
+  & .export-choice.positive .export-choice-symbol {background:color-mix(in srgb,var(--theme-on) 12%,transparent)}
+  & .export-choice.positive .export-choice-action {border-color:color-mix(in srgb,var(--theme-on) 35%,transparent)}
+  & .export-choice:not(.positive):hover:not(:disabled) {border-color:var(--theme-accent);background:var(--popup-surface)}
+  & .export-choice.positive:hover:not(:disabled) {background:var(--theme-accent);border-color:var(--theme-on)}
+ }
+}

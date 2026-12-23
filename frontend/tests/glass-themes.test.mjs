@@ -44,3 +44,19 @@ test('active store has a theme-aware perimeter independent of publication status
  assert.match(switcher,/aria-current=\{/);
  assert.match(switcher,/market-publication-light/);
 });
+
+test('chart tooltip uses a paired opaque material, not the legacy white background',()=>{
+ const css=read('glass-disclosures.css');
+ assert.match(css,/--popup-surface:var\(--theme-paper\)/);
+ assert.match(css,/--popup-ink:var\(--theme-ink\)/);
+ assert.match(css,/\.incoming-plot \.incoming-tooltip\s*\{\s*background:var\(--popup-surface\);color:var\(--popup-ink\)/);
+ assert.match(css,/\.incoming-tooltip :is\(b,strong,span\)\s*\{color:var\(--popup-ink\)/);
+});
+
+test('WebGL transparency uses premultiplied color for objects and misses',()=>{
+ const s=read('GlassSculpture.tsx');
+ assert.match(s,/alpha:true,antialias:false,premultipliedAlpha:true/);
+ assert.match(s,/gl_FragColor=vec4\(vec3\(\.15,\.16,\.18\)\*shadow,shadow\)/);
+ assert.match(s,/gl_FragColor=vec4\(clamp\(color,0\.,1\.\)\*alpha,alpha\)/);
+ assert.match(read('glass-sculpture.css'),/canvas \{ opacity: 0; background: transparent; \}/);
+});
