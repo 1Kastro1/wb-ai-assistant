@@ -60,3 +60,16 @@ test('WebGL transparency uses premultiplied color for objects and misses',()=>{
  assert.match(s,/gl_FragColor=vec4\(clamp\(color,0\.,1\.\)\*alpha,alpha\)/);
  assert.match(read('glass-sculpture.css'),/canvas \{ opacity: 0; background: transparent; \}/);
 });
+
+test('glass workspace header retains section and store without repeating the workspace prefix',()=>{
+ const top=read('WorkspaceTopbar.tsx');
+ assert.match(top,/\{!glassAppearance&&<><span className="muted">Рабочее пространство/);
+ assert.match(top,/workspace-active-store glass-store-context/);
+ assert.match(top,/workspace-store-name">\{selectedStore.name\}/);
+});
+test('rail glows have lateral breathing room and group divisions do not draw a frame',()=>{
+ const css=read('glass-shell.css');
+ assert.match(css,/padding-inline:var\(--rail-light-gutter\)/);
+ assert.match(css,/\.workspace-nav-group\+\.workspace-nav-group\s*\{\s*border-top-color:transparent/);
+ assert.match(css,/\.glass-rail-lights.interlude\s*\{\s*overflow:visible/);
+});

@@ -274,3 +274,86 @@
   & .export-choice.positive:hover:not(:disabled) {background:var(--theme-accent);border-color:var(--theme-on)}
  }
 }
+
+/* A compact current-section label and one store context capsule replace the
+   repetitive workspace breadcrumb in all glass themes. No new control or status. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main > header.experience-topbar:not(.review-operations-topbar) {
+ & > .workspace-location {gap:6px 10px;align-items:center;min-width:0}
+ & .workspace-breadcrumb b {color:var(--theme-ink);font-size:clamp(.9rem,1.1vw,1.05rem);font-weight:680;line-height:1.3}
+ & > .workspace-location .workspace-active-store.glass-store-context {
+  display:inline-flex;align-items:center;gap:6px;max-width:min(100%,260px);min-width:0;
+  border:1px solid var(--popup-edge);border-radius:999px;
+  background:color-mix(in srgb,var(--theme-paper) 86%,var(--theme-soft));color:var(--theme-ink);
+  padding:4px 10px 4px 5px;min-height:28px;box-shadow:inset 0 1px 0 var(--glass-edge);
+  font-size:.78rem;line-height:1.25;
+ }
+ & .glass-store-context .workspace-store-mark:first-child {
+  display:grid;place-items:center;flex:none;width:19px;height:19px;
+  border-radius:50%;background:var(--theme-soft);color:var(--theme-accent);
+  font-size:.69rem;font-weight:700;line-height:1;
+ }
+ & .glass-store-context .workspace-store-name {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+
+/* Busy actions and section loads share the reserved refresh slot. Its border
+   is a subdued glass edge; only the ring spins, never the text or the header. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main > .section-refresh-slot .section-refresh-pill {
+ background:var(--popup-surface);color:var(--popup-ink);
+ border-color:var(--popup-edge);border-radius:999px;
+ box-shadow:inset 0 1px 0 var(--glass-edge);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main > .section-refresh-slot .section-refresh-pill i {
+ color:var(--theme-accent);
+}
+
+/* Team access is a working settings screen, not an old purple admin panel.
+   Keep every existing permission action and give each person a distinct,
+   compact card with a real status light instead of a full-width color stripe. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .settings-workspace .team-access {
+ --team-edge:color-mix(in srgb,var(--theme-ink) 17%,var(--theme-paper));
+ --team-danger:#a83244;--team-danger-bg:#ffeff1;
+ gap:12px;
+ & > .card {padding:clamp(12px,1.4vw,20px);margin:0;border:1px solid var(--team-edge);border-radius:var(--glass-radius);background:var(--popup-surface);color:var(--popup-ink);box-shadow:inset 0 1px 0 var(--glass-edge)}
+ & > .card-heading {margin:0 0 3px}
+ & .card-heading {gap:10px;flex-wrap:wrap}
+ & .card-heading h2,& .card-heading h3,& .access-person>b {color:var(--popup-ink)}
+ & :is(.access-caption,.access-person small,.card-heading .muted) {color:var(--popup-muted)}
+ & .access-count {background:var(--theme-soft);color:var(--theme-accent);border:1px solid var(--team-edge);border-radius:999px;padding:2px 8px;line-height:1.3}
+ & .access-avatar {background-color:var(--theme-soft);background-image:linear-gradient(140deg,color-mix(in srgb,var(--theme-accent) 15%,var(--theme-paper)),var(--theme-soft));color:var(--theme-accent);border:1px solid var(--team-edge);border-radius:13px;font-weight:650;box-shadow:inset 0 1px 0 var(--glass-edge)}
+ & .access-empty {background:var(--theme-soft);border:1px solid var(--team-edge);border-radius:13px;color:var(--popup-muted);padding:11px 14px}
+ & .access-row {margin-top:8px;padding:12px;border:1px solid var(--team-edge);border-radius:14px;background:color-mix(in srgb,var(--theme-soft) 53%,var(--theme-paper));box-shadow:inset 0 1px 0 var(--glass-edge);gap:10px}
+ & .access-person {display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0}
+ & .access-person small {overflow-wrap:anywhere}
+ & .access-person select {width:min(270px,100%);min-width:0;margin:3px 0 0;background:var(--popup-surface);color:var(--popup-ink);border:1px solid var(--team-edge);border-radius:10px}
+ & .access-state {display:inline-flex;align-items:center;gap:6px;align-self:flex-start;max-width:100%;width:auto;min-width:0;padding:4px 9px;border-radius:999px;background:var(--team-danger-bg);color:var(--team-danger);font-size:.73rem;font-weight:600;line-height:1.25}
+ & .access-state::before {content:"";width:6px;height:6px;flex:none;border-radius:50%;background:currentColor;box-shadow:0 0 5px currentColor}
+ & .access-state.active {background:var(--theme-ok-bg);color:var(--theme-ok)}
+ & .button-row {gap:6px;flex-wrap:wrap}
+ & .button-row button:not(.primary,.access-delete) {color:var(--popup-ink);background:var(--popup-surface);border:1px solid var(--team-edge);border-radius:999px;box-shadow:none}
+ & .button-row button:not(.primary,.access-delete):hover:not(:disabled) {background:var(--theme-soft);border-color:var(--theme-accent);color:var(--popup-ink)}
+ & .button-row .primary {background:var(--theme-accent);color:var(--theme-on);border-radius:999px}
+ & .button-row .access-delete {color:var(--team-danger);background:var(--team-danger-bg);border:1px solid color-mix(in srgb,var(--team-danger) 36%,var(--theme-paper));border-radius:999px;box-shadow:none}
+ & .button-row .access-delete:hover:not(:disabled) {border-color:var(--team-danger)}
+ & .button-row .pill {background:var(--theme-soft);color:var(--popup-ink);border:1px solid var(--team-edge);border-radius:999px}
+ & .access-search input {background:var(--popup-surface);border-color:var(--team-edge);color:var(--popup-ink);border-radius:12px}
+ & .access-search input::placeholder {color:var(--popup-muted);opacity:1}
+ & :is(button,input,select):focus-visible {outline:2px solid var(--theme-focus);outline-offset:2px}
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body .settings-workspace .team-access {
+ --team-danger:#ffc1ca;--team-danger-bg:#502e35;
+}
+@media(max-width:680px) {
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .settings-workspace .team-access {
+  & .access-row>.button-row {flex:1 1 100%;justify-content:flex-start}
+  & .access-row>.button-row button {flex:1 1 auto;min-height:36px}
+  & .access-search {width:100%;min-width:0}
+ }
+}
+/* Two legacy selectors used !important; replace only those two values. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .settings-workspace .team-access .access-requests {border-left:1px solid var(--team-edge)!important}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .settings-workspace .team-access button.access-delete {
+ color:var(--team-danger)!important;border-color:color-mix(in srgb,var(--team-danger) 36%,var(--theme-paper))!important;
+}
+@media(max-width:680px){
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .settings-workspace .team-access .access-row>.button-row {padding-left:0}
+}

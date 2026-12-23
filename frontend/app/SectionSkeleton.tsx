@@ -12,11 +12,11 @@ export function SectionRefreshProvider({children}:{children:ReactNode}){
  },[]);
  return <Register.Provider value={register}><Pending.Provider value={entries.values().next().value||''}>{children}</Pending.Provider></Register.Provider>;
 }
-export function SectionRefreshSlot({active,title}:{active:boolean;title:string}){
+export function SectionRefreshSlot({active,title,busy=false}:{active:boolean;title:string;busy?:boolean}){
  const fallback=useContext(Pending);
  const name=active?title:fallback;
  return <div className="section-refresh-slot" role="status" aria-live="polite" aria-atomic="true">
-   {name&&<span className="section-refresh-pill"><i aria-hidden="true"/><span>Обновляем раздел «{name}»…</span></span>}
+   {(busy||name)&&<span className="section-refresh-pill" data-kind={busy?'action':'section'}><i aria-hidden="true"/><span>{busy?'Выполняем действие…':'Обновляем раздел «'+name+'»…'}</span></span>}
  </div>;
 }
 export default function SectionSkeleton({title}:{title:string}){

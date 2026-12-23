@@ -216,3 +216,16 @@
 @media(min-width:1051px) and (max-height:840px){
  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .home-dashboard .store-chart .incoming-tick {font-size:13px}
 }
+
+/* The final numeral reserves its actual width from the first animated frame,
+   so adjacent captions, bars, pills and cards never jump as digits accumulate. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .store-overview {
+ & .dashboard-number {
+  display:inline-grid;grid-template-columns:max-content;white-space:nowrap;font-variant-numeric:tabular-nums;vertical-align:baseline;
+ }
+ & .dashboard-number>.dashboard-number-reserve {grid-area:1/1;visibility:hidden;white-space:nowrap}
+ & .dashboard-number>.dashboard-number-visual {grid-area:1/1;white-space:nowrap;justify-self:start}
+ & :is(.store-ranking,.store-distribution) b {flex:none;white-space:nowrap;text-align:right}
+ & :is(.store-ranking,.store-distribution) .dashboard-number-visual {justify-self:end}
+ & .store-distribution>div+div {min-width:0}
+}
