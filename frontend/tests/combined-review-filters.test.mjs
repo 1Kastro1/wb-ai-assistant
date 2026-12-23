@@ -68,3 +68,12 @@ test('generated reply filter is independent, persisted and treats both choices a
 test('text and multiple ratings travel as independent server conditions',()=>{const f={...emptyReviewFilters(),ratings:['1','2','3'],text:['with_text'],brands:['A, B','EIKOSHA']};const p=reviewFilterParams(f);assert.deepEqual(p.getAll('ratings'),['1','2','3']);assert.equal(p.get('text_status'),'with_text');assert.deepEqual(p.getAll('brands'),['A, B','EIKOSHA']);assert.equal(reviewFilterParams(emptyReviewFilters()).toString(),'')});
 test('both text or answer options mean either, ratings remain constrained',()=>{const p=reviewFilterParams({ratings:['2'],text:['with_text','rating_only'],answers:['answered','unanswered']});assert.equal(p.has('text_status'),false);assert.equal(p.has('answer_status'),false);assert.deepEqual(p.getAll('ratings'),['2'])});
 test('saved combined filters survive restore and reject malformed values',()=>{const filters={...emptyReviewFilters(),ratings:['2'],text:['with_text'],manual:true};assert.deepEqual(readViewPreferences({getItem:()=>JSON.stringify({reviewFilters:filters})},'store-a').reviewFilters,filters);assert.deepEqual(normalizeReviewFilters({ratings:['0','2','2',null],brands:'bad',manual:'true'}),{...emptyReviewFilters(),ratings:['2']})});
+
+test('sentiment persists separately from ratings and is removed independently',()=>{
+ const f={...emptyReviewFilters(),ratings:['5'],sentiment:'negative'};
+ const restored=readViewPreferences({getItem:()=>JSON.stringify({reviewFilters:f})},'shop').reviewFilters;
+ assert.deepEqual(restored,f);assert.equal(reviewFilterParams(f).get('sentiment'),'negative');
+ for(const sentiment of ['all','invalid',undefined]){
+   const params=reviewFilterParams({...f,sentiment});assert(!params.has('sentiment'));assert.deepEqual(params.getAll('ratings'),['5']);
+ }
+});

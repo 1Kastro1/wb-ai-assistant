@@ -1,14 +1,13 @@
 'use client';
 
 import {useEffect,useRef,useState} from 'react';
-import StudioDialogueMark from './StudioDialogueMark';
 import './glass-sculpture.css';
 
 export type GlassSculptureTheme='pearl'|'ice'|'glass-graphite';
 
 const variants:Record<GlassSculptureTheme,number>={pearl:0,ice:1,'glass-graphite':2};
 const vertexShader='attribute vec2 p; void main(){gl_Position=vec4(p,0.,1.);}';
-// Optical-glass raymarch from the supplied local mockups. There are no textures,
+// Optical-glass raymarch from the supplied interactive reference. There are no textures,
 // remote resources or data sources. The only uniforms are size, time and theme.
 const fragmentShader=`
 precision highp float;
@@ -135,7 +134,7 @@ export default function GlassSculpture({theme}:{theme:GlassSculptureTheme}){
   let dirty=true,disposed=false,lost=false,ready=false,paused=true;
   const maxSize=320;
   let frame=0,elapsed=0,lastDraw:number|null=null;
-  const motion=()=>!reduced.matches&&shell?.dataset.glassMotion!=='off';
+  const motion=()=>!reduced.matches&&shell?.dataset.glassMotion!=='off'&&shell?.dataset.glassSculptureMotion!=='off';
   const visible=()=>!disposed&&!lost&&onscreen&&!document.hidden;
 
   function stop(){
@@ -200,7 +199,7 @@ export default function GlassSculpture({theme}:{theme:GlassSculptureTheme}){
   const preference=shell&&typeof MutationObserver!=='undefined'?new MutationObserver(motionChanged):null;
   intersection?.observe(canvas);
   resize?.observe(canvas);
-  if(preference&&shell)preference.observe(shell,{attributes:true,attributeFilter:['data-glass-motion']});
+  if(preference&&shell)preference.observe(shell,{attributes:true,attributeFilter:['data-glass-motion','data-glass-sculpture-motion']});
   canvas.addEventListener('webglcontextlost',contextLost);
   document.addEventListener('visibilitychange',visibilityChanged);
   window.addEventListener('resize',invalidate);
@@ -222,8 +221,8 @@ export default function GlassSculpture({theme}:{theme:GlassSculptureTheme}){
   };
  },[]);
 
- return <div className="glass-sculpture" data-renderer={renderer} aria-hidden="true">
-  <span className="glass-sculpture-fallback"><StudioDialogueMark/></span>
+ return <div className="glass-sculpture" data-renderer={renderer} data-material={theme} aria-hidden="true">
+  <span className="glass-sculpture-fallback"/>
   <canvas ref={canvasRef} width={2} height={2}/>
  </div>;
 }

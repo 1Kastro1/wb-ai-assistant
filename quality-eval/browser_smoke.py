@@ -13,10 +13,10 @@ ORIGIN = 'http://127.0.0.1:3000'
 
 def open_section(nav, label, width=1440):
     if width <= 900:
-        picker = nav.get_by_role('combobox', name='Выбрать раздел приложения')
-        picker.select_option(label)
-        expect(picker).to_have_value(label)
-        return
+        page=nav.page
+        page.get_by_role('button',name='Открыть меню').click()
+        expect(page.locator('.sidebar')).to_be_visible()
+        nav=page.locator('.sidebar nav')
     group_name = {
         'Библиотека ответов': 'Настройка работы',
         'Правила ответов': 'Настройка работы',
@@ -30,7 +30,11 @@ def open_section(nav, label, width=1440):
         expect(disclosure).to_have_attribute('aria-expanded', 'true')
     link = nav.get_by_role('button', name=label, exact=True)
     link.click()
-    expect(link).to_have_attribute('aria-current', 'page')
+    if width<=900:
+        expect(nav.page.locator('.body')).to_have_attribute('data-section','Память' if label=='Правила ответов' else label)
+        expect(nav.page.get_by_role('button',name='Открыть меню')).to_be_focused()
+    else:
+        expect(link).to_have_attribute('aria-current', 'page')
 
 def check_glass_appearance(page, nav, output):
     """Glass themes: personal settings, real dashboard layout, non-mutating views."""
@@ -58,11 +62,10 @@ def check_glass_appearance(page, nav, output):
         open_section(nav,'Главная')
         expect(page.locator('.glass-hero')).to_be_visible()
         expect(page.locator('.glass-sculpture')).to_be_visible()
-        expect(page.locator('.incoming-main')).to_be_visible()
-        page.locator('.incoming-loading').wait_for(state='hidden',timeout=30000)
-        expect(page.locator('.incoming-plot svg')).to_have_count(1)
-        expect(page.locator('.studio-briefing-support > .home-briefing-card')).to_have_count(4)
-        expect(page.locator('.glass-trend')).to_be_visible()
+        expect(page.locator('.store-chart')).to_be_visible()
+        expect(page.locator('.store-chart .incoming-plot svg')).to_be_visible(timeout=30000)
+        expect(page.locator('.store-metric')).to_have_count(4)
+        expect(page.locator('.store-trend')).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth-window.innerWidth')<=2,theme
         if theme=='glass-graphite':
             # Catch an accidentally inherited light card on the new dark palette.
@@ -114,10 +117,10 @@ def check_glass_appearance(page, nav, output):
         expect(page.locator('input[name=workspace-appearance]')).to_have_count(3)
         page.keyboard.press('Escape');expect(page.locator('.appearance-dialog')).not_to_be_visible();expect(tools).to_be_focused()
         assert page.evaluate('document.documentElement.scrollWidth-window.innerWidth')<=2,theme
-        page.locator('.review-mobile-section select').select_option('Ассистент')
+        open_section(nav,'Ассистент',390)
         expect(page.locator('.body')).to_have_attribute('data-section','Ассистент')
         page.set_viewport_size({'width':1440,'height':900})
-        expect(page.locator('.context-panel')).to_be_visible()
+        expect(page.locator('.glass-chat-toolbar')).to_be_visible()
         expect(page.locator('.composer textarea')).to_be_visible()
         page.keyboard.press('Control+k');palette=page.locator('.workspace-command');expect(palette).to_be_visible()
         palette.get_by_role('searchbox').fill('Ассистент');palette.get_by_role('searchbox').press('Enter');expect(palette).not_to_be_visible()
@@ -194,9 +197,9 @@ def main():
         # widths; keep screenshots as CI artifacts, never of the live shop.
         output = Path(os.environ.get('WB_BROWSER_SCREENSHOTS', 'artifacts/browser'))
         output.mkdir(parents=True, exist_ok=True)
-        sections = [('Главная','home'),('Отзывы','reviews'),('Вопросы','questions'),
+        sections = [('Главная','home'),('Отзывы','reviews'),('Вопросы','questions'),('Ассистент','assistant'),
                     ('Товары','products'),('Аналитика','analytics'),('Настройки','settings')]
-        for width, height in ((390,844),(768,1024),(1366,768),(1920,1080)):
+        for width, height in ((320,720),(390,844),(768,1024),(1280,720),(1440,900)):
             page.set_viewport_size({'width':width,'height':height})
             for label, slug in sections:
                 open_section(nav, label, width)

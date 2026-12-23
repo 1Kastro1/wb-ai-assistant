@@ -7,6 +7,8 @@ import {AnimatedNumber} from './WorkspaceMotion';
 import {createBackgroundPoller} from './background-work.mjs';
 import {HomeBriefing,HomeWorkFeed} from './HomeBriefing';
 import type {HomeDecision} from './HomeBriefing';
+import GlassStoreOverview from './GlassStoreOverview';
+import type {DashboardListTarget} from './GlassStoreOverview';
 import {todayIncoming} from './home-briefing.mjs';
 
 const periods = {today:'Сегодня',week:'Неделя',month:'Месяц'} as const;
@@ -102,10 +104,16 @@ export function TrafficPlot({buckets,period,mode,compact=false,glass=false}:{buc
 function StoreArrow(){return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8h9m-3.5-3.5L12 8l-3.5 3.5"/></svg>}
 
 import type {GlassDashboardTheme} from './HomeBriefing';
-export default function HomeIncoming({refreshToken,busy,onOpenStore,decision,onApproval,owner,feedScope,onHistory,studio=false,glassTheme,onAssistant}:{
+type HomeIncomingProps={
  refreshToken:number;busy:boolean;onOpenStore:(storeId:string,kind:'reviews'|'questions',answered:boolean)=>void;
  decision:HomeDecision;onApproval:()=>void;owner:boolean;feedScope:string;onHistory:()=>void;studio?:boolean;glassTheme?:GlassDashboardTheme;onAssistant?:()=>void;
-}){
+ storeId?:string;storeName?:string;onDashboardList?:(target:DashboardListTarget)=>void;
+};
+export default function HomeIncoming(props:HomeIncomingProps){
+ if(props.glassTheme)return <GlassStoreOverview Plot={TrafficPlot} theme={props.glassTheme} storeId={props.storeId||''} storeName={props.storeName||''} busy={props.busy} refreshToken={props.refreshToken} onAssistant={props.onAssistant} onList={props.onDashboardList} feed={<HomeWorkFeed key={props.feedScope} refreshToken={props.refreshToken} owner={props.owner} onHistory={props.onHistory}/>} />;
+ return <LegacyHomeIncoming {...props}/>;
+}
+function LegacyHomeIncoming({refreshToken,busy,onOpenStore,decision,onApproval,owner,feedScope,onHistory,studio=false,glassTheme,onAssistant}:HomeIncomingProps){
  const [period,setPeriod]=useState<Period>('today');
  const [mode,setMode]=useState<Mode>('incoming');
  const [revision,setRevision]=useState(0);

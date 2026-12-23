@@ -1986,10 +1986,10 @@ def reviews(auth: AUTH, db: DB, q: str = '', unanswered: bool = False, max_ratin
 
 
 @app.get('/reviews/page')
-def reviews_paginated(auth: AUTH, db: DB, q: str = '', unanswered: bool = False, max_rating: int = 5, days: int = 0, product_id: str = '', limit: int = 30, offset: int = 0, attention: bool = False, view: Literal['all', 'positive', 'negative', 'rating_only', 'with_text', 'manual', 'wrong_item', 'no_effect', 'odor', 'context'] = 'all', review_ids: str = '', ratings: list[int] = Query(default=[]), text_status: Literal['all', 'with_text', 'rating_only'] = 'all', answer_status: Literal['all', 'answered', 'unanswered'] = 'all', draft_status: Literal['all', 'generated', 'missing'] = 'all', manual_only: bool = False, technical_only: bool = False, brands: list[str] = Query(default=[]), categories: list[str] = Query(default=[])):
+def reviews_paginated(auth: AUTH, db: DB, q: str = '', unanswered: bool = False, max_rating: int = 5, days: int = 0, product_id: str = '', limit: int = 30, offset: int = 0, attention: bool = False, view: Literal['all', 'positive', 'negative', 'rating_only', 'with_text', 'manual', 'wrong_item', 'no_effect', 'odor', 'context'] = 'all', review_ids: str = '', ratings: list[int] = Query(default=[]), text_status: Literal['all', 'with_text', 'rating_only'] = 'all', answer_status: Literal['all', 'answered', 'unanswered'] = 'all', draft_status: Literal['all', 'generated', 'missing'] = 'all', manual_only: bool = False, technical_only: bool = False, brands: list[str] = Query(default=[]), categories: list[str] = Query(default=[]), dashboard_period: Literal['', 'today', 'week', 'month'] = '', rolling_days: int = 0, sentiment: Literal['all', 'positive', 'negative', 'mixed', 'unknown'] = 'all'):
     if len(ratings) > 5 or any(r < 1 or r > 5 for r in ratings) or any(len(values) > 100 or any(len(value) > 200 for value in values) for values in (brands, categories)):
         raise HTTPException(422, 'Недопустимые значения фильтра')
-    return reviews_page(db, q=q, unanswered=unanswered, max_rating=max_rating, days=days, product_id=product_id, limit=limit, offset=offset, account_id=active_store(db, auth), attention=attention, view=view, review_ids=review_ids, ratings=ratings, text_status=text_status, answer_status=answer_status, draft_status=draft_status, manual_only=manual_only, technical_only=technical_only, brands=brands, categories=categories)
+    return reviews_page(db, q=q, unanswered=unanswered, max_rating=max_rating, days=days, product_id=product_id, limit=limit, offset=offset, account_id=active_store(db, auth), attention=attention, view=view, review_ids=review_ids, ratings=ratings, text_status=text_status, answer_status=answer_status, draft_status=draft_status, manual_only=manual_only, technical_only=technical_only, brands=brands, categories=categories, dashboard_period=dashboard_period, sentiment=sentiment, rolling_days=rolling_days)
 
 
 @app.get('/reviews/facets')
@@ -2027,9 +2027,19 @@ def current_draft_rules(did: str, auth: AUTH, db: DB):
 
 
 @app.get('/questions/page')
-def questions_paginated(auth: AUTH, db: DB, q: str = '', unanswered: bool = False, status: str = '', kind: str = '', limit: int = 30, offset: int = 0):
+def questions_paginated(auth: AUTH, db: DB, q: str = '', unanswered: bool = False, status: str = '', kind: str = '', limit: int = 30, offset: int = 0, product_id: str = '', days: int = 0, dashboard_period: Literal['', 'today', 'week', 'month'] = '', rolling_days: int = 0):
     limit, offset = min(200, max(1, limit)), max(0, offset)
     conditions = [Review.wb_account_id == active_store(db, auth), Review.marketplace.like('%_question')]
+    if product_id:
+        conditions.append(Review.product_id == product_id)
+    if dashboard_period:
+        from .incoming_volume import dashboard_period_conditions
+        conditions.extend(dashboard_period_conditions(Review.created_at, dashboard_period))
+    elif rolling_days > 0:
+        conditions.append(Review.created_at >= (datetime.now(timezone.utc)-timedelta(days=min(365,rolling_days))).isoformat())
+    elif days > 0:
+        start = datetime.now(timezone(timedelta(hours=3))).replace(hour=0, minute=0, second=0, microsecond=0) if days == 1 else datetime.now(timezone.utc) - timedelta(days=min(days,3650))
+        conditions.append(Review.created_at >= start.isoformat())
     if q:
         conditions.append(Review.text.contains(q, autoescape=True) | Product.name.contains(q, autoescape=True) | Product.brand.contains(q, autoescape=True))
     if unanswered:
@@ -2121,7 +2131,7 @@ async def urgent_knowledge_research(background: BackgroundTasks, auth: OWNER, db
 
 
 @app.get('/products/page')
-def products_paginated(auth: AUTH, db: DB, q: str = '', limit: int = 60, offset: int = 0, knowledge: str = 'all'):
+def products_paginated(auth: AUTH, db: DB, q: str = '', limit: int = 60, offset: int = 0, knowledge: str = 'all', sort: Literal['source','name','name-desc','article'] = 'source'):
     limit, offset = min(200, max(1, limit)), max(0, offset)
     store = db.get(StoreProfile, active_store(db, auth))
     scope = product_scope(store)
@@ -2143,8 +2153,9 @@ def products_paginated(auth: AUTH, db: DB, q: str = '', limit: int = 60, offset:
         query, count_query = query.where(condition), count_query.where(condition)
     domains={row.key.removeprefix('official_domain:'):row.value for row in db.scalars(select(Setting).where(Setting.key.startswith('official_domain:')))}
     from .product_identity import identity_warning
+    order = (Product.name.desc(), Product.id) if sort == 'name-desc' else (case((Product.part_number == '', 1), else_=0), Product.part_number, Product.name, Product.id) if sort == 'article' else (Product.name, Product.id)
     items = [{**public(p), 'official_domain': domains.get(p.id, ''), 'identity_warning': identity_warning(p)}
-             for p in db.scalars(query.order_by(Product.name, Product.id).offset(offset).limit(limit))]
+             for p in db.scalars(query.order_by(*order).offset(offset).limit(limit))]
     total = db.scalar(count_query) or 0
     return {'items': items, 'total': total, 'limit': limit, 'offset': offset, 'has_more': offset + len(items) < total, 'knowledge': knowledge}
 
@@ -2283,13 +2294,21 @@ def stats(auth: AUTH, db: DB, days: int = 0, product_id: str = ''):
 
 @app.get('/dashboard/incoming')
 def dashboard_incoming(auth: AUTH, db: DB, store_id: str, period: Literal['today', 'week', 'month'] = 'today',
-                       mode: Literal['incoming', 'answered'] = 'incoming'):
+                       mode: Literal['incoming', 'answered'] = 'incoming', include_summary: bool = False):
     from .incoming_volume import incoming_volume
 
     if not db.get(StoreProfile, store_id):
         raise HTTPException(404, 'Магазин не найден')
-    return cached_read(db, ('dashboard-incoming', store_id, period, mode),
-        lambda: incoming_volume(db, store_id, period, mode=mode), seconds=20)
+    if include_summary and store_id != active_store(db, auth):
+        raise HTTPException(403, 'Сначала выберите магазин')
+    return cached_read(db, ('dashboard-incoming', store_id, period, mode, include_summary),
+        lambda: incoming_volume(db, store_id, period, mode=mode, include_summary=include_summary), seconds=20)
+
+
+@app.get('/analytics/control')
+def dashboard_control(auth: AUTH, db: DB, days: int = 0):
+    from .store_control import store_control
+    return store_control(db, active_store(db, auth), days)
 
 
 @app.get('/dashboard/activity')

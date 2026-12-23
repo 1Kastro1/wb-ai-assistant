@@ -340,7 +340,12 @@ def _review_query(filters):
         conditions.append(Review.product_id == filters['product_id'])
     if filters.get('account_id'):
         conditions.append(Review.wb_account_id == filters['account_id'])
-    if filters.get('days'):
+    if filters.get('dashboard_period'):
+        from .incoming_volume import dashboard_period_conditions
+        conditions.extend(dashboard_period_conditions(Review.created_at, filters['dashboard_period']))
+    elif filters.get('rolling_days'):
+        conditions.append(Review.created_at >= (datetime.now(timezone.utc)-timedelta(days=min(365, max(1, filters['rolling_days'])))).isoformat())
+    elif filters.get('days'):
         days = filters['days']
         start = datetime.now(timezone(timedelta(hours=3))).replace(hour=0, minute=0, second=0, microsecond=0) if days == 1 else datetime.now(timezone.utc) - timedelta(days=days)
         conditions.append(Review.created_at >= start.isoformat())
@@ -414,13 +419,38 @@ def review_items(db, rows):
     return result
 
 
-def reviews_search(db, q='', unanswered=False, max_rating=5, days=0, product_id='', limit=50, offset=0, account_id='', attention=False, view='all', review_ids='', ratings=None, text_status='all', answer_status='all', draft_status='all', manual_only=False, brands=None, categories=None, technical_only=False, attention_schedule=None):
+def reviews_search(db, q='', unanswered=False, max_rating=5, days=0, product_id='', limit=50, offset=0, account_id='', attention=False, view='all', review_ids='', ratings=None, text_status='all', answer_status='all', draft_status='all', manual_only=False, brands=None, categories=None, technical_only=False, attention_schedule=None, dashboard_period='', sentiment='all', rolling_days=0):
     if attention and attention_schedule is None:
         from .attention_queue import publication_schedule
         attention_schedule, _ = publication_schedule(db)
     query = _review_query(locals())
+    if sentiment != 'all':
+        return _sentiment_page(db, query, sentiment, offset, limit)['items']
     rows = db.scalars(query.order_by(Review.created_at.desc(), Review.id).offset(max(0, offset)).limit(min(200, max(1, limit)))).all()
     return review_items(db, rows)
+
+
+def _sentiment_page(db, query, sentiment, offset, limit):
+    # Reuse the established conservative local classifier, not a model call.
+    # Scan only narrow fields and load/serialize the selected page of full rows.
+    from functools import lru_cache
+
+    @lru_cache(maxsize=4096)
+    def classify(body, rating):
+        return analyze_customer_message(body, rating)['sentiment']
+
+    ids, total = [], 0
+    narrow = query.with_only_columns(Review.id, Review.text, Review.rating, maintain_column_froms=True).order_by(Review.created_at.desc(), Review.id)
+    for rid, body, rating in db.execute(narrow.execution_options(yield_per=1000)):
+        if classify(body, rating) != sentiment:
+            continue
+        if offset <= total < offset + limit:
+            ids.append(rid)
+        total += 1
+    found = {row.id: row for row in db.scalars(select(Review).where(Review.id.in_(ids)))} if ids else {}
+    rows = [found[i] for i in ids if i in found]
+    items = review_items(db, rows)
+    return {'items': items, 'total': total, 'limit': limit, 'offset': offset, 'has_more': offset + len(items) < total}
 
 
 def reviews_page(db, **filters):
@@ -429,6 +459,8 @@ def reviews_page(db, **filters):
         filters['attention_schedule'], _ = publication_schedule(db)
     limit = min(200, max(1, int(filters.get('limit', 50))))
     offset = max(0, int(filters.get('offset', 0)))
+    if filters.get('sentiment', 'all') != 'all':
+        return _sentiment_page(db, _review_query(filters), filters['sentiment'], offset, limit)
     rows = reviews_search(db, **{**filters, 'limit': limit, 'offset': offset})
     total = db.scalar(_review_query(filters).with_only_columns(func.count()).order_by(None)) or 0
     return {'items': rows, 'total': total, 'limit': limit, 'offset': offset, 'has_more': offset + len(rows) < total}

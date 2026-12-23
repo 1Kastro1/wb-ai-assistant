@@ -10,13 +10,8 @@ export type Appearance=typeof presets[number]['id'];
 export type GlassTheme='pearl'|'ice'|'glass-graphite';
 export const glassThemes=[{id:'pearl',title:'Жемчуг'},{id:'ice',title:'Лёд'},{id:'glass-graphite',title:'Графит'}] as const;
 export function isGlassTheme(value:unknown):value is GlassTheme{return glassThemes.some(theme=>theme.id===value)}
-export type GlassPreferences={transparency:number;blur:number;speed:number;lights:boolean;motion:boolean};
-const defaults:GlassPreferences={transparency:60,blur:5,speed:100,lights:true,motion:true};
-export function normalizeGlass(value:unknown):GlassPreferences{
- const raw=value&&typeof value==='object'?value as Partial<GlassPreferences>:{};
- const number=(field:unknown,fallback:number,min:number,max:number)=>typeof field==='number'&&Number.isFinite(field)?Math.min(max,Math.max(min,field)):fallback;
- return {transparency:number(raw.transparency,60,25,80),blur:number(raw.blur,5,0,14),speed:number(raw.speed,100,50,175),lights:typeof raw.lights==='boolean'?raw.lights:true,motion:typeof raw.motion==='boolean'?raw.motion:true};
-}
+import {defaults,normalizeGlass,type GlassPreferences} from './glass-preference-values';
+export {normalizeGlass,type GlassPreferences} from './glass-preference-values';
 const glassKey=(id:string)=>'workspace-glass-preferences:'+encodeURIComponent(id);
 // Map previously saved themes to the closest new material without touching account data.
 export function normalizeAppearance(value:unknown):Appearance {
@@ -66,10 +61,12 @@ export default function AppearanceSettings({value,onChange,onClose,glassPreferen
     </label>)}
    </fieldset>
    {isGlassTheme(value)&&glassPreferences&&changeGlass&&<fieldset className="glass-adjustments"><legend>Стекло и анимация</legend>
-    <label className="glass-slider"><span>Прозрачность стекла <output>{glassPreferences.transparency}%</output></span><input aria-label="Прозрачность стекла" type="range" min={25} max={80} step={5} value={glassPreferences.transparency} onChange={event=>changeGlass({...glassPreferences,transparency:Number(event.target.value)})}/></label>
-    <label className="glass-slider"><span>Размытие <output>{glassPreferences.blur} px</output></span><input aria-label="Размытие стекла" type="range" min={0} max={14} step={1} value={glassPreferences.blur} onChange={event=>changeGlass({...glassPreferences,blur:Number(event.target.value)})}/></label>
-    <label className="glass-slider"><span>Скорость мерцания <output>{(glassPreferences.speed/100).toLocaleString('ru-RU')}×</output></span><input aria-label="Скорость мерцания" type="range" min={50} max={175} step={25} value={glassPreferences.speed} onChange={event=>changeGlass({...glassPreferences,speed:Number(event.target.value)})}/></label>
-    <div className="glass-adjustment-toggles"><label><input type="checkbox" checked={glassPreferences.lights} onChange={event=>changeGlass({...glassPreferences,lights:event.target.checked})}/>Огоньки</label><label><input type="checkbox" checked={glassPreferences.motion} onChange={event=>changeGlass({...glassPreferences,motion:event.target.checked})}/>Анимация оформления</label><button type="button" onClick={()=>changeGlass(defaults)}>Сбросить</button></div><small>Настройки не меняют работу ассистента. Системное уменьшение движения учитывается автоматически.</small>
+    <label className="glass-slider"><span>Прозрачность стекла <output>{glassPreferences.transparency}%</output></span><input aria-label="Прозрачность стекла" type="range" min={10} max={90} step={5} value={glassPreferences.transparency} onChange={event=>changeGlass({...glassPreferences,transparency:Number(event.target.value)})}/></label>
+    <label className="glass-slider"><span>Размытие <output>{glassPreferences.blur} px</output></span><input aria-label="Размытие стекла" type="range" min={0} max={24} step={1} value={glassPreferences.blur} onChange={event=>changeGlass({...glassPreferences,blur:Number(event.target.value)})}/></label>
+    <label className="glass-slider"><span>Скорость мерцания <output>{(glassPreferences.speed/100).toLocaleString('ru-RU')}×</output></span><input aria-label="Скорость мерцания" type="range" min={25} max={200} step={25} value={glassPreferences.speed} onChange={event=>changeGlass({...glassPreferences,speed:Number(event.target.value)})}/></label>
+    <label className="glass-slider"><span>Количество огоньков <output>{glassPreferences.lightCount}</output></span><input aria-label="Количество огоньков" type="range" min={0} max={80} step={1} value={glassPreferences.lightCount} onChange={event=>changeGlass({...glassPreferences,lightCount:Number(event.target.value)})}/></label>
+    <label className="glass-slider"><span>Яркость огоньков <output>{glassPreferences.brightness}%</output></span><input aria-label="Яркость огоньков" type="range" min={0} max={100} step={1} value={glassPreferences.brightness} onChange={event=>changeGlass({...glassPreferences,brightness:Number(event.target.value)})}/></label>
+    <div className="glass-adjustment-toggles"><label><input type="checkbox" checked={glassPreferences.lights} onChange={event=>changeGlass({...glassPreferences,lights:event.target.checked})}/>Огоньки</label><label><input type="checkbox" checked={glassPreferences.motion} onChange={event=>changeGlass({...glassPreferences,motion:event.target.checked})}/>Анимация оформления</label><label><input type="checkbox" checked={!glassPreferences.sculptureMotion} onChange={event=>changeGlass({...glassPreferences,sculptureMotion:!event.target.checked})}/>Пауза 3D-анимации</label><button type="button" onClick={()=>changeGlass(defaults)}>Сбросить</button></div><small>Настройки не меняют работу ассистента. Системное уменьшение движения учитывается автоматически.</small>
    </fieldset>}
    <footer><span>Изменения вступают в силу сразу.</span><button type="button" onClick={onClose}>Готово</button></footer>
   </section>

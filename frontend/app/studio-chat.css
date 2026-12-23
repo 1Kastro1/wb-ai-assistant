@@ -183,3 +183,174 @@
 @media (prefers-reduced-motion:reduce) {
  .studio-chat-layout :is(button,summary,.spark) {animation:none!important;transition:none!important}
 }
+
+/* One glass conversation surface. All data and actions come from the live chat. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .glass-chat-view {
+ --glass-chat-inset:clamp(12px,2.15vw,32px);
+ --glass-chat-content:744px;
+ position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:0;align-items:stretch;
+ width:100%;min-width:0;height:max(480px,calc(100svh - 204px));
+ overflow:hidden;border:1px solid var(--glass-edge,var(--theme-line));border-radius:calc(var(--glass-radius,19px) + 4px);
+ background:linear-gradient(130deg,rgb(var(--glass-rgb,255 255 255)/.56),rgb(var(--glass-rgb,255 255 255)/.35));
+ box-shadow:inset 0 1px 2px #ffffff20,0 14px 36px -26px #1718275c;color:var(--theme-ink);
+
+ & .glass-chat-toolbar {
+  position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;
+  min-height:65px;min-width:0;margin:0;padding:8px var(--glass-chat-inset);gap:10px;
+  border-bottom:1px solid var(--theme-line);background:rgb(var(--glass-rgb,255 255 255)/.2);
+ }
+ & :is(.glass-chat-shop,.glass-chat-controls) {display:flex;align-items:center;min-width:0;gap:8px}
+ & .glass-chat-shop-label {min-width:0}
+ & .glass-chat-shop-label :is(strong,h1) {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
+ & .glass-chat-shop-label strong {font-size:13px;font-weight:650;line-height:1.35;color:var(--theme-ink)}
+ & .glass-chat-shop-label h1 {font-size:12px;font-weight:400;line-height:1.35;letter-spacing:0;color:var(--theme-muted)}
+ & .glass-chat-shop-mark {
+  display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:9px;
+  background:var(--theme-soft);color:var(--theme-ink);font-weight:650;font-size:13px;
+ }
+ & .glass-chat-shop-mark[data-provider=wb]{background:linear-gradient(145deg,#b92eb5,#7134cc);color:#fff}
+ & .glass-chat-shop-mark[data-provider=yandex]{background:#ffcc41;color:#252525}
+ & .glass-chat-shop-mark[data-provider=ozon]{background:#125bda;color:#fff}
+ & .glass-chat-controls {flex:none}
+ & .glass-chat-history {position:relative}
+ & :is(.glass-chat-history>summary,.glass-chat-controls>button) {
+  display:flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 11px;
+  border:1px solid transparent;border-radius:22px;box-shadow:none;background:transparent;
+  font-size:13px;font-weight:500;line-height:1.1;white-space:nowrap;cursor:pointer;color:var(--theme-ink);list-style:none;
+ }
+ & .glass-chat-history>summary::-webkit-details-marker {display:none}
+ & .glass-chat-history>summary .app-icon,& .glass-chat-controls>button .app-icon {width:17px;height:17px}
+ & .glass-chat-controls>button {border-color:var(--theme-line);background:rgb(var(--glass-rgb,255 255 255)/.46)}
+ & :is(.glass-chat-controls>button:hover,.glass-chat-history>summary:hover,.glass-chat-history[open]>summary) {background:var(--theme-soft);color:var(--theme-ink)}
+ & :is(.glass-chat-controls>button,.glass-chat-history>summary,.glass-chat-history-panel button,.glass-chat-stage):focus-visible {
+  outline:2px solid var(--theme-focus);outline-offset:-2px;
+ }
+ & .glass-chat-history:not([open]) .glass-chat-history-panel {display:none}
+ & .glass-chat-history-panel {
+  position:absolute;z-index:3;top:calc(100% + 13px);inset-inline-end:0;width:min(282px,calc(100vw - 56px));
+  max-height:min(440px,65svh);overflow:auto;overscroll-behavior:contain;
+  padding:13px;border:1px solid var(--theme-line);border-radius:var(--glass-radius,19px);
+  background:var(--theme-paper);color:var(--theme-ink);box-shadow:0 12px 35px -12px #17182755;
+ }
+ & .glass-chat-history-panel>.eyebrow {margin-top:0}
+ & .glass-chat-history-panel .context-stat {margin:0;padding:7px 0;font-size:12px;color:var(--theme-muted)}
+ & .glass-chat-history-panel .context-stat>b {font-size:13px;color:var(--theme-ink)}
+ & .glass-chat-history-panel .context-stat>b.orange {color:var(--theme-warn)!important}
+ & .glass-chat-history-panel hr {margin:10px 0;border-color:var(--theme-line)}
+ & .glass-chat-history-panel .context-note {padding:8px 10px;background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line)}
+ & .glass-chat-history-panel .context-note :is(p,b),& .glass-chat-history-panel .conversation button {color:var(--theme-ink)}
+ & .glass-chat-history-panel .context-note>span {display:none}
+ & .glass-chat-history-panel .conversation button {min-height:34px;padding-inline:5px}
+ & .glass-chat-history-panel .conversation button:not(:first-child) {min-width:30px;text-align:center}
+
+ & .glass-chat-stage {min-width:0;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0}
+ & .glass-chat-stage>.notice {margin:10px var(--glass-chat-inset);background:var(--theme-warn-bg);border-color:var(--theme-line);color:var(--theme-warn)}
+ &.glass-chat-empty .glass-chat-stage {
+  background:
+   radial-gradient(ellipse 42% 72% at 50% 40%,color-mix(in srgb,var(--glass-shine,var(--theme-paper)) 68%,transparent),transparent),
+   linear-gradient(130deg,transparent 12%,rgb(var(--glass-rgb,255 255 255)/.2) 28%,transparent 28.3% 75%,rgb(var(--glass-rgb,255 255 255)/.14) 75.4%,transparent);
+ }
+ & .welcome {width:100%;min-height:100%;padding:14px var(--glass-chat-inset) 17px;gap:7px}
+ & .welcome .spark {display:none}
+ & .glass-chat-figure {
+  position:relative;isolation:isolate;flex:none;width:clamp(155px,23svh,225px);
+  height:clamp(104px,16svh,160px);margin-bottom:17px;
+ }
+ & .glass-chat-figure::before {
+  content:"";position:absolute;inset:-10% -19%;z-index:-1;border-radius:50%;
+  background:radial-gradient(ellipse,color-mix(in srgb,var(--glass-hue,var(--theme-accent)) 22%,transparent),transparent 67%);
+ }
+ & .glass-chat-figure .glass-sculpture {position:absolute;width:100%;inset:50% auto auto 50%;margin:0;transform:translate(-50%,-50%)}
+ & .welcome h2 {font-size:clamp(25px,3.1vw,44px);font-weight:500;line-height:1.07;letter-spacing:-.042em;margin:0}
+ & .welcome>p {font-size:clamp(13px,1.15vw,15px);line-height:1.45;margin:0;max-width:430px;color:var(--theme-muted)}
+ & .welcome .suggestions {width:min(100%,548px);grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0 0}
+ & .suggestions button {
+  grid-template-columns:29px minmax(0,1fr) 13px;gap:8px;align-items:center;
+  min-height:50px;padding:7px 10px;border-color:var(--theme-line);border-radius:max(11px,calc(var(--glass-radius,19px) - 6px));
+  background:linear-gradient(128deg,rgb(var(--glass-rgb,255 255 255)/.44),rgb(var(--glass-rgb,255 255 255)/.22));color:var(--theme-ink);
+  font-size:13px;font-weight:500;line-height:1.25;
+ }
+ & .suggestions button>span:first-child {
+  display:grid;place-items:center;background:color-mix(in srgb,var(--theme-accent) 10%,transparent);
+  color:var(--theme-accent);border-radius:9px;width:29px;height:29px;
+ }
+ & .suggestions button .suggestion-label {overflow-wrap:anywhere}
+ & .suggestions button>b {color:var(--theme-muted)}
+ & .welcome .private-note {text-wrap:balance;margin:0}
+
+ & .glass-chat-log {width:min(100%,calc(var(--glass-chat-content) + var(--glass-chat-inset) * 2));padding:20px var(--glass-chat-inset);margin-inline:auto}
+ & .glass-chat-log .message {
+  gap:10px;align-items:flex-start;padding:0;margin:0 0 14px;border:0;background:none;color:var(--theme-ink);min-width:0;
+ }
+ & .glass-chat-log .message.user {flex-direction:row-reverse}
+ & .glass-chat-log .message-avatar {background:var(--theme-soft);color:var(--theme-ink);width:29px;height:29px}
+ & .glass-chat-log .message-content {
+  min-width:0;max-width:min(90%,650px);padding:10px 13px;border:1px solid var(--theme-line);
+  border-radius:5px 16px 16px;background:rgb(var(--glass-rgb,255 255 255)/.48);overflow-wrap:anywhere;
+ }
+ & .glass-chat-log .message-content p {margin:2px 0;line-height:1.52;color:var(--theme-ink)}
+ & .glass-chat-log .message.user .message-content {
+  border-radius:16px 5px 16px 16px;background:color-mix(in srgb,var(--theme-accent) 9%,var(--theme-paper));
+ }
+
+ & .glass-chat-footer {
+  min-width:0;padding:9px max(var(--glass-chat-inset),calc((100% - var(--glass-chat-content))/2)) 10px;
+  border-top:1px solid var(--theme-line);background:rgb(var(--glass-rgb,255 255 255)/.2);
+ }
+ & .composer {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:end;
+  max-width:100%;width:100%;margin:0;padding:6px;border:1px solid var(--theme-line);border-radius:max(17px,calc(var(--glass-radius,19px) - 4px));
+  background:rgb(var(--glass-rgb,255 255 255)/.49);box-shadow:none;
+ }
+ & .composer:focus-within {outline-offset:0}
+ & .composer>div {display:contents}
+ & .composer textarea {
+  grid-column:1;grid-row:1;width:100%;min-width:0;height:38px;min-height:38px;max-height:92px;
+  padding:8px;border:0;background:transparent;color:var(--theme-ink);font-size:14px;line-height:20px;resize:none;
+ }
+ & .composer textarea::placeholder {color:var(--theme-muted);opacity:1}
+ & .composer .composer-actions {grid-column:2;grid-row:1;display:flex;gap:4px}
+ & .composer .composer-actions button {width:34px;height:34px}
+ & .composer small {grid-column:1/-1;color:var(--theme-muted);padding-inline:6px;font-size:11px;overflow-wrap:anywhere}
+ & .composer-note {display:block;margin:5px auto 0;color:var(--theme-muted);font-size:11px;line-height:1.3}
+}
+
+@media(max-height:780px) {
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .glass-chat-view {
+  & .welcome {padding-block:7px 9px;gap:5px}
+  & .welcome h2 {font-size:clamp(23px,3vw,36px)}
+  & .welcome .suggestions {margin-top:5px}
+  & .glass-chat-figure {width:155px;height:94px;margin-bottom:5px}
+  & .glass-chat-toolbar {min-height:55px}
+ }
+}
+@media(max-width:900px) {
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .glass-chat-view {
+  height:max(515px,calc(100svh - 135px));
+  & .glass-chat-figure {width:164px;height:104px}
+  & .glass-chat-toolbar {min-height:58px}
+  & .glass-chat-history {position:static}
+  & .glass-chat-history-panel {top:calc(100% + 7px);inset-inline-end:var(--glass-chat-inset)}
+  & .composer textarea {font-size:16px}
+  & .composer .composer-actions button {width:40px;height:40px}
+ }
+}
+@media(max-width:490px) {
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .glass-chat-view {
+  --glass-chat-inset:10px;
+  & .glass-chat-toolbar,& .glass-chat-shop,& .glass-chat-controls {gap:5px}
+  & :is(.glass-chat-controls>button,.glass-chat-history>summary) {min-width:38px;padding-inline:7px}
+  & .glass-chat-history>summary span {display:none}
+  & .welcome h2 {font-size:clamp(23px,6.3vw,26px)}
+  & .welcome>p {max-width:30ch}
+  & .suggestions button {grid-template-columns:24px minmax(0,1fr);padding:6px;gap:5px;font-size:12px}
+  & .suggestions button>span:first-child {width:24px;height:24px;border-radius:7px}
+  & .suggestions button>b {display:none}
+ }
+}
+@media(max-width:390px) {
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .glass-chat-view {
+  & .glass-chat-controls>button span {display:none}
+  & .composer .composer-actions button {width:36px;height:36px}
+ }
+}

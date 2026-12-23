@@ -8,6 +8,7 @@ function setup(){
  const env={scrollReady:{current:true},reviewResultsKey:{current:''},reviewSearchRequest:{current:0},currentUser:{id:'u'},stores:{active:'shop'},
   filter:'all',reviewFilters:{},query:'',viewKey:'u:shop',reviews:state.items,context:{},reviewViews:{current:new Map()},viewPreferences:{current:{}},
   reviewFilterParams:()=>new URLSearchParams(),emptyReviewFilters:()=>({}),sessionStorage:{setItem(){}},
+  listScopeKey:'null',listScopeParams:()=>{},
   setReviewLoading:v=>state.loading=v,setReviewLoadError:v=>state.error=v,setReviews:v=>state.items=v,
   setReviewPage:v=>state.page=v,setSelected(){},setReviewCounts(){},
   api:path=>path.startsWith('/reviews/counts')?Promise.resolve({}):new Promise((resolve,reject)=>requests.push({resolve,reject}))};

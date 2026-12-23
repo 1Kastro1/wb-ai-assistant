@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import AppIcon from './AppIcon';
+import {GlassMobileMenuTrigger} from './AppSidebar';
 import {glassThemes,type GlassTheme} from './AppearanceSettings';
 import {publicationBadge} from './presentation.mjs';
 import './notification-center.css';
@@ -62,12 +63,12 @@ export default function WorkspaceTopbar({page,activeStore,approver,requestCount,
    {safeMode&&mode.label!=='Отправка заблокирована'&&<span className="pill">Отправка заблокирована</span>}
  </>;
  return <header className={"workspace-header experience-topbar"+(reviews?" review-operations-topbar"+(reviewTools?" compact-review-topbar":""):"")}>
-  {reviews?<div className="workspace-location review-store-location">
+  {reviews?<div className="workspace-location review-store-location">{glassAppearance&&<GlassMobileMenuTrigger/>}
    {selectedStore&&<div className="review-topbar-store" title={selectedStore.name}>
     {marketplace&&<span className="review-topbar-store-mark" role="img" data-marketplace={selectedStore.provider} aria-label={marketplace.name}>{marketplace.mark}</span>}
     <span className="review-topbar-store-name">{selectedStore.name}</span>
    </div>}
-  </div>:<div className="workspace-location">
+  </div>:<div className="workspace-location">{glassAppearance&&<GlassMobileMenuTrigger/>}
    <div className="workspace-breadcrumb"><span className="muted">Рабочее пространство</span><span className="crumb" aria-hidden="true">/</span><b>{page==='Память'?'Правила ответов':page}</b></div>
    {selectedStore&&<small className="workspace-active-store" title={selectedStore.name}><span aria-hidden="true"/><span>Выбран: {selectedStore.name}</span></small>}
   </div>}
