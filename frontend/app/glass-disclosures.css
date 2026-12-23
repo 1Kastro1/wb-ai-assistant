@@ -192,3 +192,22 @@
 @media(max-width:700px){
  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Товары"] .catalog-view-tools .catalog-inline-search {order:3;flex:1 1 100%}
 }
+
+/* The native filter dialog must not retain its light legacy interior when
+   the glass material changes. Keep real input focus and checkbox semantics. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .review-filter-dialog {
+ color:var(--theme-ink);background:var(--theme-paper);border-color:var(--theme-line);
+ & .filter-dialog-heading,& footer {background:var(--theme-paper);color:var(--theme-ink);border-color:var(--theme-line)}
+ & .filter-dialog-heading h2 {color:var(--theme-ink)}
+ & .filter-dialog-body nav button b {background:var(--theme-paper);color:var(--theme-ink);border-radius:999px}
+ & .filter-search {background:var(--theme-paper);border-color:var(--theme-line);color:var(--theme-muted)}
+ & .filter-search input {background:transparent;color:var(--theme-ink)}
+ & .filter-options label {color:var(--theme-ink);border-radius:9px}
+ & .filter-options label:hover {background:var(--theme-soft)}
+ & .filter-options input {accent-color:var(--theme-accent)}
+ & .filter-hint,& .filter-options small {color:var(--theme-muted)}
+ & footer button:not(.primary),& .filter-dialog-heading button {background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line);border-radius:12px}
+ & footer button:not(.primary):hover:not(:disabled),& .filter-dialog-heading button:hover:not(:disabled) {background:var(--theme-paper);color:var(--theme-accent);border-color:var(--theme-accent)}
+ & footer button.primary {background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent);border-radius:12px}
+ & :is(button,input):focus-visible {outline:2px solid var(--theme-focus);outline-offset:2px;box-shadow:none}
+}

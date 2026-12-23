@@ -238,21 +238,21 @@
  --soon-ink:#c8f3d9;--soon-bg:#254936;--soon-border:#609578;--soon-dot:#79e0ad;
 }
 
-/* Account shelf: leave one action row free beneath the trigger at all times. */
+/* Account shelf: reserve one row above the trigger at all times. */
 .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio]>.sidebar .profile-menu {
- --account-shelf:56px;position:sticky;bottom:0;flex:none;margin-top:auto;padding-bottom:var(--account-shelf);
+ --account-shelf:56px;position:sticky;bottom:0;flex:none;margin-top:auto;padding-top:var(--account-shelf);padding-bottom:0;
  border:0;background:transparent;
 }
 .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio]>.sidebar .profile-menu summary {
  border:1px solid var(--rail-edge);border-radius:16px;background:var(--theme-paper);
 }
 .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio]>.sidebar .profile-menu[open]>summary {
- border-radius:16px 16px 8px 8px;
+ border-radius:8px 8px 16px 16px;
 }
 .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio]>.sidebar:is(.sidebar,[data-drawer-open=true]) .profile-menu[open]>.profile-options {
- box-sizing:border-box;position:absolute;inset:calc(100% - var(--account-shelf) + 2px) 0 auto;visibility:visible;
+ box-sizing:border-box;position:absolute;inset:2px 0 auto;visibility:visible;
  width:auto;height:calc(var(--account-shelf) - 4px);max-height:none;display:flex;align-items:center;gap:4px;
- padding:4px 6px;border:1px solid var(--rail-edge);border-radius:8px 8px 16px 16px;
+ padding:4px 6px;border:1px solid var(--rail-edge);border-radius:16px 16px 8px 8px;
  background:var(--theme-paper);box-shadow:0 3px 8px #1111;
 }
 .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio]>.sidebar .profile-menu[open]>.profile-options p {

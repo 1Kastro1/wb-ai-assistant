@@ -51,3 +51,10 @@ test('catalog search is beside sorting and stale workspace loads cannot overwrit
  assert.match(page,/productRequest===productSearchRequest\.current&&productScope===visibleScope\.current/);
  assert.match(page,/useState\('name'\)/);
 });
+
+test('glass account menu opens above a reserved shelf without changing layout on toggle',()=>{
+ const sidebar=read('AppSidebar.tsx'),css=read('glass-shell.css');
+ assert.match(sidebar,/profile\.current\.dataset\.placement='above'/);
+ assert.match(css,/padding-top:var\(--account-shelf\);padding-bottom:0/);
+ assert.match(css,/\.profile-options \{\n box-sizing:border-box;position:absolute;inset:2px 0 auto/);
+});

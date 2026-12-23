@@ -115,6 +115,12 @@ with sync_playwright() as pw:
     page.keyboard.press('Escape');expect(trigger).to_be_focused()
     trigger.click()
     dlg=page.get_by_role('dialog',name='Фильтры отзывов')
+    palette(dlg.locator('.filter-dialog-body nav'),'backgroundColor','--theme-soft')
+    palette(dlg.locator('.filter-dialog-body section'),'backgroundColor','--theme-paper')
+    selected=dlg.locator('.filter-dialog-body nav button[aria-pressed=true]')
+    expect(selected).to_have_count(1)
+    assert selected.evaluate("e=>getComputedStyle(e).borderRadius")=='999px'
+    assert selected.evaluate("e=>getComputedStyle(e).backgroundImage")!='none'
     for group,item in [('Текст отзыва','С текстом'),('Ответ продавца','С ответом')]:
      dlg.get_by_role('button',name=group,exact=True).click()
      dlg.get_by_label(item,exact=True).check()

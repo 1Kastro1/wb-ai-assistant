@@ -135,3 +135,93 @@ html[data-motion=off] .shell.experience-shell.workspace-design[data-layout=studi
 @media (forced-colors:active) {
   .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar .market-switcher > button.active[aria-current=page] {border-color:Highlight;outline:1px solid Highlight;outline-offset:-2px}
 }
+
+/* Review/question forms use the same material tokens in the light themes too.
+   Explicit component scopes avoid changing dangerous or publication actions. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme]:not([data-glass-theme=glass-graphite]) .body :is(
+  .draft-actions button.new-variant,
+  .feedback-actions button.subtle,
+  .inline-editor button:not(.primary):not(.danger):not(.send),
+  .identifier-chips button,
+  .product-library button.catalog-tile,
+  .review-filter-dialog .filter-dialog-heading > button,
+  .review-filter-dialog footer > button:not(.primary)
+) {
+  background:var(--theme-paper);
+  color:var(--theme-ink);
+  border-color:var(--theme-line);
+  box-shadow:none;
+}
+@media (hover:hover) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme]:not([data-glass-theme=glass-graphite]) .body :is(
+    .draft-actions button.new-variant,
+    .feedback-actions button.subtle,
+    .inline-editor button:not(.primary):not(.danger):not(.send),
+    .identifier-chips button,
+    .product-library button.catalog-tile,
+    .review-filter-dialog .filter-dialog-heading > button,
+    .review-filter-dialog footer > button:not(.primary)
+  ):hover:not(:disabled) {
+    background:var(--theme-soft);
+    color:var(--theme-ink);
+    border-color:color-mix(in srgb,var(--theme-ink) 24%,var(--theme-paper));
+    box-shadow:inset 0 1px 0 #ffffff35;
+  }
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .compact-review :is(.draft-actions,.inline-editor) {
+  background:transparent;
+}
+
+/* The filter dialog is still a native dialog, including focus and dismissal.
+   Its inner panels must not retain the old violet/white hard-coded surfaces. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .review-filter-dialog {
+  & .filter-dialog-body nav {background:var(--theme-soft);border-color:var(--theme-line)}
+  & .filter-dialog-body section {background:var(--theme-paper);color:var(--theme-ink)}
+  & :is(.filter-dialog-heading,.filter-dialog-body,.filter-dialog-body nav,footer) {border-color:var(--theme-line)}
+  & .filter-dialog-body :is(label,span) {color:var(--theme-ink)}
+  & :is(.filter-dialog-body small,.filter-hint) {color:var(--theme-muted)}
+  & .filter-dialog-body nav > button {border-radius:999px}
+  & .filter-dialog-body nav > button[aria-pressed=false] {background:transparent;color:var(--theme-ink);border-color:transparent;box-shadow:none}
+  & .filter-dialog-body nav > button[aria-pressed=false]:hover:not(:disabled) {background:var(--theme-paper);color:var(--theme-ink)}
+  & .filter-dialog-body nav > button[aria-pressed=true] {
+    background-color:var(--selection-base);background-image:var(--selection-optics);
+    color:var(--selection-text);border-color:transparent;box-shadow:var(--selection-shadow);
+  }
+  & .filter-dialog-body nav > button[aria-pressed=true] b {color:inherit}
+}
+@media (forced-colors:active) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .review-filter-dialog .filter-dialog-body nav > button[aria-pressed=true] {outline:1px solid Highlight;outline-offset:-1px;background-image:none;text-decoration:underline}
+}
+
+/* Reviews / My complaints is navigation, not an automation toggle. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme][data-appearance] .experience-topbar.review-operations-topbar .review-topbar-section > button {
+  border-radius:999px;
+  color:var(--theme-ink);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme][data-appearance] .experience-topbar.review-operations-topbar .review-topbar-section > button[aria-pressed=true] {
+  background-color:var(--selection-base);background-image:var(--selection-optics);
+  color:var(--selection-text);border-color:transparent;box-shadow:var(--selection-shadow);
+}
+@media (hover:hover) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme][data-appearance] .experience-topbar.review-operations-topbar .review-topbar-section > button[aria-pressed=false]:hover:not(:disabled) {
+    background:var(--theme-soft);color:var(--theme-ink);border-color:transparent;
+  }
+}
+@media (forced-colors:active) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme][data-appearance] .experience-topbar.review-operations-topbar .review-topbar-section > button[aria-pressed=true] {outline:1px solid Highlight;outline-offset:-1px;background-image:none;text-decoration:underline}
+}
+
+/* The press feedback is small and consistent for normal action controls.
+   Large rows/cards keep their measured geometry and use their existing
+   selection perimeter. State-changing and disabled controls keep their colors. */
+@media (prefers-reduced-motion:no-preference) and (hover:hover) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme]:not([data-glass-motion=off]) .body button:not(:disabled):not([aria-disabled=true]):not(.catalog-tile):not(.workbench-open-review):not(.workbench-bulk):not(.primary):not(.action-button):not(.studio-dialogue-mark):not(.store-metric > button):active {
+    scale:.985;
+  }
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme][data-glass-motion=off] :is(button,summary):active {
+  scale:none;transform:none;
+}
+@media (prefers-reduced-motion:reduce) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] :is(button,summary):active {scale:none;transform:none}
+}

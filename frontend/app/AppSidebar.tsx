@@ -103,13 +103,13 @@ export default function AppSidebar({user,stores,page,nav,pending,unread,busy,log
     const anchor=profileTrigger.current,panel=profilePanel.current;
     if(!anchor||!panel||!profile.current?.open)return;
     if(rail.current?.closest('[data-glass-theme]')){
-      // Glass rails always reserve a row below the trigger, even when closed.
-      profile.current.dataset.placement='below';
+      // Glass rails reserve one row above the trigger, even when closed.
+      profile.current.dataset.placement='above';
       for(const prop of ['left','top','width','max-height','visibility'])panel.style.removeProperty(prop);
       if(rail.current.classList.contains('is-collapsed')){
         const rect=anchor.getBoundingClientRect();
         panel.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-212))+'px';
-        panel.style.top=(rect.bottom+2)+'px';
+        panel.style.top=Math.max(8,rect.top-54)+'px';
       }
       return;
     }
