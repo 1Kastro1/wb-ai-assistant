@@ -5,11 +5,16 @@ import {workspaceResources} from '../app/workspace-data.mjs';
 
 const source=fs.readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
 
-test('home renders the incoming activity chart above server work in DOM order',()=>{
+test('home stays focused on the overview; server work lives once in Control',()=>{
  const home=source.match(/<section className="home-dashboard">([\s\S]*?)<\/section>/);
  assert.ok(home,'home dashboard exists');
  const children=[...home[1].matchAll(/<(HomeWelcome|HomeIncoming|OperationsCenter)\b/g)].map(m=>m[1]);
- assert.deepEqual(children,['HomeWelcome','HomeIncoming','OperationsCenter']);
+ assert.deepEqual(children,['HomeWelcome','HomeIncoming']);
+ const control=source.match(/<section className="home-analytics analytics-workspace"[^>]*>([\s\S]*?)<\/section>/);
+ assert.ok(control,'Control analytics workspace exists');
+ assert.match(control[1],/<OperationsCenter\b[\s\S]*?allMarkets=\{currentUser.role==='owner'\}/);
+ assert.equal((source.match(/<OperationsCenter\b/g)||[]).length,1);
+ assert.match(control[1],/onAttention=\{busy\?undefined:\(id\)=>openHomeList\(id,'reviews','attention'\)\}/);
 });
 
 test('connection-only sync polling does not add background requests to home',()=>{

@@ -1,5 +1,5 @@
 /* Reference materials are opt-in. The operational pages reuse the app's semantic palette. */
-.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] {
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme], :where(.glass-entry[data-glass-theme]) {
   --glass-base:#deddd9; --glass-shine:#faf9f7; --glass-hue:#97948d; --glass-rgb:255 255 255;
   --glass-edge:#ffffffab; --glass-radius:19px;
   --theme-ink:#252528; --theme-muted:#555558; --theme-line:#2723241c;
@@ -22,11 +22,11 @@
   & :is(.glass-motion-toggle,.glass-theme-switcher button):focus-visible {outline:2px solid var(--theme-focus);outline-offset:2px}
   & :is(.glass-motion-toggle,.glass-theme-switcher button[aria-pressed=false]):hover {background:var(--theme-soft);color:var(--theme-ink)}
 }
-.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=ice] {
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=ice], :where(.glass-entry[data-glass-theme=ice]) {
  --glass-base:#cfd9ec;--glass-shine:#f9fcff;--glass-hue:#888bc8;--glass-radius:28px;
  --theme-ink:#172444;--theme-muted:#4c597a;--theme-line:#29386621;--theme-paper:#f6f9ff;--theme-soft:#e4ebf8;--theme-accent:#484292;--theme-on:#fff;
 }
-.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] {
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite], :where(.glass-entry[data-glass-theme=glass-graphite]) {
  color-scheme:dark;--glass-base:#19181a;--glass-shine:#47433f;--glass-hue:#a48362;--glass-rgb:49 47 48;--glass-edge:#fff2dc36;--glass-radius:14px;
  --theme-ink:#f7f5ef;--theme-muted:#c0bbb6;--theme-line:#fff5e51d;--theme-paper:#302e30;--theme-soft:#3c3838;--theme-accent:#f2d4ad;--theme-on:#292525;
  --theme-ok:#a8e7c7;--theme-ok-bg:#233d31;--theme-warn:#ffd394;--theme-warn-bg:#493626;
@@ -194,3 +194,19 @@
 [data-glass-theme] .glass-list-context>span {display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:4px 8px;background:var(--theme-soft);border-radius:9px}
 [data-glass-theme] .glass-list-context button {min-width:28px;min-height:28px;padding:0;background:var(--theme-paper);color:var(--theme-ink);border-color:var(--theme-line)}
 @media(max-width:390px){[data-glass-theme] .glass-list-context label{flex:1 1 100%}[data-glass-theme] .glass-list-context select{flex:1;max-width:none}}
+
+/* Operations live in Control, not the dashboard. Keep every detail legible in all materials. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .analytics-workspace .server-work {
+  background:rgb(var(--glass-rgb)/.55);border-color:var(--glass-edge);color:var(--theme-ink);box-shadow:none;
+  & :is(.market-process-title b,.process-progress-number strong,.process-detail-section>b,.process-details dd,.process-stages b,.work-history-action button) {color:var(--theme-ink)}
+  & :is(.market-process-title small,.process-details p,.process-details dt,.process-stages small,.process-movement,.process-movement b,.process-caption,.process-progress>small,.process-overline,.work-observed,.work-technical-list small,.work-technical-list p) {color:var(--theme-muted)}
+  & :is(.process-details>summary,.work-technical summary,.process-current,.process-progress-number b) {color:var(--theme-accent)}
+  & :is(.process-detail-section,.work-summary,.work-idle) {background:var(--theme-soft);border-color:var(--theme-line);color:var(--theme-ink)}
+  & :is(.process-details,.process-movement,.process-negative-stat,.work-overview-totals>div,.work-technical,.work-technical-list>div) {border-color:var(--theme-line)}
+  & .process-movement.slow {color:var(--theme-warn)}
+  & .process-current i {background:var(--theme-accent)}
+  & .market-work-status {background:var(--theme-soft);color:var(--theme-muted)}
+  & :is(.market-work-status.is-running,.market-work-status.is-done) {background:var(--theme-ok-bg);color:var(--theme-ok)}
+  & .market-work-status.is-retry {background:var(--theme-warn-bg);color:var(--theme-warn)}
+  & .process-mini-stats>button:hover:not(:disabled) {background:var(--theme-soft);color:var(--theme-ink)}
+}

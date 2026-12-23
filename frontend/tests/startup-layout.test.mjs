@@ -39,6 +39,13 @@ test('startup stages are explicit and retry remains accessible in slow and error
  for(const state of states)assert.doesNotMatch(markup(state.props),/\d+%/);
 });
 
+test('startup defaults to Pearl and retains each selected glass theme and motion preference',()=>{
+ assert.match(markup({}),/data-glass-theme="pearl" data-glass-motion="on"/);
+ for(const theme of ['pearl','ice','glass-graphite']){
+  assert.ok(markup({theme,motion:false}).includes('data-glass-theme="'+theme+'" data-glass-motion="off"'));
+ }
+});
+
 test('startup card keeps all content within padded bounds at desktop, screenshot, mobile and short heights',{timeout:140000},t=>{
  const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].filter(Boolean).find(file=>fs.existsSync(file));
  if(!chrome){if(process.env.CI)assert.fail('Chromium is required for startup geometry regression');return t.skip('No local Chromium binary')}
@@ -49,9 +56,10 @@ test('startup card keeps all content within padded bounds at desktop, screenshot
  const styles=[...new Set(['style.css',...all.filter(file=>!imports.includes(file)),...imports])].filter(file=>file!=='experience.css').concat('experience.css').map(file=>fs.readFileSync(path.join(root,file),'utf8')).join('\n');
  const escape=s=>s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
  const viewports=[[1440,900],[719,602],[390,844],[320,480],[667,375],[280,350]];
- const frames=viewports.flatMap(([width,height])=>states.map(({name,props})=>
+ const themes=['pearl','ice','glass-graphite'];
+ const frames=viewports.flatMap(([width,height],i)=>states.map(({name,props},j)=>
   '<iframe data-case="'+name+'-'+width+'x'+height+'" style="width:'+width+'px;height:'+height+'px;border:0;display:block" srcdoc="'+
-  escape('<!doctype html><html data-motion="off" lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles+'</style></head><body>'+markup(props)+'</body></html>')+'"></iframe>')).join('');
+  escape('<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles+'</style></head><body>'+markup({...props,theme:themes[(i+j)%3],motion:false})+'</body></html>')+'"></iframe>')).join('');
  const script=()=>{
   const failures=[],rect=node=>node.getBoundingClientRect();
   const frames=document.querySelectorAll('iframe');
@@ -62,6 +70,8 @@ test('startup card keeps all content within padded bounds at desktop, screenshot
    const screen=doc.querySelector('.startup-screen'),card=doc.querySelector('.startup-card');
    if(!screen||!card){failures.push(frame.dataset.case+': missing screen');continue}
    const bounds=rect(card),screenBounds=rect(screen),css=win.getComputedStyle(card);
+   const base=win.getComputedStyle(screen).getPropertyValue('--glass-base').trim();
+   check(base===({pearl:'#deddd9',ice:'#cfd9ec','glass-graphite':'#19181a'})[screen.dataset.glassTheme],'uses application palette');
    const inner={left:bounds.left+parseFloat(css.borderLeftWidth)+parseFloat(css.paddingLeft),
      right:bounds.right-parseFloat(css.borderRightWidth)-parseFloat(css.paddingRight),
      top:bounds.top+parseFloat(css.borderTopWidth)+parseFloat(css.paddingTop),

@@ -16,17 +16,17 @@ test('store-specific product panels have distinct sibling keys on every marketpl
  const file=path.join(__dirname,'../app/page.tsx'),source=fs.readFileSync(file,'utf8');
  const ast=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX),keys={};
  function visit(node){
-  if(ts.isJsxSelfClosingElement(node)&&['ProductKnowledgeOverview','CrossCatalog','ProductLibrary'].includes(node.tagName.getText(ast))){
+  if(ts.isJsxSelfClosingElement(node)&&['CrossCatalogUploads','ProductLibrary'].includes(node.tagName.getText(ast))){
    const key=node.attributes.properties.find(a=>ts.isJsxAttribute(a)&&a.name.text==='key');
    assert(key&&key.initializer&&ts.isJsxExpression(key.initializer));
    keys[node.tagName.getText(ast)]=key.initializer.expression.getText(ast);
   }
   ts.forEachChild(node,visit);
  }
- visit(ast);assert.equal(Object.keys(keys).length,3);
+ visit(ast);assert.equal(Object.keys(keys).length,2);
  for(const active of ['wb','ozon','yandex','wb']){
   const evaluated=Object.values(keys).map(expression=>new Function('stores','return '+expression)({active}));
-  assert.equal(new Set(evaluated).size,3,'Sibling keys must identify the panel as well as its store');
+  assert.equal(new Set(evaluated).size,2,'Sibling keys must identify the panel as well as its store');
   assert(evaluated.every(key=>key.includes(active)));
  }
 });
@@ -330,4 +330,14 @@ test('healthy continuation shows completed steps without claiming an outage or a
  assert(!html.includes('Сервис не успел'));
  assert(!html.includes('Замечания к тексту'));
  assert(!html.includes('Готов к отправке'));
+});
+
+test('one reserved refresh status per shell, with dynamic fallback and section data loading together',()=>{
+ const {SectionRefreshProvider:Provider,SectionRefreshSlot:Slot,default:Fallback}=loadComponent(path.join(__dirname,'../app/SectionSkeleton.tsx'));
+ const tree=active=>React.createElement(Provider,null,React.createElement(Slot,{active,title:'Ассистент'}),React.createElement(Fallback,{title:'AI Skills'}));
+ const active=renderToStaticMarkup(tree(true)),idle=renderToStaticMarkup(tree(false));
+ for(const html of [idle,active]){
+  assert.equal((html.match(/role="status"/g)||[]).length,1);assert.match(html,/section-refresh-slot/);
+ }
+ assert.match(active,/Обновляем раздел «Ассистент»/);assert.doesNotMatch(active,/AI Skills/);assert.doesNotMatch(idle,/Обновляем/);
 });

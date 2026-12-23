@@ -2153,7 +2153,16 @@ def products_paginated(auth: AUTH, db: DB, q: str = '', limit: int = 60, offset:
         query, count_query = query.where(condition), count_query.where(condition)
     domains={row.key.removeprefix('official_domain:'):row.value for row in db.scalars(select(Setting).where(Setting.key.startswith('official_domain:')))}
     from .product_identity import identity_warning
-    order = (Product.name.desc(), Product.id) if sort == 'name-desc' else (case((Product.part_number == '', 1), else_=0), Product.part_number, Product.name, Product.id) if sort == 'article' else (Product.name, Product.id)
+    # Sort the whole selected catalog before pagination, ignoring differences
+    # in letter case (SQLite lower() does not handle Cyrillic).
+    def folded(column):
+        value = func.coalesce(column, '')
+        if db.bind.dialect.name == 'sqlite':
+            return func.unicode_casefold(value)
+        return func.lower(func.translate(value, 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ', 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя'))
+    name_key = func.replace(folded(Product.name), 'ё', 'е')
+    article_key = folded(func.trim(Product.part_number))
+    order = (name_key.desc(), Product.id) if sort == 'name-desc' else (case((article_key == '', 1), else_=0), article_key, name_key, Product.id) if sort == 'article' else (name_key, Product.id)
     items = [{**public(p), 'official_domain': domains.get(p.id, ''), 'identity_warning': identity_warning(p)}
              for p in db.scalars(query.order_by(*order).offset(offset).limit(limit))]
     total = db.scalar(count_query) or 0

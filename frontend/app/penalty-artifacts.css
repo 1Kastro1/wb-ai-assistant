@@ -34,18 +34,18 @@
   border:1px solid var(--soon-border,#618d77);border-radius:999px;
   color:var(--soon-ink,#c8f3d9);background:var(--soon-bg,#254936);
   font-size:10px;font-weight:700;line-height:1;letter-spacing:0;white-space:nowrap;
-  box-sizing:border-box;overflow:visible;
+  box-sizing:border-box;overflow:visible;box-shadow:0 0 7px color-mix(in srgb,var(--soon-dot,#89d5a9) 50%,transparent);
 }
 .shell.experience-shell .sidebar nav button[data-coming-soon] .nav-coming-soon::after{
   content:'';position:absolute;inset:-1px;border:1.5px solid var(--soon-dot,#89d5a9);
-  border-radius:inherit;pointer-events:none;animation:nav-soon-ring 1s ease-out 1;
+  border-radius:inherit;pointer-events:none;box-shadow:0 0 10px var(--soon-dot,#89d5a9);opacity:.45;animation:nav-soon-ring 3s ease-in-out infinite;
 }
 .shell.experience-shell .sidebar nav button[data-coming-soon] .nav-coming-soon>span{
   animation:none;
 }
 @keyframes nav-soon-ring{
-  0%{transform:scale(1);opacity:.55}
-  70%,100%{transform:scale(1.23,1.48);opacity:0}
+  0%,100%{opacity:.30}
+  50%{opacity:.78}
 }
 /* Keep the existing animation for the separate automation preview. */
 @keyframes artifact-coming-soon-pulse{
@@ -59,6 +59,7 @@
   }
   .shell.experience-shell .sidebar.is-collapsed nav button[data-coming-soon] .nav-coming-soon>span{display:none}
 }
+.shell[data-glass-motion=off] .sidebar nav button[data-coming-soon] .nav-coming-soon::after {animation:none;opacity:.45}
 html[data-motion=off] .shell.experience-shell .sidebar nav button[data-coming-soon] .nav-coming-soon::after,
 html[data-motion=off] .shell.experience-shell .sidebar nav button[data-coming-soon] .nav-coming-soon>span{animation:none}
 @media(prefers-reduced-motion:reduce){
