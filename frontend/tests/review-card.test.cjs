@@ -341,3 +341,11 @@ test('one reserved refresh status per shell, with dynamic fallback and section d
  }
  assert.match(active,/Обновляем раздел «Ассистент»/);assert.doesNotMatch(active,/AI Skills/);assert.doesNotMatch(idle,/Обновляем/);
 });
+
+test('busy action uses the same fixed status slot and takes precedence over section refresh',()=>{
+ const {SectionRefreshSlot:Slot}=loadComponent(path.join(__dirname,'../app/SectionSkeleton.tsx'));
+ const html=renderToStaticMarkup(React.createElement(Slot,{active:true,busy:true,title:'Отзывы'}));
+ assert.equal((html.match(/role="status"/g)||[]).length,1);
+ assert.match(html,/data-kind="action"/);assert.match(html,/Выполняем действие/);
+ assert.doesNotMatch(html,/Обновляем раздел/);
+});

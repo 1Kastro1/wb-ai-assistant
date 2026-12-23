@@ -280,3 +280,33 @@
  position:absolute;width:1px;height:1px;padding:0;clip-path:inset(50%);white-space:nowrap;overflow:hidden;
 }
 .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio]>.sidebar .profile-menu[open]>.profile-options button {width:100%;justify-content:center}
+
+/* The group separator and clipped light layers must not form a rectangular
+   "button" behind the disclosure. Keep the scroll region, but give its optical
+   layers the same side gutter as the surrounding rail. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme]>.sidebar {
+ --rail-light-gutter:clamp(12px,1.15vw,20px);
+ &.is-collapsed {--rail-light-gutter:7px}
+ & #workspace-navigation.workbench-navigation {
+  width:calc(100% + 2 * var(--rail-light-gutter));
+  margin-inline:calc(-1 * var(--rail-light-gutter));
+  padding-inline:var(--rail-light-gutter);
+  background:transparent;
+ }
+ & #workspace-navigation .workspace-nav-group+.workspace-nav-group {
+  border-top-color:transparent;
+ }
+ & #workspace-navigation .glass-rail-lights.interlude {
+  overflow:visible;
+ }
+ & #workspace-navigation .workbench-nav-disclosure:not([data-current=true]:not([aria-expanded=true])) {
+  background-image:none;
+  box-shadow:none;
+  border-color:transparent;
+ }
+}
+@media(max-width:900px) {
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme]>.sidebar[data-drawer-open=true] {
+  --rail-light-gutter:13px;
+ }
+}

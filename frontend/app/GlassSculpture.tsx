@@ -41,7 +41,10 @@ precision highp float;
     for(int i=0;i<96;i++){float h=scene(ro+rd*t);if(h<.001){hit=1.;break;}t+=h*.8;if(t>7.)break;}
     if(hit<.5){
       float shadow=exp(-pow(abs(uv.x)/.25,2.)-pow(abs(uv.y+.393)/.042,2.))*.26;
-      gl_FragColor=vec4(.15,.16,.18,shadow);return;
+      // Premultiply every pixel, including fully transparent misses. A
+      // nonzero RGB at alpha zero can leak a rectangular canvas on some GPUs.
+      shadow=shadow<.002?0.:shadow;
+      gl_FragColor=vec4(vec3(.15,.16,.18)*shadow,shadow);return;
     }
     vec3 p=ro+rd*t, n=norm(p); float facing=max(dot(-rd,n),0.);
     float fres=pow(1.-facing,3.);
@@ -61,7 +64,7 @@ precision highp float;
     float alpha=clamp(.76+edge*.27+lines*.3,0.,.99);
     // Soft highlight roll-off avoids clipped white contour streaks.
     color=color/(vec3(1.)+color*.36);
-    gl_FragColor=vec4(clamp(color,0.,1.),alpha);
+    gl_FragColor=vec4(clamp(color,0.,1.)*alpha,alpha);
   }
 `;
 
@@ -121,7 +124,7 @@ export default function GlassSculpture({theme}:{theme:GlassSculptureTheme}){
   const canvas=surface;
   let gl:WebGLRenderingContext|null=null;
   try{
-   gl=canvas.getContext('webgl',{alpha:true,antialias:false,premultipliedAlpha:false,powerPreference:'low-power'});
+   gl=canvas.getContext('webgl',{alpha:true,antialias:false,premultipliedAlpha:true,powerPreference:'low-power'});
   }catch{return}
   if(!gl)return;
 

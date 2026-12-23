@@ -69,8 +69,8 @@ export default function WorkspaceTopbar({page,activeStore,approver,requestCount,
     <span className="review-topbar-store-name">{selectedStore.name}</span>
    </div>}
   </div>:<div className="workspace-location">{glassAppearance&&<GlassMobileMenuTrigger/>}
-   <div className="workspace-breadcrumb"><span className="muted">Рабочее пространство</span><span className="crumb" aria-hidden="true">/</span><b>{page==='Память'?'Правила ответов':page}</b></div>
-   {selectedStore&&<small className="workspace-active-store" title={selectedStore.name}><span aria-hidden="true"/><span>Выбран: {selectedStore.name}</span></small>}
+   <div className="workspace-breadcrumb">{!glassAppearance&&<><span className="muted">Рабочее пространство</span><span className="crumb" aria-hidden="true">/</span></>}<b>{page==='Память'?'Правила ответов':page}</b></div>
+   {selectedStore&&(glassAppearance?<small className="workspace-active-store glass-store-context" title={'Выбранный магазин: '+selectedStore.name}><span className="workspace-store-mark" aria-hidden="true">{marketplace?.mark||'•'}</span><span className="sr-only">Выбранный магазин: </span><span className="workspace-store-name">{selectedStore.name}</span></small>:<small className="workspace-active-store" title={selectedStore.name}><span aria-hidden="true"/><span>Выбран: {selectedStore.name}</span></small>)}
   </div>}
   {reviews&&(reviewSections?<div className="review-topbar-section" role="group" aria-label="Раздел отзывов">
    <button type="button" aria-pressed={!reviewSections.complaints} onClick={()=>reviewSections.onChange(false)}>Отзывы</button>
