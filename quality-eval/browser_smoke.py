@@ -122,8 +122,28 @@ def check_glass_appearance(page, nav, output):
         page.keyboard.press('Control+k');palette=page.locator('.workspace-command');expect(palette).to_be_visible()
         palette.get_by_role('searchbox').fill('Ассистент');palette.get_by_role('searchbox').press('Enter');expect(palette).not_to_be_visible()
 
+    # Operational screens must share the selected palette.
+    open_section(nav,'Аналитика')
+    expect(page.locator('.analytics-kpi').first).to_be_visible(timeout=30000)
+    contrast = """el => {
+        const s=getComputedStyle(el), rgb=c=>c.match(/[0-9.]+/g).slice(0,3).map(Number);
+        const lum=c=>rgb(c).reduce((a,v,i)=>a+[.2126,.7152,.0722][i]*(v/255<=.04045?v/255/12.92:((v/255+.055)/1.055)**2.4),0);
+        const fg=lum(s.color),bg=lum(s.backgroundColor);
+        return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05)
+    }"""
+    for card in page.locator('.analytics-kpi,.analytics-panel').all():
+        assert card.evaluate(contrast)>=4.5, card.evaluate('e=>[e.className,getComputedStyle(e).backgroundColor,getComputedStyle(e).color]')
+    open_section(nav,'Настройки')
+    expect(page.locator('.settings-navigation')).to_be_visible()
+    for tab in page.locator('.settings-navigation button').all():
+        assert tab.evaluate('e=>e.getBoundingClientRect().height')<=72, tab.inner_text()
+        assert tab.evaluate(contrast)>=4.5, tab.inner_text()
+    for field in page.locator('.settings-workspace input:not([type=checkbox]):not([type=radio]),.settings-workspace select').all():
+        if field.is_visible():
+            assert field.evaluate(contrast)>=4.5
     # Return to the new default appearance.
     choose('pearl')
+    open_section(nav,'Ассистент')
 
 
 def main():

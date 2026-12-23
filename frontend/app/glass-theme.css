@@ -120,3 +120,61 @@
 .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body :is(.workbench-back,.feedback-actions .subtle,.draft-actions .new-variant,.context-panel .subtle,.settings-personal-appearance button):hover:not(:disabled) {
  background:var(--theme-paper);color:var(--theme-accent);border-color:var(--theme-accent);
 }
+
+/* Apply reference materials to the operational components, not just the shell.
+   The same semantic surfaces are used by Pearl, Ice and Graphite. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body {
+  & :is(.analytics-kpi,.analytics-panel,.analytics-technical,.notification-overview,.notification-incident,.notification-clear,.activity-feed,.penalty-card,.library-placeholder,.library-advanced,.library-scan,.template-card,.product-table,.product-detail-panel,.settings-advanced,.review-policy-campaign,.settings-role,.campaign-stores article) {
+    background:var(--theme-paper);border-color:var(--theme-line);color:var(--theme-ink);box-shadow:none;
+  }
+  & :is(.analytics-market-row.is-selected,.analytics-mini-kpis>div,.analytics-market-workload .analytics-market-count,.analytics-meta,.analytics-empty,.analytics-period,.notification-tabs,.penalty-section-switch,.penalty-banner,.penalty-counts span,.penalty-badge,.library-tabs,.library-total-progress,.library-case-extra,.library-case blockquote,.library-suggestion,.template-text,.template-count,.template-categories span,.library-meta,.settings-scope,.settings-model-state,.settings-editor label.check,.settings-backup-options .portable-columns>div,.cross-catalog details summary) {
+    background:var(--theme-soft);border-color:var(--theme-line);color:var(--theme-ink);box-shadow:none;
+  }
+  & :is(.question-card .review-preview,.question-card .review-open-label,.product-table td,.product-table th,.penalty-table th,.penalty-table tr.selected,.settings-advanced>summary,.analytics-technical>summary) {
+    color:var(--theme-ink);border-color:var(--theme-line);
+  }
+  & :is(.product-table th,.penalty-table th,.penalty-table tr.selected) {background:var(--theme-soft)}
+  & :is(.analytics-kpi-top,.analytics-market-count span,.analytics-rate>div:first-child,.analytics-topic>div:first-child,.analytics-average>span,.analytics-star-row,.analytics-footnote,.analytics-panel-heading p,.settings-context,.settings-context>span:last-child,.settings-intro p,.settings-editor-footer span,.settings-workspace .card .muted,.product-table td small) {
+    color:var(--theme-muted);
+  }
+  & :is(.analytics-market-count b,.analytics-rate b,.analytics-topic b,.analytics-star-row>b,.analytics-mini-kpis strong,.analytics-kpi>strong,.analytics-average>strong,.analytics-check-score>strong,.settings-model-state b,.notification-tabs b) {color:var(--theme-ink)}
+  & :is(.analytics-rate-track,.library-progress-track,.notification-tabs b) {background:var(--theme-line)}
+  & :is(.analytics-rate:not(.positive):not(.negative) .analytics-rate-track>i,.library-progress-track i) {background:var(--theme-accent)}
+  & :is(.analytics-kpi-icon:not(.green):not(.amber):not(.blue),.settings-title-icon,.settings-card-icon) {background:var(--theme-soft);color:var(--theme-accent)}
+  & :is(.settings-navigation,.analytics-period,.notification-tabs,.library-tabs,.rule-kind-tabs,.penalty-section-switch) button[aria-pressed=false] {color:var(--theme-ink);background:transparent;border-color:transparent}
+  & :is(.settings-navigation,.analytics-period,.notification-tabs,.library-tabs,.rule-kind-tabs,.penalty-section-switch) button:is([aria-pressed=true],[aria-current=page],.is-active) {background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent)}
+  & :is(.analytics-market-select,.analytics-queue-actions .analytics-queue-primary,.template-card .template-edit-button) {background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line)}
+  & :is(.analytics-market-select[aria-pressed=true],.template-card .template-edit-button:hover) {background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent)}
+  & .settings-workspace .settings-navigation {display:flex;flex-flow:row wrap;align-items:center;justify-content:flex-start;align-content:flex-start;position:relative;inset:auto;width:100%;height:auto;min-height:0;max-width:none;gap:5px;padding:5px;overflow:visible;background:var(--theme-soft);border-color:var(--theme-line)}
+  & .settings-workspace .settings-navigation button {position:relative;inset:auto;display:inline-flex;flex:0 1 auto;align-self:center;align-items:center;justify-content:center;min-width:0;width:auto;height:auto;min-height:36px;max-height:none;max-width:100%;padding:7px 10px;margin:0;color:var(--theme-ink);background:transparent;border:1px solid transparent;box-shadow:none}
+  & .settings-workspace .settings-navigation button:is(.is-active,[aria-current=page]) {background:var(--theme-accent);border-color:var(--theme-accent);color:var(--theme-on)}
+  & .settings-workspace .settings-navigation button b {color:inherit;white-space:normal}
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body:not([data-section="Главная"]) {
+  & :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]),textarea,select,pre) {background:var(--theme-paper);color:var(--theme-ink);border-color:var(--theme-line);accent-color:var(--theme-accent)}
+  & :is(input,textarea)::placeholder {color:var(--theme-muted);opacity:1}
+  & :is(input,textarea,select):focus-visible {outline:2px solid var(--theme-accent);outline-offset:1px}
+  & :is(button.subtle,button:not(.primary):not(.send):not(.is-active):not(.active):not([aria-pressed=true]):not([aria-current=page]):not([aria-selected=true]):not(.studio-dialogue-mark):not(.glass-motion-toggle)) {background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line)}
+  & :is(button.subtle,button:not(.primary):not(.send):not(.is-active):not(.active):not([aria-pressed=true]):not([aria-current=page]):not([aria-selected=true])):hover:not(:disabled) {background:var(--theme-paper);border-color:var(--theme-accent);color:var(--theme-accent)}
+  & :is(button.primary,button[aria-pressed=true],button[aria-selected=true],button[aria-current=page],button.is-active) {background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent)}
+  & :is(button.primary,button[aria-pressed=true],button[aria-selected=true],button[aria-current=page],button.is-active) :is(b,strong,small) {color:inherit}
+  & :is(.analytics-market-row,.product-table td,.penalty-table td,.activity-feed li,.activity-feed article) {border-color:var(--theme-line)}
+  & :is(.question-card .review-preview,.question-card .review-open-label,.settings-editor label,.analytics-disconnected,.analytics-product-share) {color:var(--theme-ink)}
+  & :is(.notification-overview p,.notification-incident p,.notification-incident .notification-detail,.activity-feed p,.activity-feed time,.penalty-card p,.penalty-banner p,.library-placeholder,.template-text,.settings-context) {color:var(--theme-muted)}
+  & :is(.notification-overview.healthy,.notification-overview.critical,.notification-overview.attention) {background-image:none}
+  & :is(.notification-title>span,.notification-indicator,.library-state,.library-feedback,.library-case-issues,.template-rating,.settings-state,.settings-unsaved) {background:var(--theme-warn-bg);border-color:var(--theme-line);color:var(--theme-warn)}
+  & :is(.notification-incident.critical .notification-title>span,.notification-incident.critical .notification-indicator) {background:#512d31;color:#ffc6cb}
+  & :is(.library-state.success,.notification-overview.healthy .notification-overview-icon) {background:var(--theme-ok-bg);color:var(--theme-ok)}
+  & :is(.notification-incident.historical .notification-title>span,.notification-incident.historical .notification-indicator,.library-state:not(.warning):not(.success)) {background:var(--theme-soft);color:var(--theme-muted)}
+  & :is(.analytics-market-select[aria-pressed=true],.settings-navigation button[aria-current=page]) {background:var(--theme-accent);color:var(--theme-on)}
+}
+@media(max-width:720px) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .settings-workspace .settings-navigation button {flex:1 1 43%;justify-content:flex-start;min-height:42px}
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body {
+  & .products-workspace .product-tools {background:var(--theme-soft);border-color:var(--theme-line)}
+  & .products-workspace .product-tools>summary {color:var(--theme-ink)}
+  & :is(.analytics-market-backlog,.notification-center-heading p,.notification-toolbar-note,.notification-overview-count span) {color:var(--theme-muted);border-color:var(--theme-line)}
+  & .analytics-market-backlog b {color:var(--theme-ink)}
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .body :is(.library-advanced>summary,.penalty-heading>a,.penalty-banner a) {color:var(--theme-accent)}
