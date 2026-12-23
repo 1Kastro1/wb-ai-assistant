@@ -1,0 +1,137 @@
+/* Selected navigation is a surface, not an action state. Deliberately exclude
+   generic aria-pressed controls (automation, publication and destructive actions). */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] {
+  --selection-base: #353438;
+  --selection-text: #fff;
+  --selection-edge: #ffffff9e;
+  --selection-halo: #b6b5c53b;
+  --selection-optics: linear-gradient(118deg, transparent 10%, #ffffff08 28%, #ffffff30 29%, #ffffff0c 46%, transparent 47%, #ffffff04 78%), linear-gradient(180deg, #ffffff17, transparent 56%, #00000014);
+  --selection-shadow: inset 0 0 0 1px var(--selection-edge), inset 0 1px 2px #ffffff38, inset 0 -1px 2px #00000026, 0 2px 6px #15132020, 0 0 8px var(--selection-halo);
+  --rail-pill: 999px;
+  --rail-on: var(--selection-text);
+  --rail-fill: var(--selection-base);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=ice] {
+  --selection-base: #41486c;
+  --selection-edge: #dce8ffc4;
+  --selection-halo: #9cb8f04d;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] {
+  --selection-base: #514a43;
+  --selection-edge: #ffe4bcb0;
+  --selection-halo: #f3c68d38;
+}
+
+/* Radius and shadow never change geometry. The mirror stays still; no sweep
+   loops or additional pseudo-elements compete with icons or status markers. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] :is(.body,.workspace-topbar,.header-status,.glass-toolbar) :is(.review-answer-tabs,.question-filter-tabs,.question-view-tabs,.notification-tabs,.library-tabs,.rule-kind-tabs,.penalty-section-switch,.analytics-period,.complaint-section-tabs,.settings-navigation,.segmented,.glass-theme-switcher) > button,
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .glass-theme-switcher > button {
+  border-radius:999px;
+  transition:background-color 140ms ease-out,box-shadow 140ms ease-out,color 140ms ease-out;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body :is(.review-answer-tabs,.question-filter-tabs,.question-view-tabs,.notification-tabs,.library-tabs,.rule-kind-tabs,.penalty-section-switch,.analytics-period,.complaint-section-tabs,.settings-navigation,.segmented) > button:is([aria-pressed=true],[aria-selected=true],[aria-current=page],.active,.is-active,.selected),
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .header-status .glass-theme-switcher > button[aria-pressed=true],
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme][data-appearance] .body[data-section] .workbench-tools .review-answer-tabs > button:is([aria-pressed=true],.selected),
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .glass-theme-switcher > button[aria-pressed=true] {
+  background-color:var(--selection-base);
+  background-image:var(--selection-optics);
+  color:var(--selection-text);
+  border-color:transparent;
+  border-radius:999px;
+  box-shadow:var(--selection-shadow);
+  text-shadow:0 1px 1px #00000025;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .review-answer-tabs .selected .answered {
+  background:#80e2b9;
+  box-shadow:0 0 0 2px #112e2626;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body .review-answer-tabs .selected .waiting {background:#dfbaff}
+
+/* Reuse the existing translated pill: do not change its position/size/transform
+   or apply a second highlight on top of it. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .sidebar #workspace-navigation.workbench-navigation .studio-navigation-pill[data-ready=true] {
+  border-radius:999px;
+  background-color:var(--selection-base);
+  background-image:var(--selection-optics);
+  box-shadow:var(--selection-shadow);
+}
+@media (max-width:900px) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar #workspace-navigation .workspace-nav-groups button:is([aria-current=page],[data-current=true]:not([aria-expanded=true])) {
+    background-color:var(--selection-base);
+    background-image:var(--selection-optics);
+    color:var(--selection-text);
+    border-radius:999px;
+    box-shadow:var(--selection-shadow);
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] :is(.review-answer-tabs,.question-filter-tabs,.question-view-tabs,.notification-tabs,.library-tabs,.rule-kind-tabs,.penalty-section-switch,.analytics-period,.complaint-section-tabs,.settings-navigation,.segmented,.glass-theme-switcher) > button {transition:none}
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme][data-glass-motion=off] :is(.review-answer-tabs,.question-filter-tabs,.question-view-tabs,.notification-tabs,.library-tabs,.rule-kind-tabs,.penalty-section-switch,.analytics-period,.complaint-section-tabs,.settings-navigation,.segmented,.glass-theme-switcher) > button,
+html[data-motion=off] .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] :is(.review-answer-tabs,.question-filter-tabs,.question-view-tabs,.notification-tabs,.library-tabs,.rule-kind-tabs,.penalty-section-switch,.analytics-period,.complaint-section-tabs,.settings-navigation,.segmented,.glass-theme-switcher) > button {transition:none}
+@media (forced-colors:active) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body :is(.review-answer-tabs,.question-filter-tabs,.question-view-tabs,.notification-tabs,.library-tabs,.rule-kind-tabs,.penalty-section-switch,.analytics-period,.complaint-section-tabs,.settings-navigation,.segmented) > button:is([aria-pressed=true],[aria-selected=true],[aria-current=page],.active,.is-active,.selected),
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .header-status .glass-theme-switcher > button[aria-pressed=true],
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme][data-appearance] .body[data-section] .workbench-tools .review-answer-tabs > button:is([aria-pressed=true],.selected),
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .glass-theme-switcher > button[aria-pressed=true] {outline:1px solid Highlight;outline-offset:-1px;background-image:none;text-decoration:underline}
+}
+
+/* Inbox rows share one continuous card. The graphite generic-button fallback
+   has many :not() selectors, so only these two child surfaces deliberately
+   reset its background with !important; focus/checkbox/state colors survive. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .review-workbench .workbench-row {
+  border-radius:18px;
+  border-bottom-color:transparent;
+  background:transparent;
+  transition:background-color 140ms ease-out,box-shadow 140ms ease-out;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .review-workbench .workbench-row > :is(.workbench-bulk,.workbench-open-review) {
+  background:transparent!important;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .review-workbench .workbench-row > .workbench-open-review {
+  border-radius:inherit;
+  box-shadow:none;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .review-workbench .workbench-row:has(.workbench-open-review:hover):not([data-current=true]) {
+  background:color-mix(in srgb,var(--theme-ink) 5%,transparent);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .review-workbench .workbench-row[data-current=true] {
+  background:linear-gradient(125deg,#ffffff12,transparent 58%),color-mix(in srgb,var(--theme-paper) 80%,var(--theme-soft));
+  border-color:transparent;
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--theme-ink) 25%,var(--theme-paper)),inset 0 1px 2px #ffffff42,0 0 7px var(--selection-halo);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .review-workbench .workbench-row > .workbench-open-review:focus-visible {
+  outline:2px solid var(--theme-focus);
+  outline-offset:-3px;
+}
+@media (prefers-reduced-motion:reduce) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .review-workbench .workbench-row {transition:none}
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme][data-glass-motion=off] .review-workbench .workbench-row,
+html[data-motion=off] .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .review-workbench .workbench-row {transition:none}
+@media (forced-colors:active) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .review-workbench .workbench-row[data-current=true] {outline:1px solid Highlight;outline-offset:-1px}
+}
+/* The very first frame uses the same material before the moving marker has
+   its measured geometry. It must not flash an older preset. */
+@media (min-width:901px) {
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar #workspace-navigation:not(:has(.studio-navigation-pill[data-ready=true])) .workspace-nav-groups button:is([aria-current=page],[data-current=true]:not([aria-expanded=true])) {
+  background-color:var(--selection-base);background-image:var(--selection-optics);color:var(--selection-text);border-radius:999px;box-shadow:var(--selection-shadow);
+ }
+}
+
+/* A store is a multi-line card, not a pill. Mark its existing perimeter
+   without shifting the rail or obscuring the independent publication light. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar .market-switcher > button.active[aria-current=page] {
+  border-radius:12px;
+  border-color:color-mix(in srgb,var(--theme-accent) 62%,var(--selection-edge));
+  background:linear-gradient(145deg,#ffffff22,transparent 58%),rgb(var(--rail-paper)/.66);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--theme-accent) 38%,transparent),inset 0 1px 2px #ffffff38,0 0 8px var(--selection-halo);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar .market-switcher > button:focus-visible {
+  outline:2px solid var(--theme-focus);
+  outline-offset:2px;
+}
+@media (forced-colors:active) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar .market-switcher > button.active[aria-current=page] {border-color:Highlight;outline:1px solid Highlight;outline-offset:-2px}
+}

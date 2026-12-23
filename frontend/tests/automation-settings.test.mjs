@@ -139,7 +139,7 @@ test('market switches keep their saved scope and communicate deferred saving',()
 test('sidebar separates connection from publication and groups navigation',()=>{
  const Sidebar=component(path.resolve('app/AppSidebar.tsx')).default;
  const html=renderToStaticMarkup(React.createElement(Sidebar,{user:{display_name:'Владелец'},stores:{active:'wb',items:[{id:'wb',name:'Магазин',provider:'wb',connected:true,publication_state:'disabled'}]},page:'Главная',nav:[['','Главная'],['','История действий'],['','Память'],['','Настройки']],pending:0,unread:0,busy:false,onPage:()=>{},onStore:()=>{},onLogout:()=>{}}));
- assert.match(html,/API подключён/);assert.match(html,/Выгрузка выключена/);
+ assert.match(html,/API подключён/);assert.match(html,/Выгрузка выключена/);assert.match(html,/data-publication-state="disabled"/);
  assert.match(html,/optgroup label="Ежедневная работа"/);assert.match(html,/aria-label="Контроль"/);assert.match(html,/aria-label="Настройка работы"/);assert.match(html,/aria-expanded="false" aria-controls="workspace-nav-group-1"/);assert.match(html,/aria-current="page"/);
 });
 

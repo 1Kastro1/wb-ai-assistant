@@ -195,10 +195,6 @@
 .appearance-miniature>span {display:grid;grid-template-columns:1fr 1.65fr;gap:3px}
 .appearance-miniature>span>i{background:var(--tile-paper,#fff);border-radius:3px}
 .appearance-miniature>span>i:first-child {grid-column:1/-1;background:var(--tile-accent,#335b9b)}
-.appearance-choice[data-preview=lavender] .appearance-miniature{background:#ede8fa;--tile-accent:#7052eb;--tile-side:#fff}
-.appearance-choice[data-preview=mint] .appearance-miniature{background:#e5f3ed;--tile-accent:#007e68;--tile-side:#103e36;grid-template-columns:1fr;grid-template-rows:8px 1fr}
-.appearance-choice[data-preview=graphite] .appearance-miniature{background:#101216;--tile-accent:#b7ed6d;--tile-side:#303643;--tile-paper:#2b3038}
-.appearance-choice[data-preview=graphite] .appearance-miniature>span{grid-template-columns:1.65fr 1fr}
 @media(max-width:450px){
 .appearance-dialog-content{padding:10px}
 .appearance-dialog header h2{font-size:1.25rem}
@@ -491,9 +487,6 @@
  }
  .shell.experience-shell.workspace-design[data-layout=studio] :is(.sidebar nav button,.experience-topbar button,.body .primary,.body .action-button):not(:disabled):active {scale:.98}
 }
-.appearance-choice[data-preview=studio] .appearance-miniature {background:#eeeae2;--tile-accent:#302d29;--tile-side:#fffdf9;--tile-paper:#faf7f1;gap:5px}
-.appearance-choice[data-preview=studio] .appearance-miniature>span {grid-template-columns:1fr 1fr}
-.appearance-choice[data-preview=studio] .appearance-miniature>span>i:first-child {grid-column:1/2;grid-row:auto}
 
 /* Native dialog and local-only quick navigation. No HTTP, no commands that
    mutate data, and no new text or account access. */
@@ -580,14 +573,14 @@
 }
 
 /* The Studio board places the actual traffic plot alongside the incoming hero. */
-.shell.experience-shell.workspace-design[data-layout=studio] .home-dashboard .server-work :is(.work-overview-totals,.process-primary-stat,.process-speed) {
+.shell.experience-shell.workspace-design[data-layout=studio] .analytics-workspace .server-work :is(.work-overview-totals,.process-primary-stat,.process-speed) {
  background:var(--theme-soft);border-color:var(--theme-line);color:var(--theme-ink);
 }
-.shell.experience-shell.workspace-design[data-layout=studio] .home-dashboard .server-work :is(.market-process,.work-technical) {background:var(--theme-paper);border-color:var(--theme-line)}
-.shell.experience-shell.workspace-design[data-layout=studio] .home-dashboard .server-work :is(.work-overview-totals strong,.process-primary-stat strong,.process-speed strong,.process-mini-stats strong,.card-heading h3) {color:var(--theme-ink)}
-.shell.experience-shell.workspace-design[data-layout=studio] .home-dashboard .server-work :is(.work-overview-totals span,.process-primary-stat span,.process-mini-stats span,.process-speed span,.process-speed small,.work-observed,.card-heading p) {color:var(--theme-muted)}
-.shell.experience-shell.workspace-design[data-layout=studio] .home-dashboard .server-work :is(.process-negative-stat strong,.work-overview-totals>div:nth-child(3) strong) {color:var(--theme-ok)}
-.shell.experience-shell.workspace-design[data-layout=studio] .home-dashboard .server-work :is(.process-current,.work-technical>summary) {color:var(--theme-accent)}
+.shell.experience-shell.workspace-design[data-layout=studio] .analytics-workspace .server-work :is(.market-process,.work-technical) {background:var(--theme-paper);border-color:var(--theme-line)}
+.shell.experience-shell.workspace-design[data-layout=studio] .analytics-workspace .server-work :is(.work-overview-totals strong,.process-primary-stat strong,.process-speed strong,.process-mini-stats strong,.card-heading h3) {color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-layout=studio] .analytics-workspace .server-work :is(.work-overview-totals span,.process-primary-stat span,.process-mini-stats span,.process-speed span,.process-speed small,.work-observed,.card-heading p) {color:var(--theme-muted)}
+.shell.experience-shell.workspace-design[data-layout=studio] .analytics-workspace .server-work :is(.process-negative-stat strong,.work-overview-totals>div:nth-child(3) strong) {color:var(--theme-ok)}
+.shell.experience-shell.workspace-design[data-layout=studio] .analytics-workspace .server-work :is(.process-current,.work-technical>summary) {color:var(--theme-accent)}
 .shell.experience-shell.workspace-design .workspace-command-input input:focus {
  border:0;outline:none;box-shadow:none;
 }

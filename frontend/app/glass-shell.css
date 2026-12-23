@@ -158,3 +158,82 @@
   position:sticky;top:0;z-index:4;border-radius:12px;background:rgb(var(--rail-paper)/.88);
  }
 }
+
+/* The sliding pill owns selection. A separate frame is only meaningful for
+   keyboard focus; pointer hover/open use a surface tint, not a second border.
+   Keep the existing border widths, padding and pill geometry unchanged. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] {
+  &>.sidebar #workspace-navigation .workspace-nav-groups button {
+    border-color:transparent;border-radius:var(--rail-pill);outline:none;
+  }
+  &>.sidebar #workspace-navigation .workspace-nav-groups button:not(:focus-visible):not([aria-current=page]) {box-shadow:none}
+  &>.sidebar #workspace-navigation .workspace-nav-groups button:is(:hover,[aria-expanded=true]):not([aria-current=page]):not([data-current=true]:not([aria-expanded=true])) {
+    background:color-mix(in srgb,var(--theme-ink) 7%,transparent);
+  }
+  &>.sidebar :is(.profile-menu summary,.profile-options button,.sidebar-toggle):focus:not(:focus-visible),
+  & .glass-mobile-menu-trigger:focus:not(:focus-visible) {outline:none}
+  &>.sidebar #workspace-navigation .workspace-nav-groups button:focus-visible,
+  &>.sidebar :is(.profile-menu summary,.profile-options button,.sidebar-toggle):focus-visible,
+  & .glass-mobile-menu-trigger:focus-visible {
+    outline:2px solid var(--theme-focus);outline-offset:1px;
+  }
+  &>.sidebar .profile-menu summary:focus-visible {border-radius:10px}
+  &>.sidebar[data-input-mode=pointer] #workspace-navigation .workspace-nav-groups button:focus,
+  &>.sidebar[data-input-mode=pointer] :is(.profile-menu summary,.profile-options button,.sidebar-toggle):focus {outline:none}
+}
+@media(forced-colors:active){
+  .shell[data-glass-theme]>.sidebar #workspace-navigation .workspace-nav-groups button[aria-current=page] {border-color:Highlight;text-decoration:underline}
+}
+
+/* Short desktop windows: remove excess vertical whitespace first.
+   Long expanded groups still scroll inside the rail; every item remains reachable. */
+@media(min-width:901px) and (max-height:840px) {
+  .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio]>.sidebar {
+    padding-block:10px;
+    & .sidebar-brand-row {margin-top:0}
+    & .studio-rail-command {margin-top:2px;min-height:24px}
+    & .market-switcher {margin-top:4px;gap:2px}
+    & .market-switcher button {min-height:32px;padding-block:2px}
+    & .market-switcher .nav-label,& .workbench-nav-caption {margin-block:4px}
+    & .workbench-navigation {margin-top:7px}
+    & .workbench-navigation .workspace-nav-links {gap:2px}
+    & .workbench-navigation .workspace-nav-groups button {min-height:32px}
+    & .workbench-navigation .workspace-nav-group+.workspace-nav-group {margin-top:3px;padding-top:2px}
+    & .glass-rail-lights.interlude {min-height:12px;flex-basis:12px}
+    & .profile-menu {padding-top:2px}
+  }
+}
+@media(max-width:900px){
+ .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio]>.sidebar[data-drawer-open=true] .profile-menu[open]>.profile-options {
+   position:absolute;inset:auto 0 calc(100% - 1px);width:auto;max-height:min(42dvh,240px);
+   visibility:visible;overflow:auto;overscroll-behavior:contain;
+ }
+}
+
+/* Real publication settings drive the rail light, independently of API
+   connectivity. Do not infer publication permission for employee accounts. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar .market-switcher {
+ --publish-stop:#e05c67;--publish-run:#36b27d;--publish-pause:#d7a24b;--publish-unknown:#8a8b8e;
+ --publish-stop-ink:#9c2534;
+ & .market-publication-light {flex:none;margin-inline-start:auto;width:8px;height:8px;border-radius:50%;background:var(--publish-unknown);color:var(--publish-unknown)}
+ & .market-publication-light[data-publication-state=enabled] {background:var(--publish-run);color:var(--publish-run);box-shadow:0 0 7px currentColor}
+ & .market-publication-light[data-publication-state=disabled] {background:var(--publish-stop);color:var(--publish-stop);box-shadow:0 0 7px currentColor}
+ & .market-publication-light[data-publication-state=paused] {background:var(--publish-pause);color:var(--publish-pause);box-shadow:0 0 7px currentColor}
+ & button .market-copy .market-publication.enabled {color:var(--theme-ok)}
+ & button .market-copy .market-publication.disabled {color:var(--publish-stop-ink)}
+ & button .market-copy .market-publication.paused {color:var(--theme-warn)}
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .sidebar .market-switcher {--publish-stop-ink:#ffacb4}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar.is-collapsed .market-switcher .market-publication-light {position:absolute;inset:auto 2px 3px auto;margin:0;width:6px;height:6px}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar.is-collapsed .market-switcher button {position:relative}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme]>.sidebar .studio-rail-command {
+ border-radius:999px;border:1px solid transparent;box-shadow:none;
+ & kbd {background:transparent;color:var(--theme-muted);border-color:var(--theme-line);border-radius:8px}
+ &:hover {background:color-mix(in srgb,var(--theme-ink) 7%,transparent);border-color:transparent}
+ &:focus:not(:focus-visible) {outline:none}
+ &:focus-visible {outline:2px solid var(--theme-focus);outline-offset:1px}
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme]>.sidebar[data-input-mode=pointer] .studio-rail-command:focus {outline:none}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .sidebar {
+ --soon-ink:#c8f3d9;--soon-bg:#254936;--soon-border:#609578;--soon-dot:#79e0ad;
+}

@@ -51,6 +51,17 @@ export default function AppSidebar({user,stores,page,nav,pending,unread,busy,log
   const rail=useRef<HTMLElement>(null);
   const [mobileOpen,setMobileOpen]=useState(false);
   useEffect(()=>{
+    const panel=rail.current;
+    if(!glassTheme||!panel)return;
+    // Chromium can retain :focus-visible when clicking an already focused item.
+    // Track intent before native focus changes, without handling the event.
+    const pointer=()=>{panel.dataset.inputMode='pointer'};
+    const keyboard=(e:KeyboardEvent)=>{if(!e.metaKey&&!e.ctrlKey&&!e.altKey)panel.dataset.inputMode='keyboard'};
+    document.addEventListener('pointerdown',pointer,{capture:true,passive:true});
+    document.addEventListener('keydown',keyboard,true);
+    return ()=>{document.removeEventListener('pointerdown',pointer,true);document.removeEventListener('keydown',keyboard,true);delete panel.dataset.inputMode};
+  },[Boolean(glassTheme)]);
+  useEffect(()=>{
     if(!glassTheme)return;
     const mq=window.matchMedia('(max-width:900px)');
     const visibility=()=>{if(rail.current)rail.current.dataset.pageHidden=String(document.hidden)};
@@ -91,6 +102,13 @@ export default function AppSidebar({user,stores,page,nav,pending,unread,busy,log
   function placeProfilePanel(){
     const anchor=profileTrigger.current,panel=profilePanel.current;
     if(!anchor||!panel||!profile.current?.open)return;
+    if(rail.current?.dataset.drawerOpen==='true'){
+      // In the drawer the sticky account row is the containing block. Use its
+      // local coordinates rather than viewport offsets inside a scrolling rail.
+      profile.current.dataset.placement='above';
+      for(const prop of ['left','top','width','max-height','visibility'])panel.style.removeProperty(prop);
+      return;
+    }
     const rect=anchor.getBoundingClientRect(),edge=8;
     const compact=anchor.closest('.sidebar')?.classList.contains('is-collapsed')&&rect.width<132;
     const width=Math.min(compact?232:Math.max(rect.width,132),window.innerWidth-edge*2);

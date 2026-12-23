@@ -76,6 +76,8 @@ import './glass-dashboard.css';
 import './glass-preferences.css';
 import StudioChatCanvas from './StudioChatCanvas';
 import './penalty-artifacts.css';
+import './glass-disclosures.css';
+import './glass-selection.css';
 import ScopeField from './ScopeField';
 import AccessEditor from './AccessEditor';
 import {publicationModeText,permissionLabel,scopeLabel} from './presentation.mjs';
@@ -748,13 +750,13 @@ export default function App() {
           owner={currentUser.role==='owner'} feedScope={currentUser.id+':'+currentUser.role}
           onApproval={()=>setApprovalOpen(true)} onHistory={()=>setPage('История действий')}
           onOpenStore={(id,kind,answered)=>openHomeList(id,kind,answered?'answered':'all')}/>
-        <OperationsCenter key={currentUser.role==='owner'?'all':stores.active} onAttention={busy?undefined:(id)=>openHomeList(id,'reviews','attention')} refreshToken={homeChartRefresh} allMarkets={currentUser.role==='owner'} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
       </section>}
 
       {page === 'Сторнирование штрафов' && (currentUser.role==='owner'&&activeStore.provider==='wb'&&activeStore.id?<PenaltyArtifacts key={activeStore.id} storeId={activeStore.id} storeName={activeStore.name}/>:<section className="card"><h1>Сторнирование штрафов</h1><p>Для подготовки финансовых документов выберите магазин Wildberries. Раздел доступен владельцу.</p></section>)}
 
       {page === 'Аналитика' && <section className="home-analytics analytics-workspace" id="store-analytics">
         <StoreControl storeId={stores.active||''} name={activeStore.name||marketName} days={overviewDays} onOpen={(kind,id)=>openCatalogList(kind,id,true)}/>
+        <OperationsCenter key={currentUser.role==='owner'?'all':stores.active} onAttention={busy?undefined:(id)=>openHomeList(id,'reviews','attention')} refreshToken={homeChartRefresh} allMarkets={currentUser.role==='owner'} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
         <MarketplaceOverview overview={marketOverview as any} days={overviewDays} activeId={stores.active} busy={busy||sectionLoading} onPeriod={(days)=>run(()=>setMarketPeriod(days))} onSelect={(id)=>run(()=>selectStore(id))}/>
         <AnalyticsStoreSummary name={activeStore.name||marketName} stats={stats} quality={quality} days={overviewDays} storeId={stores.active||''} onOpenQueue={openAnalyticsQueue}/>
         <ProductFeedbackInsights key={"feedback:"+stores.active} storeId={stores.active} stats={stats.period_days===overviewDays?stats:{period_days:overviewDays}} onAttention={openAttention} onReviews={(product,negative)=>{setListScope(null);viewPreferences.current.scroll={...(viewPreferences.current.scroll||{}),'Отзывы':0};const filters=negativeProductFilters(product,overviewDays);if(!negative)filters.ratings=[];setShowReviewComplaints(false);setReviewFilters(filters);setFilter('all');setQuery('');setSelected([]);setPage('Отзывы');}}/>

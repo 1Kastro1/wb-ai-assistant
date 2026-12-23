@@ -33,7 +33,7 @@ test('coming-soon marker pulses without layout changes and supports compact and 
  const css=read('penalty-artifacts.css');
  assert.match(css,/\.nav-coming-soon\{[^}]*flex:0 0 auto[^}]*width:auto[^}]*min-width:max-content[^}]*white-space:nowrap/);
  assert.match(css,/\.nav-coming-soon\{[^}]*color:var\(--soon-ink,#c8f3d9\);background:var\(--soon-bg,#254936\)/);
- assert.match(css,/\.nav-coming-soon::after\{[^}]*animation:nav-soon-ring 1s ease-out 1/);
+ assert.match(css,/\.nav-coming-soon::after\{[^}]*animation:nav-soon-ring 3s ease-in-out infinite/);
  assert.match(css,/\.nav-coming-soon>span\{[^}]*animation:none/);
  assert.match(css,/@media\(min-width:901px\)\{[\s\S]*?\.sidebar\.is-collapsed nav button\[data-coming-soon\] \.nav-coming-soon\{[\s\S]*?position:absolute;top:6px;right:5px/);
  assert.match(css,/html\[data-motion=off\][^\n]*\.nav-coming-soon::after,\n[^\n]*\.nav-coming-soon>span\{animation:none\}/);

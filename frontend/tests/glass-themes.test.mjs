@@ -27,3 +27,20 @@ test('glass effects are presentation only, with limited rendering and reduced-mo
  assert.match(sculpture,/webglcontextlost/);
  assert.doesNotMatch(sculpture,/\b(fetch|api)\s*\(/);
 });
+
+test('only the three available theme previews are styled and selected navigation is scoped',()=>{
+ const old=read('appearance-presets.css'),selection=read('glass-selection.css'),shell=read('glass-shell.css');
+ assert.doesNotMatch(old,/appearance-choice\[data-preview=(?:lavender|mint|graphite|studio)\]/);
+ assert.match(selection,/\.review-answer-tabs/);
+ assert.match(selection,/\.workbench-row\[data-current=true\]/);
+ assert.match(selection,/border-radius:999px/);
+ assert.match(shell,/data-input-mode=pointer/);
+});
+
+test('active store has a theme-aware perimeter independent of publication status',()=>{
+ const css=read('glass-selection.css'),switcher=read('MarketplaceSwitcher.tsx');
+ assert.match(css,/\.market-switcher > button\.active\[aria-current=page\]/);
+ assert.match(css,/border-color:color-mix\(in srgb,var\(--theme-accent\) 62%,var\(--selection-edge\)\)/);
+ assert.match(switcher,/aria-current=\{/);
+ assert.match(switcher,/market-publication-light/);
+});
