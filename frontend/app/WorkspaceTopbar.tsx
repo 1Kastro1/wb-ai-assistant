@@ -12,7 +12,7 @@ type Props={
  notifications?:Row;stores?:Row[];notificationError?:string;
  reviewTools?:{storePicker:ReactNode;sectionPicker:ReactNode;search?:ReactNode;state?:ReactNode;logout:()=>void;loggingOut:boolean};
  reviewSections?:{complaints:boolean;onChange:(complaints:boolean)=>void};
- onAppearance?:()=>void;
+ onAppearance?:()=>void;onCommand?:()=>void;
  onTeam:()=>void;onApproval:()=>void;onNotifications:()=>void;onPreview?:()=>void;
 };
 export function NotificationPreview({data={},stores=[],error='',onOpen,onClose,id}:{data?:Row;stores?:Row[];error?:string;onOpen:()=>void;onClose:()=>void;id:string}){
@@ -34,7 +34,7 @@ export function NotificationPreview({data={},stores=[],error='',onOpen,onClose,i
 }
 const marketplaceBrand:Record<string,{mark:string;name:string}>={wb:{mark:'W',name:'Wildberries'},ozon:{mark:'O',name:'Ozon'},yandex:{mark:'Я',name:'Яндекс Маркет'}};
 
-export default function WorkspaceTopbar({page,activeStore,approver,requestCount,registrationError,pending,assistantEnabled,busy,unread,testMode,safeMode,modeKnown,realPublishEnabled,notifications,stores,notificationError,reviewSections,reviewTools,onAppearance,onTeam,onApproval,onNotifications,onPreview}:Props){
+export default function WorkspaceTopbar({page,activeStore,approver,requestCount,registrationError,pending,assistantEnabled,busy,unread,testMode,safeMode,modeKnown,realPublishEnabled,notifications,stores,notificationError,reviewSections,reviewTools,onAppearance,onCommand,onTeam,onApproval,onNotifications,onPreview}:Props){
  const [open,setOpen]=useState(false),[pointerOpen,setPointerOpen]=useState(false),id=useId();
  const mode=publicationBadge({known:modeKnown===true,testMode,safeMode,realPublishEnabled:realPublishEnabled===true});
  const selectedStore=stores?.find(store=>store.id===activeStore);
@@ -78,8 +78,9 @@ export default function WorkspaceTopbar({page,activeStore,approver,requestCount,
    {reviews&&reviewTools?<span className={'pill publication-mode compact-review-mode is-'+mode.tone} role="status">{mode.label}</span>:statusControls}
    {reviews&&reviewTools&&<details className="review-tools-menu" ref={reviewMenu} onToggle={event=>{if(event.currentTarget.open)setOpen(false)}} onKeyDown={event=>{if(event.key==='Escape'&&event.currentTarget.open){event.preventDefault();event.stopPropagation();event.currentTarget.open=false;reviewMenuToggle.current?.focus();}}}>
     <summary ref={event=>{reviewMenuToggle.current=event}} aria-label="Статусы и действия" title="Статусы и действия"><span aria-hidden="true">···</span></summary>
-    <div className="review-tools-menu-panel" onClick={event=>{if((event.target as HTMLElement).closest('.approval-button')&&reviewMenu.current)reviewMenu.current.open=false}}>{statusControls}{reviewTools.state}{onAppearance&&<button type="button" className="appearance-menu-action" onClick={()=>{if(reviewMenu.current)reviewMenuToggle.current?.focus();onAppearance();if(reviewMenu.current)reviewMenu.current.open=false}}><AppIcon name="Настройки"/>Оформление</button>}<button type="button" className="compact-review-logout" disabled={reviewTools.loggingOut} onClick={reviewTools.logout}><AppIcon name="logout"/>{reviewTools.loggingOut?'Выходим…':'Выйти из аккаунта'}</button></div>
+    <div className="review-tools-menu-panel" onClick={event=>{if((event.target as HTMLElement).closest('.approval-button')&&reviewMenu.current)reviewMenu.current.open=false}}>{statusControls}{reviewTools.state}{onCommand&&<button type="button" className="appearance-menu-action workspace-command-trigger" onClick={()=>{reviewMenuToggle.current?.focus();onCommand();if(reviewMenu.current)reviewMenu.current.open=false}}><AppIcon name="search"/>Быстрый переход</button>}{onAppearance&&<button type="button" className="appearance-menu-action" onClick={()=>{if(reviewMenu.current)reviewMenuToggle.current?.focus();onAppearance();if(reviewMenu.current)reviewMenu.current.open=false}}><AppIcon name="Настройки"/>Оформление</button>}<button type="button" className="compact-review-logout" disabled={reviewTools.loggingOut} onClick={reviewTools.logout}><AppIcon name="logout"/>{reviewTools.loggingOut?'Выходим…':'Выйти из аккаунта'}</button></div>
    </details>}
+   {onCommand&&!(reviews&&reviewTools)&&<button type="button" className="workspace-command-trigger" aria-label="Быстрый переход" onClick={onCommand}><AppIcon name="search"/><span>Перейти…</span><kbd>Ctrl K</kbd></button>}
    {onAppearance&&!(reviews&&reviewTools)&&<button type="button" className="appearance-quick-action" title="Оформление" aria-label="Оформление" onClick={onAppearance}><AppIcon name="Настройки"/></button>}
    <button ref={trigger} type="button" className="notification-button" aria-label={'Уведомления: '+unread+' непрочитанных'} aria-expanded={open} aria-haspopup="dialog" aria-controls={open?id:undefined} onClick={event=>{setOpen(value=>!value);if(!open){if(reviewMenu.current)reviewMenu.current.open=false;setPointerOpen(event.detail>0);onPreview?.()}}}><AppIcon name="Уведомления"/>{unread>0&&<span className="notification-bell-count">{unread>99?'99+':unread}</span>}</button>
   </div>

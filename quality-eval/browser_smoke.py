@@ -62,7 +62,7 @@ def check_appearance(page, nav, output):
         item=page.locator(selector).first
         expect(item).to_be_visible()
         assert item.evaluate(contrast)>=4.5, (selector,item.evaluate(contrast))
-    for theme in ('current','lavender','mint','graphite'):
+    for theme in ('current','lavender','mint','graphite','studio'):
         page.locator('.appearance-quick-action').click()
         page.locator(f'input[name=workspace-appearance][value={theme}]').check()
         page.get_by_role('button',name='Готово').click()
@@ -74,6 +74,8 @@ def check_appearance(page, nav, output):
         assert page.evaluate(geometry)==before, f'{theme}: opening account moved the layout'
         readable('.profile-options button')
         readable('.profile-options p')
+        seam=page.evaluate("()=>{let a=document.querySelector('.profile-menu summary').getBoundingClientRect(),b=document.querySelector('.profile-options').getBoundingClientRect();return [Math.abs(a.x-b.x),Math.abs(a.width-b.width),Math.abs(a.bottom-b.top)]}")
+        assert max(seam)<=2, (theme,seam)
         logout.hover()
         readable('.profile-options button')
         page.screenshot(path=str(output / f'account-{theme}-1920x1080.png'),animations='disabled')
@@ -93,6 +95,9 @@ def check_appearance(page, nav, output):
         open_section(nav,'Библиотека ответов')
         expect(page.locator('.body')).to_have_attribute('data-section','Библиотека ответов')
         readable('.library-tabs button[aria-pressed=false]')
+        open_section(nav,'Аналитика')
+        expect(page.locator('.body')).to_have_attribute('data-section','Аналитика')
+        readable('.nav-coming-soon')
         open_section(nav,'Ассистент')
         expect(page.locator('.body')).to_have_attribute('data-section','Ассистент')
         # The condensed rail must stay condensed when the account opens.
@@ -112,7 +117,37 @@ def check_appearance(page, nav, output):
         readable('.sidebar-mobile-logout')
         assert page.evaluate('document.documentElement.scrollWidth-window.innerWidth')<=2
         page.screenshot(path=str(output / f'account-{theme}-390x844.png'),animations='disabled')
+        # Compact review toolbar: keyboard access and focus restoration.
+        nav.get_by_role('combobox',name='Выбрать раздел приложения').select_option('Отзывы')
+        expect(page.locator('.body')).to_have_attribute('data-section','Отзывы')
+        tools=page.get_by_label('Статусы и действия')
+        tools.focus()
+        tools.press('Enter')
+        appearance=page.locator('.review-tools-menu-panel .appearance-menu-action').filter(has_text='Оформление')
+        expect(appearance).to_be_visible()
+        appearance.press('Enter')
+        expect(page.locator('.appearance-dialog')).to_be_visible()
+        page.keyboard.press('Escape')
+        expect(page.locator('.appearance-dialog')).not_to_be_visible()
+        expect(tools).to_be_focused()
+        assert page.evaluate('document.documentElement.scrollWidth-window.innerWidth')<=2
+        page.locator('.review-mobile-section select').select_option('Ассистент')
+        expect(page.locator('.body')).to_have_attribute('data-section','Ассистент')
         page.set_viewport_size({'width':1920,'height':1080})
+        if theme=='studio':
+            page.keyboard.press('Control+k')
+            palette=page.locator('.workspace-command')
+            expect(palette).to_be_visible()
+            field=palette.get_by_role('searchbox',name='Найти раздел')
+            field.fill('Аналитика')
+            field.press('Enter')
+            expect(palette).not_to_be_visible()
+            expect(page.locator('.body')).to_have_attribute('data-section','Аналитика')
+            page.keyboard.press('Control+k')
+            expect(palette).to_be_visible()
+            palette.get_by_role('searchbox').fill('Ассистент')
+            palette.get_by_role('searchbox').press('Enter')
+            expect(page.locator('.body')).to_have_attribute('data-section','Ассистент')
     # Avoid affecting the existing smoke screenshots and future tests.
     page.locator('.appearance-quick-action').click()
     page.locator('input[name=workspace-appearance][value=current]').check()

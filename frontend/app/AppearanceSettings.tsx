@@ -6,6 +6,7 @@ const presets=[
  {id:'lavender',title:'Лаванда',description:'Светлая боковая панель и акцент на сводке.'},
  {id:'mint',title:'Мята',description:'Горизонтальная навигация и больше места для работы.'},
  {id:'graphite',title:'Графит',description:'Тёмный интерфейс. В отзывах редактор слева, очередь справа.'},
+ {id:'studio',title:'Студия',description:'Спокойное рабочее пространство, панель показателей и быстрый переход между разделами.'},
 ] as const;
 type Appearance=typeof presets[number]['id'];
 const valid=(value:unknown):Appearance=>presets.find(p=>p.id===value)?.id??'current';

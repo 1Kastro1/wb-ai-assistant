@@ -18,7 +18,7 @@
   --theme-nav:#15181d;--theme-nav-hover:#252d27;--theme-nav-active:#2a3926;
   --theme-ok:#a8e7c7;--theme-ok-bg:#213d30;--theme-warn:#f3be80;--theme-warn-bg:#3c2f24;
 }
-.shell.experience-shell.workspace-design:is([data-appearance=lavender],[data-appearance=mint],[data-appearance=graphite]) {
+.shell.experience-shell.workspace-design:is([data-appearance=lavender],[data-appearance=mint],[data-appearance=graphite],[data-appearance=studio]) {
  --exp-bg:var(--theme-bg);--exp-surface:var(--theme-paper);--exp-text:var(--theme-ink);--exp-muted:var(--theme-muted);
  --exp-border:var(--theme-line);--exp-purple:var(--theme-accent);--exp-purple-soft:var(--theme-soft);--exp-green:var(--theme-ok);
  --exp-amber:var(--theme-warn);--workspace-focus:var(--theme-focus);
@@ -368,4 +368,274 @@
    the account trigger must already be in its final position on the next click. */
 .shell.experience-shell.workspace-design>.sidebar {
  transition-property:background-color,border-color;
+}
+
+/* Attached account drawer: it shares the trigger material and seam, but is
+   still positioned in the viewport. No movement of any adjacent control. */
+.shell.experience-shell.workspace-design .sidebar {
+ --profile-surface:#1b3554;--profile-ink:#f7faff;--profile-muted:#b5c5db;--profile-line:#365473;--profile-hover:#294767;
+}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .sidebar {
+ --profile-surface:var(--theme-paper);--profile-ink:var(--theme-ink);--profile-muted:var(--theme-muted);--profile-line:var(--theme-line);--profile-hover:var(--theme-nav-hover);
+}
+.shell.experience-shell.workspace-design .sidebar .profile-menu[open] {z-index:31}
+.shell.experience-shell.workspace-design .sidebar .profile-menu[open]>summary {
+ background:var(--profile-surface);border-color:var(--profile-line);color:var(--profile-ink);
+}
+.shell.experience-shell.workspace-design .sidebar .profile-menu[open][data-placement=below]>summary {border-radius:9px 9px 0 0}
+.shell.experience-shell.workspace-design .sidebar .profile-menu[open][data-placement=above]>summary {border-radius:0 0 9px 9px}
+.shell.experience-shell.workspace-design .sidebar .profile-menu[open][data-placement=side]>summary {border-radius:9px 0 0 9px}
+.shell.experience-shell.workspace-design .sidebar .profile-menu .profile-options {
+ background:var(--profile-surface);color:var(--profile-ink);border-color:var(--profile-line);
+ box-shadow:0 8px 18px #131c2d22;
+}
+.shell.experience-shell.workspace-design .sidebar .profile-menu[data-placement=below] .profile-options {border-radius:0 0 10px 10px;transform-origin:top center}
+.shell.experience-shell.workspace-design .sidebar .profile-menu[data-placement=above] .profile-options {border-radius:10px 10px 0 0;transform-origin:bottom center}
+.shell.experience-shell.workspace-design .sidebar .profile-menu[data-placement=side] .profile-options {border-radius:0 10px 10px 10px;transform-origin:left top}
+.shell.experience-shell.workspace-design .sidebar .profile-menu .profile-options p {color:var(--profile-muted)}
+.shell.experience-shell.workspace-design .sidebar .profile-menu .profile-options button {
+ background:var(--profile-surface);border-color:var(--profile-line);color:var(--profile-ink);
+}
+.shell.experience-shell.workspace-design .sidebar .profile-menu .profile-options button:not(:disabled):hover {
+ background:var(--profile-hover);color:var(--profile-ink);border-color:var(--profile-line);
+}
+@media (prefers-reduced-motion:no-preference) {
+ .shell.experience-shell.workspace-design .sidebar .profile-menu[open][data-pointer=true] .profile-options {
+   animation:profile-fold-in 130ms cubic-bezier(.23,1,.32,1) both;
+ }
+ @keyframes profile-fold-in {from {opacity:.78} to {opacity:1}}
+}
+
+
+/* The Studio direction: editorial, warm-neutral surfaces, charcoal focus and
+   real operational metrics. All five layouts continue to use existing data. */
+.shell.experience-shell.workspace-design[data-appearance=studio] {
+ --theme-ink:#25302e;--theme-muted:#54615c;--theme-bg:#e9ebe5;--theme-paper:#fcfcf7;
+ --theme-line:#d4d9d1;--theme-soft:#edf0e9;--theme-accent:#324c42;--theme-on:#fff;--theme-focus:#305f4c;
+ --theme-nav:#f8f9f4;--theme-nav-hover:#e3e8df;--theme-nav-active:#263832;--theme-nav-active-ink:#f8fbf8;
+ --theme-ok:#236249;--theme-ok-bg:#dfece4;--theme-warn:#825116;--theme-warn-bg:#f8edd9;
+ --studio-dark:#263832;--studio-dark-muted:#d1dfd5;
+ --exp-shadow:none;
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .brand-mark rect {fill:#324c42}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .brand-mark circle {stroke:#324c42}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar nav button.active::before {display:none}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-switcher button.active {box-shadow:none;background:var(--theme-nav-active);color:var(--theme-nav-active-ink);border-color:var(--theme-accent)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-switcher button.active :is(.market-copy b,.market-copy small) {color:var(--theme-nav-active-ink)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-switcher button.active .market-publication.enabled {color:#bce5cc}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-switcher button.active .market-publication.paused {color:#f3d9a1}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .market-switcher button.active:not(:disabled):hover,
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar nav button.active:not(:disabled):hover {background:#324c42;color:white}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar :is(nav button,.market-switcher button,.profile-menu summary) {border-radius:10px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .profile-menu summary {border-radius:10px}
+@media(min-width:1000px){
+ .shell.experience-shell.workspace-design[data-appearance=studio] {--sidebar-width:260px;gap:0;align-items:start}
+ .shell.experience-shell.workspace-design[data-appearance=studio]:has(>.sidebar.is-collapsed) {--sidebar-width:86px}
+ .shell.experience-shell.workspace-design[data-appearance=studio]>.sidebar {
+  top:12px;width:calc(100% - 12px);height:calc(100dvh - 24px);margin:12px 0 12px 12px;
+  padding:15px 11px;border:1px solid var(--theme-line);border-radius:18px;background:var(--theme-nav);
+ }
+ .shell.experience-shell.workspace-design[data-appearance=studio]>.sidebar.is-collapsed {padding-inline:6px}
+ .shell.experience-shell.workspace-design[data-appearance=studio]>.main>header.experience-topbar {
+  width:auto;margin:12px 12px 0;border:1px solid var(--theme-line);border-radius:15px;padding-inline:16px;
+ }
+ .shell.experience-shell.workspace-design[data-appearance=studio]>.main>.body {padding:18px 22px 40px}
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .workspace-section-guide {background:transparent;border:0;border-bottom:1px solid var(--theme-line);border-radius:0;padding:5px 0;margin-bottom:12px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .workspace-section-guide .workspace-section-icon {background:var(--theme-soft);border-radius:9px;color:var(--theme-accent)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body h1 {font-size:clamp(22px,2vw,30px);letter-spacing:-.03em;font-weight:650}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body .eyebrow {color:var(--theme-muted);letter-spacing:.03em}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body :is(.card,.metric,.home-incoming,.context-panel,.chat,.workbench-inbox,.workbench-detail) {border-radius:16px;box-shadow:none}
+.shell.experience-shell.workspace-design[data-appearance=studio] .experience-topbar .workspace-command-trigger {color:var(--theme-ink);background:var(--theme-soft);border:1px solid var(--theme-line);white-space:nowrap;min-height:36px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .workspace-command-trigger svg {width:16px;height:16px;flex:none}
+.shell.experience-shell.workspace-design[data-appearance=studio] .workspace-command-trigger kbd {font:inherit;font-size:.7rem;border:1px solid var(--theme-line);border-radius:5px;background:var(--theme-paper);padding:2px 4px;color:var(--theme-muted)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .experience-topbar .workspace-command-trigger:not(:disabled):hover {border-color:var(--theme-accent);background:var(--theme-nav-hover)}
+@media(max-width:650px){.shell.experience-shell.workspace-design[data-appearance=studio] .workspace-command-trigger kbd {display:none}}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .context-panel {background:var(--theme-paper);border-color:var(--theme-line);color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome {text-align:left;max-width:680px;margin-inline:auto;padding:36px 16px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome h2 {font-size:1.75rem;color:var(--theme-ink);letter-spacing:-.025em;margin-bottom:10px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome .spark {margin:0 0 14px;background:var(--theme-soft);color:var(--theme-accent);border:1px solid var(--theme-line);box-shadow:none;animation:none}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome .suggestions {max-width:none;gap:8px;margin-inline:0}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome .private-note {text-align:left;color:var(--theme-muted)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .composer {border-color:var(--theme-line);box-shadow:0 6px 20px #2638320d;background:var(--theme-paper)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .context-note {background:var(--theme-soft);border-color:var(--theme-line);color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .workbench-row[data-current=true] {box-shadow:none;background:var(--theme-soft);border-color:var(--theme-accent)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .workbench-row[data-current=true] .workbench-open-review {color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body .primary:not(:disabled):hover {background:var(--theme-accent);color:var(--theme-on);filter:brightness(.91)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body :is(.feedback-search,.feedback-filter-panel,.feedback-manual[open],.automation-details>div,.feedback-selection) {background:var(--theme-paper);color:var(--theme-ink);border-color:var(--theme-line)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body .feedback-selection>span {color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body :is(.notification-card,.settings-header,.settings-navigation,.toolbar,.rule-card,.library-answer,.product-drawer,.dialog,.review-filter-dialog) {background:var(--theme-paper);border-color:var(--theme-line);color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body :is(.product-table th,.product-table tr:hover td,.empty,.segmented) {background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body :is(.question-view-tabs,.notification-tabs,.library-tabs,.rule-kind-tabs,.penalty-section-switch,.analytics-period,.segmented,.complaint-section-tabs) button:is([aria-pressed=true],[aria-selected=true],[aria-current=page],.active,.selected) {background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body .question-view-tabs button.selected b {color:inherit}
+
+/* Actual home metrics, not invented chart or decoration. */
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) :is(.home-dashboard,.home-incoming) {
+ --home-text:var(--theme-ink);--home-muted:var(--theme-muted);--home-rule:var(--theme-line);--home-surface:var(--theme-paper);--home-subtle:var(--theme-soft);
+ --home-accent:var(--theme-accent);--home-accent-bg:var(--theme-soft);
+ --home-review:var(--theme-accent);--home-question:var(--theme-ok);
+}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .home-incoming {--home-question:#83cfd2}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .home-incoming :is(.incoming-tooltip,.incoming-market,.incoming-loading) {background:var(--home-subtle);color:var(--home-text)}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .home-incoming .incoming-marker {fill:var(--home-surface)}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .home-incoming .incoming-grid {stroke:var(--home-rule)}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .home-incoming .incoming-area {fill:var(--home-subtle)}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .home-incoming :is(.incoming-periods,.incoming-modes) button:not(:disabled):hover {
+ background:var(--home-surface);color:var(--home-text);
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-overview {padding:10px 2px 13px;border:0;margin:0 0 8px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-overview h1 {font-size:1.9rem;font-weight:620;letter-spacing:-.03em}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing {gap:10px;margin-bottom:12px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing-card {padding:16px;border-radius:16px;background:var(--theme-paper)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing-card:first-child {
+ --home-text:#f8fbf8;--home-muted:var(--studio-dark-muted);--home-accent:#c7e4d4;background:var(--studio-dark);border-color:var(--studio-dark);
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing-card:first-child .home-briefing-value {font-size:2.4rem;font-weight:600;line-height:1.08}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing-card:first-child h2 {color:var(--home-text)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-briefing-card:first-child :is(p,small) {color:var(--home-muted)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-incoming {padding:16px;border-radius:16px;background:var(--theme-paper);border-color:var(--theme-line)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-work-feed {background:var(--theme-soft);border-radius:12px;padding:14px}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-incoming :is(.incoming-periods,.incoming-modes) button[aria-pressed=true] {
+ background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent);
+}
+@media(min-width:1200px){
+ .shell.experience-shell.workspace-design[data-appearance=studio] .home-briefing {grid-template-columns:1.5fr 1fr 1fr}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .home-briefing-card {min-height:124px}
+}
+
+/* Controls inherit paired theme colours instead of old lavender effects. */
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) :is(.filter-chip,.selection-toolbar.has-selection,.filter-options label:has(input:checked)) {
+ color:var(--theme-ink);background:var(--theme-soft);border-color:var(--theme-line);box-shadow:none;
+}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .selection-toolbar.has-selection .selection-count {color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .filter-chip:not(:disabled):hover {color:var(--theme-ink);background:var(--theme-nav-hover);border-color:var(--theme-accent)}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .filter-options label:has(input:checked) {outline:1px solid var(--theme-accent)}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .generation-steps li[data-state=active] {color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .generation-steps li[data-state=active]:before {background:var(--theme-accent)}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .generation-steps li[data-state=done] {color:var(--theme-ok)}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .generation-steps li[data-state=done]:before {background:var(--theme-ok)}
+@media(prefers-reduced-motion:no-preference) and (hover:hover) {
+ .shell.experience-shell.workspace-design[data-appearance=studio] :is(.sidebar nav button,.experience-topbar button,.body .primary,.body .action-button) {
+  transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,scale 110ms cubic-bezier(.23,1,.32,1);
+ }
+ .shell.experience-shell.workspace-design[data-appearance=studio] :is(.sidebar nav button,.experience-topbar button,.body .primary,.body .action-button):not(:disabled):active {scale:.98}
+}
+.appearance-choice[data-preview=studio] .appearance-miniature {background:#e2e7df;--tile-accent:#324c42;--tile-side:#fcfcf7;--tile-paper:#f8f9f4;gap:5px}
+.appearance-choice[data-preview=studio] .appearance-miniature>span {grid-template-columns:1.5fr 1fr}
+.appearance-choice[data-preview=studio] .appearance-miniature>span>i:first-child {grid-column:1/2;grid-row:auto}
+
+/* Native dialog and local-only quick navigation. No HTTP, no commands that
+   mutate data, and no new text or account access. */
+.workspace-command {
+ color-scheme:light;width:min(500px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;
+ background:#fcfcf7;color:#25302e;border:1px solid #d4d9d1;border-radius:18px;box-shadow:0 18px 50px #192c2940;
+}
+.workspace-command::backdrop {background:#1b292766}
+.workspace-command-content {padding:16px;display:grid;gap:10px}
+.workspace-command header {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.workspace-command h2 {font-size:1.1rem;margin:0;font-weight:650;color:#25302e}
+.workspace-command header button {display:grid;place-items:center;min-height:36px;min-width:36px;padding:6px;background:#edf0e9;color:#25302e;border:1px solid #d4d9d1}
+.workspace-command-input {display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid #b7c8bd;border-radius:10px;background:white;color:#324c42;margin:0}
+.workspace-command-input:focus-within {outline:2px solid #305f4c;outline-offset:2px}
+.workspace-command-input input {border:none;background:none;min-height:36px;padding:4px;box-shadow:none;color:#25302e;margin:0}
+.workspace-command-input input:focus {box-shadow:none;outline:none}
+.workspace-command-options {display:grid;gap:4px;max-height:min(350px,48dvh);overflow:auto;padding:3px}
+.workspace-command-options button {display:flex;align-items:center;gap:10px;min-height:42px;width:100%;padding:8px 10px;border:1px solid transparent;background:transparent;color:#25302e;text-align:left;border-radius:9px;white-space:normal}
+.workspace-command-options button>span:first-of-type {flex:1}
+.workspace-command-options button[data-highlighted=true] {background:#e3e8df;border-color:#bac8bd}
+.workspace-command-options button:focus-visible {outline:2px solid #305f4c;outline-offset:1px}
+.workspace-command-options .workspace-command-current {font-size:.73rem;color:#54615c}
+.workspace-command-options svg {width:18px;height:18px;flex:none}
+.workspace-command-options p {margin:10px;color:#54615c}
+.workspace-command footer {display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;color:#54615c;font-size:.75rem}
+.workspace-command kbd {font:inherit;border:1px solid #d4d9d1;border-radius:4px;background:#f4f6ef;color:#25302e;padding:2px 4px}
+
+/* Marker pass: distinguish states with solid visible colours, not opacity. */
+.shell.experience-shell.workspace-design .sidebar {
+ --market-idle:#b5c5db;--market-connected:#ace4c5;
+ --soon-ink:#c8f3d9;--soon-bg:#254936;--soon-border:#618d77;--soon-dot:#89d5a9;
+}
+.shell.experience-shell.workspace-design:is([data-appearance=lavender],[data-appearance=mint],[data-appearance=studio]) .sidebar {
+ --market-idle:#637069;--market-connected:#247751;
+ --soon-ink:#24573f;--soon-bg:#e1f4e8;--soon-border:#83ae94;--soon-dot:#317854;
+}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .sidebar {
+ --market-idle:#a6b0bd;--market-connected:#a8e7c7;
+ --soon-ink:#b8efce;--soon-bg:#244332;--soon-border:#658675;--soon-dot:#8ed6ad;
+}
+.shell.experience-shell.workspace-design .sidebar .market-switcher button .market-connection {
+ background:var(--market-idle);box-shadow:none;
+}
+.shell.experience-shell.workspace-design .sidebar .market-switcher button .market-connection.connected {
+ background:var(--market-connected);box-shadow:none;
+}
+.shell.experience-shell.workspace-design:is([data-appearance=mint],[data-appearance=studio]) .sidebar .market-switcher button.active .market-connection {
+ background:#b9c9c1;
+}
+.shell.experience-shell.workspace-design:is([data-appearance=mint],[data-appearance=studio]) .sidebar .market-switcher button.active .market-connection.connected {
+ background:#bce5cc;
+}
+.shell.experience-shell.workspace-design .sidebar .market-switcher .market-symbol.yandex {background:#b54139;color:#fff}
+.shell.experience-shell.workspace-design .assistant-layout .suggestions button :is(span,b) {color:var(--exp-purple)}
+.shell.experience-shell.workspace-design .assistant-layout .suggestions button svg {width:17px;height:17px;display:block}
+.shell.experience-shell.workspace-design .assistant-layout .composer-actions button svg {width:18px;height:18px;display:block}
+.shell.experience-shell.workspace-design .assistant-layout .composer-actions button {align-items:center;justify-content:center}
+.shell.experience-shell.workspace-design .body .product-thumbnail {color:#57667c}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .body .product-thumbnail {color:var(--theme-muted);background:var(--theme-soft)}
+.shell.experience-shell.workspace-design .body .problem-product-arrow {color:var(--exp-purple)}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .body .library-metric-top {color:var(--theme-muted)}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .body .library-metric :is(strong,small) {color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .body .library-metric-top i {background:var(--theme-soft);color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .review-tools-menu-panel .automation-details>summary {color:var(--theme-muted)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .notification-button .notification-bell-count {background:var(--theme-accent);color:var(--theme-on)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar .profile-menu .avatar {background:#324c42;color:white}
+.shell.experience-shell.workspace-design[data-appearance=studio] .sidebar nav button.active {border-color:var(--theme-accent)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .home-overview {background:transparent}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-incoming .incoming-count {background:var(--theme-soft);border-color:var(--theme-line)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body :is(.draft,.primary-actions,.customer-review,.review-content,.compact-editor-status,.review-product-copy,.workbench-detail-content) {color:var(--theme-ink);border-color:var(--theme-line)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body :is(.draft,.primary-actions,.inline-editor) {background:transparent}
+.shell.experience-shell.workspace-design[data-appearance=studio] .workbench-detail .compact-review.card {border:1px solid var(--theme-line);border-radius:12px;background:var(--theme-paper)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body textarea {background:var(--theme-paper);border-color:var(--theme-line);color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body .reply-editor {color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body .reply-editor textarea:focus {border-color:var(--theme-focus);outline-color:var(--theme-focus)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body .workbench-detail .primary {box-shadow:none}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body .workbench-detail .draft-save-action {min-inline-size:105px;justify-content:center}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body .workbench-detail .draft-save-action[data-save-status=saved] {background:var(--theme-ok-bg);color:var(--theme-ok)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body .workbench-detail .draft-save-action[data-save-status=saving] {background:var(--theme-soft);color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .body .workbench-detail .draft-save-action:is([data-save-status=conflict],[data-save-status=error]) {background:var(--theme-warn-bg);color:var(--theme-warn)}
+@media(max-width:760px){
+ .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome {padding:15px 8px}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome h2 {font-size:1.35rem}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome .spark {width:32px;height:32px;margin-bottom:8px;font-size:18px}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome p {font-size:.84rem;line-height:1.5}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .assistant-layout .welcome .suggestions {margin-block:10px}
+}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .notification-tabs b {
+ color:var(--theme-ink);background:var(--theme-paper);
+}
+
+/* Wide Studio overview is a working board: traffic and the live processing
+   panel sit next to each other; smaller screens keep natural reading order. */
+@media(min-width:1500px){
+ .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard {
+  display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:12px;align-items:start;
+ }
+ .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard>:is(.home-overview,.home-briefing) {grid-column:1/-1;margin-bottom:0}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard>:is(.home-incoming,.server-work) {margin:0;min-width:0}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work {padding:16px}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work .work-overview-totals {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work .work-overview-totals>div:nth-child(3) {border-left:0}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work .work-overview-totals>div:nth-child(n+3) {border-top:1px solid var(--theme-line)}
+ .shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .incoming-market-grid {gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr))}
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work :is(.work-overview-totals,.process-primary-stat,.process-speed) {
+ background:var(--theme-soft);border-color:var(--theme-line);color:var(--theme-ink);
+}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work :is(.market-process,.work-technical) {background:var(--theme-paper);border-color:var(--theme-line)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work :is(.work-overview-totals strong,.process-primary-stat strong,.process-speed strong,.process-mini-stats strong,.card-heading h3) {color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work :is(.work-overview-totals span,.process-primary-stat span,.process-mini-stats span,.process-speed span,.process-speed small,.work-observed,.card-heading p) {color:var(--theme-muted)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work :is(.process-negative-stat strong,.work-overview-totals>div:nth-child(3) strong) {color:var(--theme-ok)}
+.shell.experience-shell.workspace-design[data-appearance=studio] .home-dashboard .server-work :is(.process-current,.work-technical>summary) {color:var(--theme-accent)}
+.shell.experience-shell.workspace-design .workspace-command-input input:focus {
+ border:0;outline:none;box-shadow:none;
 }
