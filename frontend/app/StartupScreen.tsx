@@ -1,17 +1,18 @@
 'use client';
 import {useEffect,useState} from 'react';
 
-type StartupPanelProps = {phase?:string;error?:string;slow?:boolean;onRetry:()=>void};
+export type GlassEntryAppearance = {theme?:'pearl'|'ice'|'glass-graphite';motion?:boolean};
+type StartupPanelProps = GlassEntryAppearance & {phase?:string;error?:string;slow?:boolean;onRetry:()=>void};
 
 // The layout is also rendered directly by the responsive browser tests.
 // Its states describe real initialization stages, not invented percentages.
-export function StartupPanel({phase='account',error='',slow=false,onRetry}:StartupPanelProps){
+export function StartupPanel({phase='account',error='',slow=false,onRetry,theme='pearl',motion=true}:StartupPanelProps){
  const workspace=phase==='workspace';
- return <main className="startup-screen" aria-labelledby="startup-heading">
-  <div className="startup-card">
-   <div className="startup-brand">
-    <span className="startup-logo" aria-hidden="true">М<span>·</span></span>
-    <span className="startup-brand-name">Ассистент<strong>маркетплейсов</strong></span>
+ return <main className="startup-screen glass-entry" data-glass-theme={theme} data-glass-motion={motion?'on':'off'} aria-labelledby="startup-heading">
+  <div className="startup-card glass-entry-card">
+   <div className="startup-brand glass-entry-brand">
+    <span className="startup-logo glass-entry-mark" aria-hidden="true">М<span>·</span></span>
+    <span className="startup-brand-name glass-entry-wordmark">Ассистент<strong>маркетплейсов</strong></span>
    </div>
    <div className="startup-content">
     <div className={'startup-orbit'+(error?' has-error':'')} aria-hidden="true">
@@ -34,8 +35,8 @@ export function StartupPanel({phase='account',error='',slow=false,onRetry}:Start
  </main>;
 }
 
-export default function StartupScreen({phase='account',error='',onRetry}:Omit<StartupPanelProps,'slow'>){
+export default function StartupScreen({phase='account',error='',onRetry,theme,motion}:Omit<StartupPanelProps,'slow'>){
  const [slow,setSlow]=useState(false);
  useEffect(()=>{const timer=setTimeout(()=>setSlow(true),10000);return()=>clearTimeout(timer)},[]);
- return <StartupPanel phase={phase} error={error} slow={slow} onRetry={onRetry}/>;
+ return <StartupPanel phase={phase} error={error} slow={slow} onRetry={onRetry} theme={theme} motion={motion}/>;
 }

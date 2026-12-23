@@ -1,5 +1,5 @@
 /* Reference materials are opt-in. The operational pages reuse the app's semantic palette. */
-.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] {
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme], :where(.glass-entry[data-glass-theme]) {
   --glass-base:#deddd9; --glass-shine:#faf9f7; --glass-hue:#97948d; --glass-rgb:255 255 255;
   --glass-edge:#ffffffab; --glass-radius:19px;
   --theme-ink:#252528; --theme-muted:#555558; --theme-line:#2723241c;
@@ -22,11 +22,11 @@
   & :is(.glass-motion-toggle,.glass-theme-switcher button):focus-visible {outline:2px solid var(--theme-focus);outline-offset:2px}
   & :is(.glass-motion-toggle,.glass-theme-switcher button[aria-pressed=false]):hover {background:var(--theme-soft);color:var(--theme-ink)}
 }
-.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=ice] {
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=ice], :where(.glass-entry[data-glass-theme=ice]) {
  --glass-base:#cfd9ec;--glass-shine:#f9fcff;--glass-hue:#888bc8;--glass-radius:28px;
  --theme-ink:#172444;--theme-muted:#4c597a;--theme-line:#29386621;--theme-paper:#f6f9ff;--theme-soft:#e4ebf8;--theme-accent:#484292;--theme-on:#fff;
 }
-.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] {
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite], :where(.glass-entry[data-glass-theme=glass-graphite]) {
  color-scheme:dark;--glass-base:#19181a;--glass-shine:#47433f;--glass-hue:#a48362;--glass-rgb:49 47 48;--glass-edge:#fff2dc36;--glass-radius:14px;
  --theme-ink:#f7f5ef;--theme-muted:#c0bbb6;--theme-line:#fff5e51d;--theme-paper:#302e30;--theme-soft:#3c3838;--theme-accent:#f2d4ad;--theme-on:#292525;
  --theme-ok:#a8e7c7;--theme-ok-bg:#233d31;--theme-warn:#ffd394;--theme-warn-bg:#493626;

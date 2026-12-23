@@ -331,3 +331,13 @@ test('healthy continuation shows completed steps without claiming an outage or a
  assert(!html.includes('Замечания к тексту'));
  assert(!html.includes('Готов к отправке'));
 });
+
+test('one reserved refresh status per shell, with dynamic fallback and section data loading together',()=>{
+ const {SectionRefreshProvider:Provider,SectionRefreshSlot:Slot,default:Fallback}=loadComponent(path.join(__dirname,'../app/SectionSkeleton.tsx'));
+ const tree=active=>React.createElement(Provider,null,React.createElement(Slot,{active,title:'Ассистент'}),React.createElement(Fallback,{title:'AI Skills'}));
+ const active=renderToStaticMarkup(tree(true)),idle=renderToStaticMarkup(tree(false));
+ for(const html of [idle,active]){
+  assert.equal((html.match(/role="status"/g)||[]).length,1);assert.match(html,/section-refresh-slot/);
+ }
+ assert.match(active,/Обновляем раздел «Ассистент»/);assert.doesNotMatch(active,/AI Skills/);assert.doesNotMatch(idle,/Обновляем/);
+});
