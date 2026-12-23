@@ -32,6 +32,91 @@ def open_section(nav, label, width=1440):
     link.click()
     expect(link).to_have_attribute('aria-current', 'page')
 
+def check_appearance(page, nav, output):
+    """Regression for the four personal themes; no publish or logout action."""
+    page.set_viewport_size({'width':1920,'height':1080})
+    open_section(nav, 'Ассистент')
+    expect(page.locator('.context-panel')).to_be_visible(timeout=30000)
+    geometry = """() => [...document.querySelectorAll(
+        '.sidebar-brand-row,.market-switcher,.sidebar nav,.experience-topbar'
+    )].map(e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]})"""
+    contrast = """el => {
+        const rgb=s=>s.match(/[0-9.]+/g).map(Number);
+        const luminance=s=>rgb(s).slice(0,3).map(v=>v/255)
+            .map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+            .reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+        const ink=luminance(getComputedStyle(el).color);
+        let cursor=el;
+        while(cursor){
+            const style=getComputedStyle(cursor);
+            const c=rgb(style.backgroundColor);
+            if(c.length===3||c[3]===1){
+                const paper=luminance(style.backgroundColor);
+                return (Math.max(ink,paper)+.05)/(Math.min(ink,paper)+.05);
+            }
+            cursor=cursor.parentElement;
+        }
+        throw new Error('No opaque background for '+el.className);
+    }"""
+    def readable(selector):
+        item=page.locator(selector).first
+        expect(item).to_be_visible()
+        assert item.evaluate(contrast)>=4.5, (selector,item.evaluate(contrast))
+    for theme in ('current','lavender','mint','graphite'):
+        page.locator('.appearance-quick-action').click()
+        page.locator(f'input[name=workspace-appearance][value={theme}]').check()
+        page.get_by_role('button',name='Готово').click()
+        expect(page.locator('.shell')).to_have_attribute('data-appearance',theme)
+        before=page.evaluate(geometry)
+        page.get_by_label('Меню аккаунта').click()
+        logout=page.locator('.profile-options button')
+        expect(logout).to_be_visible()
+        assert page.evaluate(geometry)==before, f'{theme}: opening account moved the layout'
+        readable('.profile-options button')
+        readable('.profile-options p')
+        logout.hover()
+        readable('.profile-options button')
+        page.screenshot(path=str(output / f'account-{theme}-1920x1080.png'),animations='disabled')
+        page.keyboard.press('Escape')
+        expect(logout).not_to_be_visible()
+        assert page.evaluate(geometry)==before, f'{theme}: closing account moved the layout'
+        for selector in ('.context-panel h3','.context-note p','.context-note b',
+                         '.context-panel .full','.conversation-history summary',
+                         '.publication-mode','.market-switcher button.active .market-copy b'):
+            readable(selector)
+        # Actual navigation to a second page with the same account theme.
+        open_section(nav,'Вопросы')
+        expect(page.locator('.body')).to_have_attribute('data-section','Вопросы')
+        readable('.publication-mode')
+        readable('.question-view-tabs button:not(.selected)')
+        readable('.automation-details summary')
+        open_section(nav,'Библиотека ответов')
+        expect(page.locator('.body')).to_have_attribute('data-section','Библиотека ответов')
+        readable('.library-tabs button[aria-pressed=false]')
+        open_section(nav,'Ассистент')
+        expect(page.locator('.body')).to_have_attribute('data-section','Ассистент')
+        # The condensed rail must stay condensed when the account opens.
+        page.set_viewport_size({'width':1366,'height':768})
+        if theme!='mint':
+            page.locator('.sidebar-toggle').click()
+            expect(page.locator('.sidebar')).to_have_class(re.compile(r'is-collapsed'))
+            before=page.evaluate(geometry)
+            page.get_by_label('Меню аккаунта').click()
+            expect(logout).to_be_visible()
+            assert page.evaluate(geometry)==before, f'{theme}: condensed rail moved'
+            assert logout.evaluate('el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}'), 'Menu is clipped'
+            page.keyboard.press('Escape')
+            expect(logout).not_to_be_visible()
+            page.locator('.sidebar-toggle').click()
+        page.set_viewport_size({'width':390,'height':844})
+        readable('.sidebar-mobile-logout')
+        assert page.evaluate('document.documentElement.scrollWidth-window.innerWidth')<=2
+        page.screenshot(path=str(output / f'account-{theme}-390x844.png'),animations='disabled')
+        page.set_viewport_size({'width':1920,'height':1080})
+    # Avoid affecting the existing smoke screenshots and future tests.
+    page.locator('.appearance-quick-action').click()
+    page.locator('input[name=workspace-appearance][value=current]').check()
+    page.get_by_role('button',name='Готово').click()
 
 def main():
     if os.environ.get('WB_BROWSER_SMOKE_ISOLATED')!='1':
@@ -95,6 +180,7 @@ def main():
                 # A nested table may scroll. The document itself must fit.
                 overflow = page.evaluate('document.documentElement.scrollWidth - window.innerWidth')
                 assert overflow <= 2, f'{label} at {width}px overflows the document by {overflow}px'
+        check_appearance(page, nav, output)
         context.close()
         browser.close()
     print('Browser smoke: isolated account creation, library and rule similarity views passed')

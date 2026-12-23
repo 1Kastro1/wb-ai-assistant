@@ -8,7 +8,7 @@
 .shell.experience-shell.workspace-design[data-appearance=mint] {
   --theme-ink:#102c2d;--theme-muted:#3f6660;--theme-bg:#eef4f3;--theme-paper:#fff;
   --theme-line:#d8e6e1;--theme-soft:#e5f5ee;--theme-accent:#007660;--theme-on:#fff;--theme-focus:#00765f;
-  --theme-nav:#fff;--theme-nav-hover:#e3f4ed;--theme-nav-active:#103e36;
+  --theme-nav:#fff;--theme-nav-hover:#e3f4ed;--theme-nav-active:#103e36;--theme-nav-active-ink:#eefaf5;
   --theme-ok:#12664b;--theme-ok-bg:#dff4e8;--theme-warn:#825116;--theme-warn-bg:#fff0dd;
 }
 .shell.experience-shell.workspace-design[data-appearance=graphite] {
@@ -38,7 +38,7 @@
 }
 .shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .sidebar :is(.sidebar-toggle,.market-switcher button):hover {background:var(--theme-nav-hover)}
 .shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .sidebar .market-switcher button.active {
-  background:var(--theme-nav-active);color:var(--theme-ink);border-color:var(--theme-line);box-shadow:inset 3px 0 var(--theme-accent);
+  background:var(--theme-nav-active);color:var(--theme-nav-active-ink,var(--theme-ink));border-color:var(--theme-line);box-shadow:inset 3px 0 var(--theme-accent);
 }
 .shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .sidebar .market-copy small {color:var(--theme-muted)}
 .shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .sidebar .market-copy .market-publication.paused {color:var(--theme-warn)}
@@ -46,7 +46,7 @@
 .shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .sidebar nav button {color:var(--theme-ink)}
 .shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .sidebar nav button:not(.active):hover {background:var(--theme-nav-hover)}
 .shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .sidebar nav button.active {
-  color:var(--theme-accent);background:var(--theme-nav-active);box-shadow:none;
+  color:var(--theme-nav-active-ink,var(--theme-accent));background:var(--theme-nav-active);box-shadow:none;
 }
 .shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .sidebar nav button.active:before {background:var(--theme-accent)}
 .shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .sidebar :is(nav button,summary,.sidebar-toggle):focus-visible {outline-color:var(--theme-focus)}
@@ -238,3 +238,128 @@
 .shell.experience-shell.workspace-design[data-appearance=graphite] .notification-popover :is(.notification-popover-heading,.notification-preview-all,.notification-preview-item) {
  background:var(--theme-paper);border-color:var(--theme-line);color:var(--theme-ink);
 }
+
+/* Account menu: viewport-anchored overlay. It never participates in rail/grid sizing.
+   The original scheme uses a dark rail with a solid light dropdown. */
+.shell.experience-shell.workspace-design .sidebar .profile-options {
+ position:fixed;inset:auto;min-width:0;margin:0;padding:8px;
+ z-index:90;visibility:hidden;overflow:auto;overscroll-behavior:contain;
+ background:var(--exp-surface);color:var(--exp-text);border:1px solid var(--exp-border);
+ border-radius:12px;box-shadow:0 12px 32px #101b3340;
+}
+.shell.experience-shell.workspace-design .sidebar .profile-options p {
+ display:block;color:var(--exp-muted);margin:3px 6px 6px;overflow-wrap:anywhere;
+}
+.shell.experience-shell.workspace-design .sidebar .profile-options button {
+ display:flex;gap:8px;align-items:center;min-height:40px;width:100%;margin:0;padding:8px 10px;
+ color:var(--exp-text);background:var(--exp-surface);border:1px solid var(--exp-border);
+ border-radius:8px;text-align:left;
+}
+.shell.experience-shell.workspace-design .sidebar .profile-options button:not(:disabled):hover {
+ background:var(--exp-purple-soft);color:var(--exp-text);border-color:var(--exp-purple);
+}
+.shell.experience-shell.workspace-design .sidebar .profile-options svg {flex:none;width:18px;height:18px}
+.shell.experience-shell.workspace-design .sidebar .profile-options button:focus-visible {outline:2px solid var(--workspace-focus);outline-offset:2px}
+.shell.experience-shell.workspace-design .sidebar .profile-menu summary .profile-chevron {color:var(--workspace-nav-dim)}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .sidebar .profile-menu summary small {
+ color:var(--theme-muted);
+}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .sidebar .sidebar-mobile-logout {
+ color:var(--theme-ink);background:var(--theme-soft);border-color:var(--theme-line);
+}
+
+/* Pair every changed surface with its foreground and status colours. In particular
+   never reuse Graphite's light accent on an inherited light-blue or white surface. */
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) {
+ --workspace-tint:var(--theme-soft);
+}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .experience-topbar .header-status .approval-button,
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .experience-topbar .review-tools-menu-panel .approval-button,
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .experience-topbar .review-tools-menu-panel .compact-review-logout {
+ background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .experience-topbar :is(.approval-button,.compact-review-logout,.appearance-menu-action):not(:disabled):hover {
+ background:var(--theme-nav-hover);color:var(--theme-ink);border-color:var(--theme-accent);
+}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .experience-topbar .publication-mode.is-live {
+ background:var(--theme-ok-bg);color:var(--theme-ok);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .experience-topbar .publication-mode.is-blocked {
+ background:var(--theme-warn-bg);color:var(--theme-warn);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .experience-topbar .publication-mode.is-unknown {
+ background:var(--theme-soft);color:var(--theme-muted);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .sidebar .market-switcher button:not(.active) .market-publication.enabled {
+ color:var(--theme-ok);
+}
+.shell.experience-shell.workspace-design[data-appearance=lavender] .sidebar .market-switcher button.active .market-publication.enabled,
+.shell.experience-shell.workspace-design[data-appearance=graphite] .sidebar .market-switcher button.active .market-publication.enabled {
+ color:var(--theme-ok);
+}
+.shell.experience-shell.workspace-design[data-appearance=mint] .sidebar .market-switcher button.active .market-publication.enabled {
+ color:#b0f2d5;
+}
+
+/* Assistant and other workspaces: keep nested and interactive surfaces coherent. */
+.shell.experience-shell.workspace-design[data-appearance=graphite] .assistant-layout .context-panel,
+.shell.experience-shell.workspace-design[data-appearance=graphite] .assistant-layout .chat,
+.shell.experience-shell.workspace-design[data-appearance=graphite] .body .card .card {
+ background:var(--theme-paper);color:var(--theme-ink);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .assistant-layout .context-note,
+.shell.experience-shell.workspace-design[data-appearance=graphite] .assistant-layout .composer,
+.shell.experience-shell.workspace-design[data-appearance=graphite] .body :is(.empty,.segmented,.workspace-section-icon) {
+ background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .assistant-layout :is(.context-stat,.context-note p,.private-note,.composer-note,.message-content p) {color:var(--theme-muted)}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .assistant-layout :is(.context-stat b,.context-note b,.welcome h2) {color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .assistant-layout .context-stat b.orange {color:var(--theme-warn)!important}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .body .eyebrow {color:var(--theme-accent)}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .experience-topbar :is(.notification-button,.appearance-quick-action,.review-tools-menu>summary),
+.shell.experience-shell.workspace-design[data-appearance=graphite] .experience-topbar .review-tools-menu-panel :is(button,summary) {
+ background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .body :is(.question-filter-tabs,.notification-tabs,.library-tabs,.rule-kind-tabs,.penalty-section-switch,.analytics-period,.segmented,.complaint-section-tabs) button:is([aria-pressed=true],[aria-selected=true],[aria-current=page],.active) {
+ background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent);
+}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .body button.primary:not(:disabled):hover {
+ background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent);filter:brightness(.91);
+}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .body :is(.product-table th,.product-table tr:hover td) {
+ background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-appearance=mint] .sidebar .market-switcher button.active:not(:disabled):hover {
+ background:var(--theme-nav-active);color:#eefaf5;border-color:var(--theme-accent);
+}
+.shell.experience-shell.workspace-design[data-appearance=mint] .sidebar nav button.active:not(:disabled):hover {
+ background:var(--theme-nav-active);color:#eefaf5;border-color:var(--theme-accent);
+}
+.shell.experience-shell.workspace-design .assistant-layout .context-note {
+ background:var(--exp-purple-soft);color:var(--exp-text);border-color:var(--exp-border);
+}
+.shell.experience-shell.workspace-design .assistant-layout .context-note :is(p,span),
+.shell.experience-shell.workspace-design .assistant-layout .welcome>p {color:var(--exp-muted)}
+.shell.experience-shell.workspace-design .assistant-layout .context-note b {color:var(--exp-text)}
+.shell.experience-shell.workspace-design[data-appearance]:not([data-appearance=current]) .assistant-layout .suggestions button :is(span,b) {
+ color:var(--theme-accent);
+}
+
+/* The questions filters and library navigation use the same paired tokens. */
+.shell.experience-shell.workspace-design .body .question-view-tabs button:not(.selected),
+.shell.experience-shell.workspace-design .body .library-tabs button[aria-pressed=false] {
+ background:var(--exp-surface);color:var(--exp-text);border-color:var(--exp-border);
+}
+.shell.experience-shell.workspace-design .body .question-view-tabs button.selected {
+ background:var(--exp-purple-soft);color:var(--exp-text);border-color:var(--exp-purple);
+}
+.shell.experience-shell.workspace-design .body :is(.question-view-tabs button,.library-tabs button):not(:disabled):hover {
+ background:var(--exp-purple-soft);color:var(--exp-text);border-color:var(--exp-purple);
+}
+.shell.experience-shell.workspace-design .body :is(.automation-details>summary,.feedback-manual>summary) {
+ color:var(--exp-muted);
+}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .body :is(.feedback-filter-panel,.feedback-search,.feedback-manual[open],.automation-details>div,.feedback-selection) {
+ background:var(--theme-paper);color:var(--theme-ink);border-color:var(--theme-line);
+}
+.shell.experience-shell.workspace-design[data-appearance=graphite] .body .feedback-selection>span {color:var(--theme-ink)}
