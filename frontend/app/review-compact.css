@@ -51,20 +51,26 @@
 }
 .shell.experience-shell.workspace-design .body[data-section="Отзывы"]:has(.review-workbench) .review-workbench {margin-top:0}
 .shell.experience-shell.workspace-design .body[data-section="Отзывы"] .workbench-tools .review-search-toolbar.compact-queue-filters {
-  display:flex;justify-content:flex-start;flex-wrap:wrap;min-height:0;
+  display:flex;justify-content:flex-start;align-items:center;flex-wrap:wrap;gap:6px;min-height:0;
 }
 .shell.experience-shell.workspace-design .workbench-tools .review-search-toolbar.compact-queue-filters>.review-filters {
-  display:flex;align-items:center;flex-wrap:wrap;gap:5px;max-width:100%;
+  display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0;max-width:100%;margin:0;
+}
+.shell.experience-shell.workspace-design .workbench-tools .compact-queue-filters>.feedback-action-area {
+  flex:0 1 auto;min-width:0;max-width:100%;margin:0 0 0 auto;
+}
+.shell.experience-shell.workspace-design .workbench-tools .compact-queue-filters>.feedback-action-area:has(.feedback-manual[open],.feedback-selection),
+.shell.experience-shell.workspace-design .workbench-tools .compact-queue-filters>.review-filters:has(.filter-tags) {
+  flex:1 1 100%;margin:0;
+}
+.shell.experience-shell.workspace-design .workbench-tools .compact-queue-filters>.feedback-action-area .feedback-manual>summary {
+  padding:0 6px;justify-content:flex-end;
 }
 .shell.experience-shell.workspace-design .workbench-tools .compact-queue-filters .filter-tags {max-width:100%;position:static}
 .shell.experience-shell.workspace-design .workbench-tools .compact-queue-filters :is(.filter-chip,.link) {max-width:100%}
 
 .shell.experience-shell.workspace-design .workbench-tools {position:relative}
 .shell.experience-shell.workspace-design .workbench-tools .feedback-manual>summary {color:#495e79;min-height:38px}
-.shell.experience-shell.workspace-design .workbench-tools:has(>.feedback-manual:not([open])) .compact-queue-filters {padding-right:122px}
-.shell.experience-shell.workspace-design .workbench-tools>.feedback-manual:not([open]) {
-  position:absolute;right:10px;bottom:9px;margin:0;
-}
 @media (max-width:760px) {
   .shell.experience-shell.workspace-design .workbench-tools .feedback-manual>summary {min-height:44px}
 }

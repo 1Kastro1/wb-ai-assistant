@@ -73,3 +73,11 @@ test('rail glows have lateral breathing room and group divisions do not draw a f
  assert.match(css,/\.workspace-nav-group\+\.workspace-nav-group\s*\{\s*border-top-color:transparent/);
  assert.match(css,/\.glass-rail-lights.interlude\s*\{\s*overflow:visible/);
 });
+
+test('the page canvas follows all glass materials beyond the shell without locking document scroll',()=>{
+ const css=read('glass-theme.css');
+ assert.match(css,/html:has\(>body>\.shell\.experience-shell\.workspace-design\[data-layout=studio\]\[data-glass-theme\]\)\s*\{[^}]*--glass-page-base:#deddd9[^}]*overscroll-behavior-y:none/);
+ assert.match(css,/\[data-glass-theme=ice\]\)\s*\{--glass-page-base:#cfd9ec\}/);
+ assert.match(css,/\[data-glass-theme=glass-graphite\]\)\s*\{--glass-page-base:#19181a\}/);
+ assert.match(css,/\)\>body\s*\{\s*min-block-size:100dvh; background:var\(--glass-page-base\)/);
+});

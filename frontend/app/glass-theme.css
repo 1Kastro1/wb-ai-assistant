@@ -1,4 +1,16 @@
 /* Reference materials are opt-in. The operational pages reuse the app's semantic palette. */
+/* Match the page canvas to the selected material, not the legacy light body.
+   The fixed translucent atmosphere otherwise blends with a different colour
+   beyond the shell (e.g. during scroll/resize), producing a horizontal seam.
+   Keep document scrolling for long sections; suppress only viewport bounce. */
+html:has(>body>.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme]) {
+  --glass-page-base:#deddd9; background-color:var(--glass-page-base); overscroll-behavior-y:none;
+}
+html:has(>body>.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=ice]) {--glass-page-base:#cfd9ec}
+html:has(>body>.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite]) {--glass-page-base:#19181a}
+html:has(>body>.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme])>body {
+  min-block-size:100dvh; background:var(--glass-page-base);
+}
 .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme], :where(.glass-entry[data-glass-theme]) {
   --glass-base:#deddd9; --glass-shine:#faf9f7; --glass-hue:#97948d; --glass-rgb:255 255 255;
   --glass-edge:#ffffffab; --glass-radius:19px;
@@ -209,4 +221,89 @@
   & :is(.market-work-status.is-running,.market-work-status.is-done) {background:var(--theme-ok-bg);color:var(--theme-ok)}
   & .market-work-status.is-retry {background:var(--theme-warn-bg);color:var(--theme-warn)}
   & .process-mini-stats>button:hover:not(:disabled) {background:var(--theme-soft);color:var(--theme-ink)}
+}
+
+/* Waiting for a draft is a single, padded glass surface, not the legacy
+   editor background. The manual disclosure stays native and independently
+   operable, with a readable label and one rounded hover/open surface. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .compact-review .draft:has(> .review-preparation-notice) {
+  padding:12px 14px;
+  min-width:0;
+  border:1px solid var(--theme-line);
+  border-radius:var(--glass-radius);
+  background:linear-gradient(145deg,color-mix(in srgb,var(--theme-paper) 94%,var(--glass-shine)),color-mix(in srgb,var(--theme-paper) 82%,var(--theme-soft)));
+  box-shadow:inset 0 1px 0 var(--glass-edge);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .compact-review .draft > .review-preparation-notice {
+  margin:0;
+  color:var(--theme-ink);
+  font-size:13px;
+  line-height:1.55;
+  overflow-wrap:anywhere;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .compact-review .review-manual-actions {
+  margin:8px 0 0;
+  min-width:0;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .compact-review .review-manual-actions > summary {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  width:100%;
+  min-width:0;
+  min-height:40px;
+  padding:8px 12px;
+  border:1px solid var(--theme-line);
+  border-radius:clamp(10px,calc(var(--glass-radius) * .75),18px);
+  background:color-mix(in srgb,var(--theme-ink) 4%,transparent);
+  color:var(--theme-ink);
+  box-shadow:none;
+  font-size:12px;
+  font-weight:550;
+  line-height:1.4;
+  list-style:none;
+  overflow-wrap:anywhere;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .compact-review .review-manual-actions > summary::-webkit-details-marker {
+  display:none;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .compact-review .review-manual-actions > summary::after {
+  content:"";
+  flex:none;
+  width:7px;
+  height:7px;
+  border-right:1.5px solid currentColor;
+  border-bottom:1.5px solid currentColor;
+  transform:rotate(45deg);
+  margin:0 2px 3px 0;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .compact-review .review-manual-actions[open] > summary {
+  background:var(--disclosure-open);
+  color:var(--theme-ink);
+  border-color:var(--disclosure-edge);
+  box-shadow:none;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .compact-review .review-manual-actions[open] > summary::after {
+  transform:rotate(225deg);
+  margin-block:3px 0;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .compact-review .review-manual-actions > summary:focus-visible {
+  outline:2px solid var(--theme-focus);
+  outline-offset:2px;
+}
+@media (hover:hover) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .compact-review .review-manual-actions > summary:hover {
+    background:var(--disclosure-hover);
+    color:var(--theme-ink);
+    border-color:var(--disclosure-edge);
+    box-shadow:none;
+  }
+}
+@media (max-width:760px) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .compact-review .review-manual-actions > summary {min-height:44px}
+}
+@media (forced-colors:active) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .compact-review .review-manual-actions > summary {border-color:ButtonText}
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .compact-review .review-manual-actions > summary:focus-visible {outline-color:Highlight}
 }
