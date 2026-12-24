@@ -77,6 +77,8 @@ test('rail glows have lateral breathing room and group divisions do not draw a f
  assert.match(sidebar,/<RailLights theme=\{glassTheme\} count=\{lightCount\}\/>/);
  assert.doesNotMatch(read('glass-theme.css'),/25\.2%|60\.2%/);
  assert.doesNotMatch(css,/51\.4%/);
+ assert.match(css,/\.sidebar-brand-row\s*\{\s*position:relative;background:transparent;border-color:transparent;box-shadow:none/);
+ assert.doesNotMatch(css,/sidebar:has\(\.workbench-nav-disclosure\[aria-expanded=true\]\)\s*\.sidebar-brand-row/);
 });
 
 test('the page canvas follows all glass materials beyond the shell without locking document scroll',()=>{

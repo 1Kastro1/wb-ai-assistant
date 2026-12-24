@@ -1,0 +1,229 @@
+/* Operational sections: one quiet surface vocabulary with the existing
+   Pearl / Ice / Graphite tokens. Keep native controls, tab order and actions. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body:is([data-section="Товары"],[data-section="Уведомления"],[data-section="История действий"],[data-section="Сторнирование штрафов"],[data-section="Память"],[data-section="Библиотека ответов"],[data-section="AI Skills"]) {
+  --section-radius:var(--glass-radius,16px);
+  --section-small-radius:max(9px,calc(var(--section-radius) * .68));
+  --section-edge:color-mix(in srgb,var(--theme-ink) 15%,var(--theme-paper));
+  --section-inset:color-mix(in srgb,var(--theme-soft) 64%,var(--theme-paper));
+  --section-shadow:inset 0 1px 0 var(--glass-edge),0 6px 20px -17px #17182755;
+  color:var(--theme-ink);font-size:.875rem;line-height:1.55;min-width:0;
+  & :is(h1,h2,h3,h4,label,legend) {color:var(--theme-ink)}
+  & :is(h2,h3,h4) {line-height:1.35;text-wrap:balance;letter-spacing:-.02em}
+  & :is(.muted,.activity-note,.notification-meta,.notification-history-caption,.notification-toolbar-note,.library-footnote,.library-pagination,.penalty-footnote,.rule-meta) {color:var(--theme-muted)}
+  & :is(input:not([type=checkbox],[type=radio],[type=range],[type=file]),select,textarea) {min-width:0;max-width:100%;font-size:.875rem;line-height:1.4;border-radius:var(--section-small-radius);background:var(--theme-paper);border-color:var(--section-edge);color:var(--theme-ink)}
+  & :is(input,textarea)::placeholder {color:var(--theme-muted);opacity:1}
+  & :is(input[type=checkbox],input[type=radio]) {accent-color:var(--theme-accent)}
+  & input[type=file] {min-width:0;max-width:100%;font-size:.8125rem;color:var(--theme-ink)}
+  & input[type=file]::file-selector-button {font:inherit;margin-inline-end:10px;padding:8px 11px;background:var(--theme-soft);color:var(--theme-ink);border:1px solid var(--section-edge);border-radius:var(--section-small-radius);cursor:pointer}
+  & :is(.toolbar,.notification-toolbar) {padding:8px;gap:8px;background:var(--section-inset);border:1px solid var(--section-edge);border-radius:var(--section-small-radius);box-shadow:none}
+  & :is(.toolbar,.notification-toolbar) :is(input,select) {margin:0}
+  & :is(.segmented,.notification-tabs,.library-tabs,.penalty-section-switch,.product-facts .settings-tabs) {gap:4px;padding:4px;border:1px solid var(--section-edge);border-radius:var(--section-small-radius);background:var(--section-inset);min-width:0;max-width:100%;box-shadow:none}
+  & :is(.segmented,.notification-tabs,.library-tabs,.penalty-section-switch,.product-facts .settings-tabs) button {min-width:0;min-height:36px;font-size:.8125rem;line-height:1.35;font-weight:600;white-space:normal;overflow-wrap:anywhere;border-radius:999px;background:transparent;color:var(--theme-ink);border:1px solid transparent;box-shadow:none}
+  & :is(.segmented,.notification-tabs,.library-tabs,.penalty-section-switch,.product-facts .settings-tabs) button:is([aria-pressed=true],[aria-selected=true]) {background:var(--selection-optics),var(--selection-base);color:var(--selection-text);border-color:transparent;box-shadow:var(--selection-shadow)}
+  & :is(.segmented,.notification-tabs,.library-tabs,.penalty-section-switch) button:is([aria-pressed=true],[aria-selected=true]) :is(b,.pill) {color:var(--selection-text);background:color-mix(in srgb,var(--selection-text) 13%,transparent);border-color:transparent}
+  & :is(.segmented,.notification-tabs,.library-tabs,.penalty-section-switch,.product-facts .settings-tabs) button:not([aria-pressed=true],[aria-selected=true]):hover:not(:disabled) {background:var(--theme-paper);color:var(--theme-ink);border-color:var(--section-edge)}
+  & details>summary {font-size:.8125rem;line-height:1.45;min-height:34px;padding:7px 10px;color:var(--theme-ink);border-radius:var(--section-small-radius);overflow-wrap:anywhere;box-shadow:none}
+  & details[open]>summary {color:var(--theme-ink);background:var(--section-inset);box-shadow:none}
+  & :is(button,input,select,textarea,summary,a[href]):focus-visible {outline:2px solid var(--theme-focus);outline-offset:2px}
+}
+/* Catalog: equal-height shelf tiles, a real scroll region for wide tables,
+   and a rounded drawer with all legacy light surfaces removed. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Товары"] {
+  & .products-workspace {min-width:0;width:100%;}
+  & .product-tools {padding:7px 10px;border:1px solid var(--section-edge);border-radius:var(--section-small-radius);background:var(--section-inset);box-shadow:none}
+  & .product-tools>summary {margin:0;min-height:34px}
+  & .catalog-shelf {grid-template-columns:repeat(auto-fill,minmax(min(100%,185px),1fr));gap:12px;align-items:stretch}
+  & .catalog-tile {grid-template-rows:104px auto auto 1fr auto;align-content:start;min-width:0;padding:12px;gap:7px;border-radius:var(--section-radius);background:var(--theme-paper);border-color:var(--section-edge);box-shadow:var(--section-shadow);overflow:hidden}
+  & .catalog-tile .product-thumbnail {width:100%;height:104px;border-radius:var(--section-small-radius);background:var(--section-inset);color:var(--theme-muted)}
+  & .catalog-tile[aria-expanded=true] {border-color:var(--theme-accent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--theme-accent) 38%,transparent),0 0 9px var(--selection-halo)}
+  & .catalog-tile>strong {font-size:.875rem;line-height:1.4;color:var(--theme-ink);overflow-wrap:anywhere}
+  & .catalog-tile>small {font-size:.75rem;line-height:1.35;color:var(--theme-muted)}
+  & .catalog-tile .pill {grid-row:5;white-space:normal;max-width:100%;line-height:1.35}
+  & .catalog-view-tools {align-items:center;gap:8px;margin:12px 0}
+  & .catalog-view-tools label {gap:6px;min-width:0;margin:0;font-size:.8125rem;color:var(--theme-muted)}
+  & .catalog-view-tools label select {margin:0}
+  & .catalog-view-tools .catalog-inline-search {min-width:0;}
+  & .catalog-view-tools .catalog-inline-search input {min-height:38px}
+  & .product-table {width:100%;max-width:100%;overflow-x:auto;border-radius:var(--section-radius);border-color:var(--section-edge);background:var(--theme-paper);box-shadow:none;scrollbar-width:thin;scrollbar-color:var(--theme-muted) var(--theme-paper)}
+  & .product-table :is(td,th) {border-color:var(--theme-line);color:var(--theme-ink);font-size:.8125rem}
+  & .product-table th {background:var(--section-inset);font-size:.75rem;letter-spacing:.015em}
+  & button.product-table-title {background:transparent;box-shadow:none;border:0;min-width:180px;padding:0;text-align:left}
+  & .product-table tr.selected {background:var(--section-inset)}
+  & .cross-catalog :is(.context-stat,.upload-dropzone,.import-preview) {background:var(--theme-paper);color:var(--theme-ink);border-color:var(--section-edge);border-radius:var(--section-small-radius);box-shadow:none}
+  & .cross-catalog :is(.import-counts span,.column-mapping) {color:var(--theme-ink)}
+  & .cross-catalog .import-counts span {background:var(--section-inset)}
+  & dialog.product-drawer {max-width:calc(100vw - 24px);width:min(780px,calc(100vw - 24px));height:calc(100dvh - 24px);max-height:calc(100dvh - 24px);inset:12px 12px 12px auto;margin:0;border:1px solid var(--section-edge);border-radius:var(--section-radius);background:var(--theme-paper);color:var(--theme-ink);box-shadow:0 18px 62px -22px #13121880;overflow:hidden}
+  & dialog.product-drawer .drawer-heading {padding:18px 20px;gap:12px;border-bottom:1px solid var(--section-edge);background:var(--theme-paper);color:var(--theme-ink)}
+  & dialog.product-drawer .drawer-heading h2 {font-size:1.25rem;line-height:1.3;margin:4px 0 6px}
+  & dialog.product-drawer .drawer-content {padding:16px 20px;min-width:0;scrollbar-width:thin;scrollbar-color:var(--theme-muted) var(--theme-paper)}
+  & dialog.product-drawer :is(.product-knowledge,.catalog-metrics,.fact-editor,.fitment-result,.import-preview,.upload-dropzone) {background:var(--theme-paper);color:var(--theme-ink);border:1px solid var(--section-edge);border-radius:var(--section-radius);box-shadow:none}
+  & dialog.product-drawer :is(.fact-editor,.fitment-result,.upload-dropzone) {background:var(--section-inset);border-radius:var(--section-small-radius)}
+  & dialog.product-drawer :is(.fact-row,.product-identity,.catalog-metric-row,.product-facts) {border-color:var(--theme-line);min-width:0;overflow-wrap:anywhere}
+  & dialog.product-drawer :is(.fact-row p,.instruction-steps,.product-identity h3) {color:var(--theme-ink)}
+  & dialog.product-drawer :is(.fact-row small,.product-identity small,.drawer-status small) {color:var(--theme-muted)}
+  & dialog.product-drawer .fact-row a,& dialog.product-drawer .instruction-steps li::marker {color:var(--theme-accent)}
+}
+/* Assistant: soften the sharp diagonal stops in the empty stage, and keep the
+   history controls, conversation rows and voice status inside rounded surfaces. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Ассистент"] .glass-chat-view {
+  &.glass-chat-empty .glass-chat-stage {background:radial-gradient(ellipse 42% 72% at 50% 40%,color-mix(in srgb,var(--glass-shine,var(--theme-paper)) 68%,transparent),transparent),linear-gradient(130deg,transparent 8%,rgb(var(--glass-rgb,255 255 255)/.2) 28%,transparent 53%,rgb(var(--glass-rgb,255 255 255)/.12) 76%,transparent)}
+  & .glass-chat-history-panel {border:1px solid color-mix(in srgb,var(--theme-ink) 18%,var(--theme-paper));padding:12px;scrollbar-color:var(--theme-muted) var(--theme-paper)}
+  & .glass-chat-history-panel :is(.context-note,.conversation-history) {border:1px solid var(--theme-line);border-radius:12px;background:var(--theme-soft);padding:8px;box-shadow:none;color:var(--theme-ink)}
+  & .glass-chat-history-panel .conversation-history>summary {color:var(--theme-ink);padding:7px 8px;line-height:1.4;margin:0;min-height:34px;border-radius:9px}
+  & .glass-chat-history-panel .conversation {min-width:0;gap:4px;margin:6px 0;border-color:var(--theme-line);background:transparent}
+  & .glass-chat-history-panel .conversation button {color:var(--theme-ink);font-size:.8125rem;line-height:1.35;border-radius:9px;background:var(--theme-paper);border-color:var(--theme-line);box-shadow:none;overflow-wrap:anywhere}
+  & .glass-chat-history-panel .conversation button:first-child {white-space:normal;min-width:0;text-align:start}
+  & .glass-chat-history-panel .conversation button:not(:first-child) {min-width:34px;flex:none}
+  & .composer textarea {background:transparent;border:0;box-shadow:none}
+  & .composer .manual-voice-status {font-size:.75rem;line-height:1.4;min-height:18px}
+  & .composer .manual-voice-status .dot {flex:none;width:7px;height:7px;border-radius:50%;background:#c9903c;box-shadow:0 0 7px #c9903c55}
+  & .composer .manual-voice-status[data-tone=ready] .dot {background:#36b27d;box-shadow:0 0 7px #36b27d66}
+  & .composer .manual-voice-status[data-tone=unavailable] .dot {background:#e05c67;box-shadow:0 0 7px #e05c6766}
+  & .composer-note {font-size:.75rem;line-height:1.35}
+}
+/* Notifications: retain semantic status colors without violet defaults or
+   low-contrast fixed gray labels in Graphite. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Уведомления"] {
+  & .notification-center {gap:14px}
+  & :is(.notification-overview,.notification-incident,.notification-clear) {border-radius:var(--section-radius);background:var(--theme-paper);border-color:var(--section-edge);box-shadow:var(--section-shadow)}
+  & .notification-overview {padding:18px;gap:12px}
+  & .notification-overview-count {border-color:var(--theme-line);color:var(--theme-ink)}
+  & .notification-overview-count strong {font-variant-numeric:tabular-nums;color:var(--theme-ink)}
+  & .notification-overview-icon,& .notification-clear>span {background:var(--section-inset);color:var(--theme-accent)}
+  & .notification-overview.healthy .notification-overview-icon {background:var(--theme-ok-bg);color:var(--theme-ok)}
+  & .notification-incident.critical .notification-indicator,& .notification-overview.critical .notification-overview-icon {background:var(--disclosure-danger-bg,#fce5e8);color:var(--disclosure-danger,#8a2338)}
+  & .notification-incident.critical .notification-title>span {background:var(--disclosure-danger-bg,#fce5e8);color:var(--disclosure-danger,#8a2338)}
+  & .notification-incident.attention :is(.notification-title>span,.notification-indicator),& .notification-overview.attention .notification-overview-icon {background:var(--theme-warn-bg);color:var(--theme-warn)}
+  & .notification-incident.historical :is(.notification-title>span,.notification-indicator) {background:var(--section-inset);color:var(--theme-muted)}
+  & .notification-title>span {border-radius:999px;font-size:.75rem;line-height:1.35}
+  & :is(.notification-copy p,.notification-overview p,.notification-clear p) {font-size:.8375rem;line-height:1.5;color:var(--theme-muted)}
+  & :is(.notification-meta,.notification-copy small,.notification-history-caption,.notification-toolbar-note) {font-size:.75rem;line-height:1.45;color:var(--theme-muted)}
+  & .notification-tabs b {color:inherit;background:var(--theme-paper);border-radius:999px}
+  & .notification-copy details {margin-top:8px;border-top:1px solid var(--theme-line);padding-top:7px}
+}
+/* Activity feed: a list, not nested square cards; detail text remains readable. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="История действий"] .activity-history {
+  & .activity-feed {display:grid;gap:0;min-width:0;padding:4px 14px;border:1px solid var(--section-edge);border-radius:var(--section-radius);background:var(--theme-paper);box-shadow:var(--section-shadow)}
+  & .activity-feed:empty {display:none}
+  & .activity-day {margin:0;padding:13px 3px 8px;font-size:.875rem;font-weight:650;color:var(--theme-ink);background:transparent;border:0}
+  & .activity-entry {margin:0;padding:12px 3px;gap:10px;border:0;border-bottom:1px solid var(--theme-line);background:transparent;border-radius:0;box-shadow:none}
+  & .activity-entry:last-child {border-bottom:0}
+  & .activity-avatar {width:36px;height:36px;border-radius:12px;background:var(--section-inset);color:var(--theme-accent)}
+  & .activity-entry-head :is(small,time) {font-size:.75rem;color:var(--theme-muted)}
+  & .activity-content p {font-size:.875rem;line-height:1.5;color:var(--theme-ink);overflow-wrap:anywhere}
+  & .activity-content blockquote {margin:8px 0;padding:11px 12px;background:var(--section-inset);color:var(--theme-ink);border:1px solid var(--section-edge);border-radius:var(--section-small-radius);font-size:.8125rem;line-height:1.55}
+  & .activity-content details {margin:8px 0;min-width:0}
+}
+/* Penalty workflow: visible form rhythm, legible native file/date controls and
+   theme-aware preview table / planned badge, including hidden result states. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Сторнирование штрафов"] .penalty-workspace {
+  gap:14px;
+  & :is(.penalty-card,.penalty-banner) {padding:16px;gap:10px;border-radius:var(--section-radius);border-color:var(--section-edge);box-shadow:var(--section-shadow)}
+  & .penalty-banner {background:var(--section-inset);color:var(--theme-ink);box-shadow:none}
+  & .penalty-card p,& .penalty-banner p {margin:0;line-height:1.55;font-size:.875rem;color:var(--theme-muted)}
+  & .penalty-card h2 {font-size:1.0625rem;line-height:1.35;}
+  & .penalty-fields {gap:10px}
+  & :is(.penalty-file,.penalty-confirm) {padding:11px;border-color:var(--section-edge);border-radius:var(--section-small-radius);background:var(--section-inset);color:var(--theme-ink)}
+  & .penalty-confirm span {font-size:.8125rem;line-height:1.5}
+  & .penalty-table {border-color:var(--section-edge);border-radius:var(--section-small-radius);scrollbar-width:thin;scrollbar-color:var(--theme-muted) var(--theme-paper)}
+  & .penalty-table td,& .penalty-table th {border-color:var(--theme-line);font-size:.8125rem;line-height:1.4;color:var(--theme-ink)}
+  & .penalty-table small {color:var(--theme-muted)}
+  & .penalty-table tr.selected {background:var(--section-inset)}
+  & .penalty-planned-badge {border:1px solid color-mix(in srgb,var(--theme-ok) 32%,var(--theme-paper));background:var(--theme-ok-bg);color:var(--theme-ok);border-radius:999px;box-shadow:none;white-space:normal}
+  & .penalty-roadmap li {border-color:var(--theme-line);background:var(--theme-paper);color:var(--theme-ink);gap:10px}
+  & .penalty-roadmap p {color:var(--theme-muted)}
+  & a {color:var(--theme-accent);text-underline-offset:3px}
+}
+/* Rule editor: remove legacy violet top stripe, clipped sticky panel and white
+   disabled cards. Group actions/labels and retain all permission states. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Память"] .rules-workspace {
+  & .rules-layout {gap:14px;min-width:0}
+  & .rules-layout>* {min-width:0;max-width:100%}
+  & .rule-preview,& .rule-card {padding:16px;border:1px solid var(--section-edge);border-radius:var(--section-radius);background:var(--theme-paper);color:var(--theme-ink);box-shadow:var(--section-shadow);overflow-wrap:anywhere}
+  & .rule-preview {top:12px;scrollbar-width:thin;scrollbar-color:var(--theme-muted) var(--theme-paper)}
+  & .rule-card.disabled {opacity:1;background:var(--section-inset);color:var(--theme-muted);box-shadow:none}
+  & .rule-title {color:var(--theme-ink);font-size:.9375rem;line-height:1.4;margin:10px 0 6px}
+  & .rule-full-text {margin:8px 0 12px;min-width:0}
+  & .rule-full-text .rule-short {font-size:.875rem;line-height:1.55;color:var(--theme-ink);overflow-wrap:anywhere}
+  & .rule-full-text .rule-meta {font-size:.75rem;line-height:1.45;color:var(--theme-muted)}
+  & .rule-full-text select {width:100%}
+  & .rule-preview>small {display:block;color:var(--theme-muted);font-size:.75rem;line-height:1.5;margin:6px 0}
+  & .rule-preview .fitment-result {background:var(--section-inset);border:1px solid var(--section-edge);border-radius:var(--section-small-radius);color:var(--theme-ink);padding:12px}
+  & .rule-preview .fitment-result p {color:var(--theme-ink)}
+  & .rule-preview .fitment-result small {color:var(--theme-muted)}
+  & .rule-scope {gap:8px;min-width:0}
+  & .rule-switch {font-size:.8125rem;color:var(--theme-ink)}
+}
+/* Answer library: consistent metrics, badges, case cards and the expanded
+   technical panel. Respect semantic positive, warning and neutral states. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Библиотека ответов"] .reply-library {
+  gap:14px;
+  & :is(.library-scan,.library-case,.library-advanced,.library-placeholder,.library-market,button.library-metric) {background:var(--theme-paper);border:1px solid var(--section-edge);border-radius:var(--section-radius);box-shadow:var(--section-shadow);color:var(--theme-ink)}
+  & button.library-metric {min-height:118px;padding:14px;gap:8px}
+  & button.library-metric:hover:not(:disabled) {background:var(--section-inset);border-color:var(--theme-accent)}
+  & .library-metric-top {color:var(--theme-muted);font-size:.8125rem}
+  & .library-metric strong {font-size:1.75rem;color:var(--theme-ink)}
+  & .library-metric small,& .library-market>small {color:var(--theme-muted);font-size:.75rem;line-height:1.45}
+  & :is(.library-progress-values,.library-progress-stats,.library-case-heading small,.library-case-extra small,.library-advanced-content,.library-panel-heading p,.library-case-list-heading p) {color:var(--theme-muted);font-size:.8125rem;line-height:1.5}
+  & :is(.library-progress-values b,.library-progress-stats b,.library-market-identity strong) {color:var(--theme-ink)}
+  & .library-progress-track {background:var(--theme-line);border-radius:999px}
+  & .library-state {font-size:.75rem;border-radius:999px;background:var(--section-inset);color:var(--theme-muted)}
+  & .library-state.success {background:var(--theme-ok-bg);color:var(--theme-ok)}
+  & .library-state.warning {background:var(--theme-warn-bg);color:var(--theme-warn)}
+  & .library-state.active {background:color-mix(in srgb,var(--theme-accent) 9%,var(--theme-paper));color:var(--theme-ink)}
+  & :is(.library-case blockquote,.library-suggestion,.library-case-extra,.library-total-progress,.library-answer) {background:var(--section-inset);color:var(--theme-ink);border:1px solid var(--section-edge);border-radius:var(--section-small-radius);box-shadow:none;overflow-wrap:anywhere}
+  & .library-case blockquote {font-size:.875rem;line-height:1.55}
+  & .library-feedback:not(.warning) {background:var(--section-inset);border-color:var(--section-edge);color:var(--theme-ink)}
+  & .library-feedback.warning,& .library-case-issues {background:var(--theme-warn-bg);color:var(--theme-warn);border-color:var(--section-edge)}
+  & .library-advanced-content {border-color:var(--theme-line);padding-top:10px;margin-top:8px}
+}
+/* AI Skills uses a different content density than four numeric KPI tiles:
+   mineral glass cards with a legible two-column technical description. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="AI Skills"] .settings-workspace {
+  & > .card,& .library-metrics>.card {padding:16px;min-width:0;margin:0;background:var(--theme-paper);color:var(--theme-ink);border:1px solid var(--section-edge);border-radius:var(--section-radius);box-shadow:var(--section-shadow)}
+  & > .card {margin-bottom:12px}
+  & .library-metrics {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+  & .library-metrics .card h3 {font-size:.9375rem;line-height:1.4;margin:0 0 8px}
+  & .library-metrics .card p {font-size:.875rem;line-height:1.5;overflow-wrap:anywhere}
+  & .library-metrics .card .muted {font-size:.75rem;line-height:1.4;color:var(--theme-muted)}
+  & .library-metrics .card details {border-top:1px solid var(--theme-line);padding-top:8px;margin-top:10px;overflow-wrap:anywhere}
+  & .library-metrics .card details p {color:var(--theme-ink);margin:7px 0}
+}
+@media (max-width:600px) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body:is([data-section="Товары"],[data-section="Уведомления"],[data-section="История действий"],[data-section="Сторнирование штрафов"],[data-section="Память"],[data-section="Библиотека ответов"],[data-section="AI Skills"]) {
+    & :is(.segmented,.notification-tabs,.library-tabs,.penalty-section-switch,.product-facts .settings-tabs) button {min-height:40px}
+    & :is(.toolbar,.notification-toolbar) {align-items:stretch}
+    & .toolbar :is(select,input) {flex:1 1 100%;width:100%;max-width:100%}
+    & .toolbar>button {min-height:40px}
+    & :is(.activity-history,.rules-workspace,.reply-library,.penalty-workspace) .button-row {flex-wrap:wrap}
+  }
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Товары"] {
+    & .catalog-shelf {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    & .catalog-tile {padding:9px;min-width:0;grid-template-rows:86px auto auto 1fr auto}
+    & .catalog-tile .product-thumbnail {height:86px}
+    & .catalog-view-tools label {flex:1 1 100%;justify-content:space-between}
+    & .catalog-view-tools label select {flex:1 1 60%}
+    & .catalog-view-tools .catalog-inline-search {flex:1 1 100%}
+    & dialog.product-drawer {width:calc(100vw - 16px);max-width:calc(100vw - 16px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px);inset:8px 8px 8px auto}
+    & dialog.product-drawer .drawer-heading {padding:12px;gap:8px}
+    & dialog.product-drawer .drawer-heading h2 {font-size:1.0625rem}
+    & dialog.product-drawer .drawer-content {padding:10px}
+    & dialog.product-drawer .drawer-content>.product-knowledge {padding:11px}
+  }
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="AI Skills"] .settings-workspace .library-metrics {grid-template-columns:minmax(0,1fr)}
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="История действий"] .activity-history .activity-feed {padding:4px 10px}
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Сторнирование штрафов"] .penalty-workspace :is(.penalty-card,.penalty-banner) {padding:12px}
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Память"] .rules-workspace :is(.rule-preview,.rule-card) {padding:12px}
+}
+@media (max-width:340px) {
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Товары"] .catalog-shelf {grid-template-columns:minmax(0,1fr)}
+}
+
+/* Segment wells are single surfaces: idle controls must not inherit the
+   graphite fallback's extra pill surface or frame. Semantic states stay paired. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body:is([data-section="Товары"],[data-section="Уведомления"],[data-section="Сторнирование штрафов"],[data-section="Память"],[data-section="Библиотека ответов"]) :is(.segmented,.notification-tabs,.library-tabs,.penalty-section-switch,.product-facts .settings-tabs) > button:is([aria-pressed=false],[aria-selected=false]):not(:hover) {
+  background:transparent!important;border-color:transparent!important;box-shadow:none!important;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Товары"] .pill:not(.green,.amber,.orange,.red,.working) {
+  background:var(--theme-soft);color:var(--theme-ink);border:1px solid var(--theme-line);border-radius:999px;
+}

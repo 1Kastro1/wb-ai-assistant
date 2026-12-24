@@ -78,6 +78,7 @@ import StudioChatCanvas from './StudioChatCanvas';
 import './penalty-artifacts.css';
 import './glass-disclosures.css';
 import './glass-selection.css';
+import './glass-workspace-sections.css';
 import ScopeField from './ScopeField';
 import AccessEditor from './AccessEditor';
 import {publicationModeText,permissionLabel,scopeLabel} from './presentation.mjs';
@@ -727,7 +728,8 @@ export default function App() {
           </div>
         </div>);
         const manualActive=manualVoicePhase!=='idle';
-        const voiceStatus=manualVoicePhase==='opening'?'Подключаем микрофон…':recording?'Говорите · отправлю после паузы':manualVoicePhase==='recognizing'?'Распознаю речь…':voiceBusy?'Ассистент говорит…':manualVoicePhase==='thinking'?'Готовлю ответ…':wakeAwake?'Диалог активен · я слушаю':wakeEnabled?'Микрофон активен · скажите «'+(voicePrefs.wakeWord||'брат')+'»':voice.stt&&ai.available===true?`${ai.selected} · голос готов`:!voice.stt&&resourceTimes.voice?.stale===false?'Распознавание речи недоступно':ai.available===false?'AI на сервере недоступен':'Проверяем готовность AI…';
+        const voiceStatus=!assistantEnabled?'Голосовой режим отключён':manualVoicePhase==='opening'?'Подключаем микрофон…':recording?'Говорите · отправлю после паузы':manualVoicePhase==='recognizing'?'Распознаю речь…':voiceBusy?'Ассистент говорит…':manualVoicePhase==='thinking'?'Готовлю ответ…':wakeAwake?'Диалог активен · я слушаю':wakeEnabled?'Микрофон активен · скажите «'+(voicePrefs.wakeWord||'брат')+'»':voice.stt&&ai.available===true?`${ai.selected} · голос готов`:!voice.stt&&resourceTimes.voice?.stale===false?'Распознавание речи недоступно':ai.available===false?'AI на сервере недоступен':'Проверяем готовность AI…';
+        const voiceStatusTone=!assistantEnabled?'unavailable':recording||wakeAwake||wakeEnabled?'ready':manualActive||voiceBusy?'pending':voice.stt&&ai.available===true?'ready':!voice.stt&&resourceTimes.voice?.stale===false||ai.available===false?'unavailable':'pending';
         const composer = <form className="composer" onSubmit={e=>{e.preventDefault();if(!manualActive)send();}}>
           <textarea aria-label="Сообщение ассистенту" disabled={!assistantEnabled}
             placeholder={assistantEnabled?'Напишите, что нужно сделать…':'Ассистент отключён'}
@@ -735,7 +737,7 @@ export default function App() {
             onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!busy&&!manualActive)send();}}}
           />
           <div>
-            <small className="manual-voice-status" role="status">{voiceStatus}
+            <small className="manual-voice-status" data-tone={voiceStatusTone} role="status">{voiceStatus}
               {recording?<span aria-hidden="true" className="manual-voice-meter"><i style={{transform:`scaleX(${micLevel})`}}/></span>:<span className="dot"/>}
             </small>
             <div className="composer-actions">
@@ -814,11 +816,11 @@ export default function App() {
       {page === 'Сторнирование штрафов' && (currentUser.role==='owner'&&activeStore.provider==='wb'&&activeStore.id?<PenaltyArtifacts key={activeStore.id} storeId={activeStore.id} storeName={activeStore.name}/>:<section className="card"><h1>Сторнирование штрафов</h1><p>Для подготовки финансовых документов выберите магазин Wildberries. Раздел доступен владельцу.</p></section>)}
 
       {page === 'Аналитика' && <section className="home-analytics analytics-workspace" id="store-analytics">
-        <StoreControl storeId={stores.active||''} name={activeStore.name||marketName} days={overviewDays} onOpen={(kind,id)=>openCatalogList(kind,id,true)}/>
-        <OperationsCenter key={currentUser.role==='owner'?'all':stores.active} onAttention={busy?undefined:(id)=>openHomeList(id,'reviews','attention')} refreshToken={homeChartRefresh} allMarkets={currentUser.role==='owner'} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
         <MarketplaceOverview overview={marketOverview as any} days={overviewDays} activeId={stores.active} busy={busy||sectionLoading} onPeriod={(days)=>run(()=>setMarketPeriod(days))} onSelect={(id)=>run(()=>selectStore(id))}/>
         <AnalyticsStoreSummary name={activeStore.name||marketName} stats={stats} quality={quality} days={overviewDays} storeId={stores.active||''} onOpenQueue={openAnalyticsQueue}/>
+        <StoreControl storeId={stores.active||''} name={activeStore.name||marketName} days={overviewDays} onOpen={(kind,id)=>openCatalogList(kind,id,true)}/>
         <ProductFeedbackInsights key={"feedback:"+stores.active} storeId={stores.active} stats={stats.period_days===overviewDays?stats:{period_days:overviewDays}} onAttention={openAttention} onReviews={(product,negative)=>{setListScope(null);viewPreferences.current.scroll={...(viewPreferences.current.scroll||{}),'Отзывы':0};const filters=negativeProductFilters(product,overviewDays);if(!negative)filters.ratings=[];setShowReviewComplaints(false);setReviewFilters(filters);setFilter('all');setQuery('');setSelected([]);setPage('Отзывы');}}/>
+        <OperationsCenter key={currentUser.role==='owner'?'all':stores.active} onAttention={busy?undefined:(id)=>openHomeList(id,'reviews','attention')} refreshToken={homeChartRefresh} allMarkets={currentUser.role==='owner'} onConnections={()=>{setSettingsTab('connections');setPage('Настройки')}}/>
         {currentUser.role==='owner'&&<details className="analytics-technical"><summary>Технические показатели и диагностика <span aria-hidden="true">⌄</span></summary><GenerationMetrics key={stores.active||'unassigned'} metrics={generationMetrics}/></details>}
       </section>}
 

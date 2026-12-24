@@ -111,3 +111,23 @@ test('efficiency details use measured request counts and explicit missing values
  assert.match(missing,/Фактические запросы Ollama начнут измеряться/);
  assert.doesNotMatch(missing,/Запросов Ollama<\/span>/);
 });
+
+test('analytics reads from the overview first and keeps every drill-down in normal DOM order',()=>{
+ const page=fs.readFileSync(path.resolve('app/page.tsx'),'utf8');
+ const analytics=page.slice(page.indexOf("{page === 'Аналитика'"),page.indexOf("{page === 'Отзывы' && <section"));
+ const tags=['<MarketplaceOverview','<AnalyticsStoreSummary','<StoreControl','<ProductFeedbackInsights','<OperationsCenter','<GenerationMetrics'];
+ assert.ok(tags.every(tag=>analytics.includes(tag)));
+ assert.deepEqual(tags.map(tag=>analytics.indexOf(tag)),tags.map(tag=>analytics.indexOf(tag)).sort((a,b)=>a-b));
+ assert.match(analytics,/currentUser.role==='owner'&&<details className="analytics-technical"/);
+});
+test('glass analytics deliberately scopes the same tokens to each expanded report',()=>{
+ const css=fs.readFileSync(path.resolve('app/analytics-workspace.css'),'utf8');
+ const glass=css.slice(css.indexOf('/* Analytics uses the same glass material'));
+ assert.match(glass,/\.body \.analytics-workspace/);
+ assert.match(glass,/--analytics-card:linear-gradient\(/);
+ assert.match(glass,/\.process-primary-stat,\.process-speed,\.process-detail-section/);
+ assert.match(glass,/\.product-feedback-card\{min-height:0/);
+ assert.match(glass,/\.analytics-technical \.table-wrap\{[^}]*overflow:auto/);
+ assert.match(glass,/\.analytics-market-row\.is-selected\{[^}]*border-color:var\(--analytics-selected-edge\)/);
+ assert.match(glass,/prefers-reduced-motion:reduce/);
+});

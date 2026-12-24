@@ -43,6 +43,8 @@ with sync_playwright() as pw:
     group=rail.get_by_role('button',name=g,exact=True)
     if group.get_attribute('aria-expanded')=='true':group.click()
     group.click();expect(group).to_have_attribute('aria-expanded','true');noframe(group)
+    brand=rail.locator('.sidebar-brand-row')
+    assert brand.evaluate("e=>{const s=getComputedStyle(e);return s.backgroundColor==='rgba(0, 0, 0, 0)'&&s.boxShadow==='none'&&s.position==='relative'}"), (th,w,g)
     links=p.locator('#'+group.get_attribute('aria-controls'))
     child=links.get_by_role('button',name='Правила ответов',exact=True) if g=='Настройка работы' else links.get_by_role('button').first
     child.hover();noframe(child)
