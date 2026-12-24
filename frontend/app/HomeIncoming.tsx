@@ -110,7 +110,7 @@ type HomeIncomingProps={
  storeId?:string;storeName?:string;onDashboardList?:(target:DashboardListTarget)=>void;
 };
 export default function HomeIncoming(props:HomeIncomingProps){
- if(props.glassTheme)return <GlassStoreOverview Plot={TrafficPlot} theme={props.glassTheme} storeId={props.storeId||''} storeName={props.storeName||''} busy={props.busy} refreshToken={props.refreshToken} onAssistant={props.onAssistant} onList={props.onDashboardList} feed={<HomeWorkFeed key={props.feedScope} refreshToken={props.refreshToken} owner={props.owner} onHistory={props.onHistory}/>} />;
+ if(props.glassTheme)return <GlassStoreOverview Plot={TrafficPlot} theme={props.glassTheme} storeId={props.storeId||''} storeName={props.storeName||''} busy={props.busy} refreshToken={props.refreshToken} onAssistant={props.onAssistant} onList={props.onDashboardList} />;
  return <LegacyHomeIncoming {...props}/>;
 }
 function LegacyHomeIncoming({refreshToken,busy,onOpenStore,decision,onApproval,owner,feedScope,onHistory,studio=false,glassTheme,onAssistant}:HomeIncomingProps){

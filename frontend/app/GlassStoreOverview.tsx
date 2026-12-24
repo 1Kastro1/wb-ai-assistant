@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import type {CSSProperties,ReactNode,ComponentType} from 'react';
+import type {CSSProperties,ComponentType} from 'react';
 import {createBackgroundPoller} from './background-work.mjs';
 import {api} from './client';
 import GlassSculpture from './GlassSculpture';
@@ -18,7 +18,7 @@ type Volume={period:Period;buckets:Bucket[];totals:{reviews:number;questions:num
 type Mode='incoming'|'answered';
 type Cell={key:string;value:Volume|null;failed:boolean};
 export type DashboardListTarget={storeId:string;period:Period;kind:'reviews'|'questions';unanswered?:boolean;product?:{id:string;name:string};ratings?:number[]};
-type Props={Plot:ComponentType<{buckets:Bucket[];period:Period;mode:Mode;compact?:boolean;glass?:boolean}>;storeId:string;storeName:string;theme:GlassDashboardTheme;busy:boolean;refreshToken:number;feed?:ReactNode;onAssistant?:()=>void;onList?:(target:DashboardListTarget)=>void};
+type Props={Plot:ComponentType<{buckets:Bucket[];period:Period;mode:Mode;compact?:boolean;glass?:boolean}>;storeId:string;storeName:string;theme:GlassDashboardTheme;busy:boolean;refreshToken:number;onAssistant?:()=>void;onList?:(target:DashboardListTarget)=>void};
 const count=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
 const validCount=(n:unknown)=>count(n)?n:null;
 const hour=new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
@@ -38,7 +38,7 @@ function useVolume(storeId:string,period:Period,mode:Mode,revision:number){
  },[key,storeId,period,mode,revision]);
  return cell?.key===key?cell:{key,value:null,failed:false};
 }
-export default function GlassStoreOverview({Plot,storeId,storeName,theme,busy,refreshToken,feed,onAssistant,onList}:Props){
+export default function GlassStoreOverview({Plot,storeId,storeName,theme,busy,refreshToken,onAssistant,onList}:Props){
  const [period,setPeriod]=useState<Period>('week'),[retry,setRetry]=useState(0);
  const numberScope=JSON.stringify([storeId,period]);
  const incoming=useVolume(storeId,period,'incoming',refreshToken+retry),replies=useVolume(storeId,period,'answered',refreshToken+retry);
@@ -63,12 +63,11 @@ export default function GlassStoreOverview({Plot,storeId,storeName,theme,busy,re
   {(incoming.failed||replies.failed)&&<p role="status">Не удалось обновить часть сводки. {incoming.value||replies.value?'Сохранённые данные показаны для выбранного магазина и периода. ':''}<button type="button" onClick={()=>setRetry(x=>x+1)}>Повторить</button></p>}
   <div className="store-grid">
    <article className="glass-hero store-card"><GlassSculpture theme={theme}/><div className="glass-hero-foot">{onAssistant&&<button type="button" onClick={onAssistant}>К ассистенту <span aria-hidden="true">↗</span></button>}<div className="glass-hero-pill" title="Доля поступивших за выбранный период отзывов, у которых есть ответ"><i aria-hidden="true" style={{'--progress':(resolved??0)+'%'} as CSSProperties}/><span>Обработано отзывов<strong><DashboardNumber value={resolved} suffix="%" scope={numberScope}/></strong></span></div></div></article>
-   <section className="store-card store-chart"><h2>Ответы покупателям</h2><p className="glass-chart-total"><strong><DashboardNumber value={response?validCount(response.totals.reviews+response.totals.questions):null} scope={numberScope}/></strong> подтверждено за период</p><p className="store-legend"><i/>Отзывы <i/>Вопросы · МСК</p>{response?<Plot buckets={response.buckets} mode="answered" period={period} glass compact/>:<p role="status">{!storeId?'Выберите магазин':replies.failed?'График недоступен':'Загружаем график…'}</p>}</section>
+   <section className="store-card store-chart"><h2>Ответы покупателям</h2><p className="glass-chart-total"><strong><DashboardNumber value={response?validCount(response.totals.reviews+response.totals.questions):null} scope={numberScope}/></strong> подтверждено за период</p><p className="store-legend"><i/>Отзывы <i/>Вопросы · МСК</p>{response?<Plot buckets={response.buckets} mode="answered" period={period} glass compact/>:<p role="status">{!storeId?'Выберите магазин':replies.failed?'График недоступен':'Загружаем график…'}</p>}{response&&<div className="sr-only"><table><caption>Подтверждённые публикации · МСК</caption><thead><tr><th>Время</th><th>Отзывы</th><th>Вопросы</th></tr></thead><tbody>{response.buckets.map(b=><tr key={b.start}><th>{(period==='today'?hour:day).format(new Date(b.start))}</th><td>{b.reviews}</td><td>{b.questions}</td></tr>)}</tbody></table></div>}</section>
    {tiles.map(({label,value,note,target,digits})=><article className="store-card store-metric" key={label}><h2>{label}</h2><strong><DashboardNumber value={value} digits={digits} scope={numberScope}/></strong><small>{value===null&&!data?missing:note}</small>{onList&&storeId&&target&&value!==null&&<button disabled={busy} type="button" aria-label={'Открыть: '+label} onClick={()=>open(target)}/>}</article>)}
    <section className="store-card store-ranking"><h2>Отзывы по товарам</h2>{productRows?.length?<ol>{productRows.map(p=><li key={p.id}><button type="button" disabled={busy||!onList} onClick={()=>open({kind:'reviews',product:{id:p.id,name:p.name}})}><span>{p.name}</span><i aria-hidden="true" style={{'--fill':(p.count/Math.max(1,...productRows.map(row=>row.count))*100)+'%'} as CSSProperties}/><b><DashboardNumber value={validCount(p.count)} scope={numberScope}/></b></button></li>)}</ol>:<p>{data&&summary?'Нет отзывов с привязкой к товару':missing}</p>}</section>
    <section className="store-card store-share"><h2>Тональность отзывов</h2><p>По оценкам: 4–5 · 3 · 1–2</p>{classified&&ratings?<div className="store-distribution"><div className="store-donut" style={{'--ring':'conic-gradient('+stops.join(',')+')'} as CSSProperties}><b><DashboardNumber value={classified} scope={numberScope}/></b></div><div>{parts.map(p=><button key={p.key} type="button" disabled={busy||!onList} onClick={()=>open({kind:'reviews',ratings:[...p.ratings]})}><i style={{background:p.color}}/>{p.label} ({p.range}) <b><DashboardNumber value={validCount(ratings[p.key])} scope={numberScope}/></b></button>)}</div></div>:<p>{data&&summary?'Нет оценок за период':missing}</p>}</section>
    <section className="store-card store-trend"><h2>Новые отзывы</h2><p>Поступления · время Москвы</p>{bars.length?<div className="glass-trend-bars">{bars.map(b=><div key={b.from} title={b.range+': '+b.value}><strong><DashboardNumber value={validCount(b.value)} scope={numberScope}/></strong><i style={{height:(b.value/peak*67)+'px'}}/><small>{b.from}</small></div>)}</div>:<p>{missing}</p>}</section>
   </div>
-  <details className="store-extras"><summary>Журнал и данные графика</summary>{feed}{response&&<table><caption>Подтверждённые публикации · МСК</caption><thead><tr><th>Время</th><th>Отзывы</th><th>Вопросы</th></tr></thead><tbody>{response.buckets.map(b=><tr key={b.start}><th>{(period==='today'?hour:day).format(new Date(b.start))}</th><td>{b.reviews}</td><td>{b.questions}</td></tr>)}</tbody></table>}</details>
  </div>;
 }

@@ -131,8 +131,6 @@
  & .store-distribution button {display:flex;align-items:center;gap:6px;white-space:nowrap}
  & .store-distribution button b{margin-left:auto}
  & .store-trend>p {color:var(--glass-secondary)}
- & .store-extras{margin:12px 0;color:var(--theme-muted);font-size:.79rem}
- & .store-extras summary {cursor:pointer;width:fit-content}
 }
 @media(max-width:1000px){.shell.experience-shell.workspace-design[data-glass-theme] .store-overview .store-distribution {align-items:start}}
 @media(max-width:650px){.shell.experience-shell.workspace-design[data-glass-theme] .store-overview {
@@ -175,7 +173,6 @@
  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .home-dashboard {
   & .home-overview {margin-bottom:3px;padding-bottom:0}
   & .store-overview .store-period {margin-bottom:6px}
-  & .store-overview .store-extras {margin:7px 0 0}
  }
 }
 @media(min-width:1051px) and (max-height:880px){
