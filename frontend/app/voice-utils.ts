@@ -13,7 +13,9 @@ export function speechChunks(text:string){
 
 export async function createAudioCapture(context:AudioContext,onChunk:(chunk:Float32Array)=>void):Promise<AudioNode>{
   if(context.audioWorklet){
-    await context.audioWorklet.addModule('/audio-capture.worklet.js');const node=new AudioWorkletNode(context,'local-audio-capture');node.port.onmessage=event=>onChunk(new Float32Array(event.data));return node;
+    try {
+      await context.audioWorklet.addModule('/audio-capture.worklet.js');const node=new AudioWorkletNode(context,'local-audio-capture');node.port.onmessage=event=>onChunk(new Float32Array(event.data));return node;
+    } catch { /* Older browsers or a failed module load: retain local capture. */ }
   }
   const node=context.createScriptProcessor(4096,1,1);node.onaudioprocess=event=>onChunk(new Float32Array(event.inputBuffer.getChannelData(0)));return node;
 }

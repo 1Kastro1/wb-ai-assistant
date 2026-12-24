@@ -3,6 +3,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState, FormEvent, type CSSProperties } from 'react';
 import {api,apiAudio,apiDownload,setCsrf} from './client';
 import {createAudioCapture,speechChunks,wavFromAudio} from './voice-utils';
+import {createManualVoiceDetector} from './voice-capture.mjs';
 import MarketplaceConnection from './MarketplaceConnection';
 import AddStorePanel from './AddStorePanel';
 import AppSidebar,{WorkspaceSectionPicker} from './AppSidebar';
@@ -203,6 +204,8 @@ export default function App() {
   const [settingsTab, commitSettingsTab] = useState('connections');
   const [voice, setVoice] = useState<Row>({available:false}), [voiceEnabled, setVoiceEnabled] = useState(false), [recording, setRecording] = useState(false), [voiceBusy, setVoiceBusy] = useState(false), [wakeEnabled,setWakeEnabled]=useState(false), [wakeAwake,setWakeAwake]=useState(false);
   const [voicePrefs,setVoicePrefs]=useState<Row>(defaultVoicePrefs);
+  const [manualVoicePhase,setManualVoicePhase]=useState<'idle'|'opening'|'recording'|'recognizing'|'thinking'>('idle'),[micLevel,setMicLevel]=useState(0);
+  const manualVoiceRef=useRef<'idle'|'opening'|'recording'|'recognizing'|'thinking'>('idle'),manualVoiceGeneration=useRef(0);
   const [portableSync,setPortableSync]=useState<Row>({enabled:false,directory:'',hours:24}),[syncPassword,setSyncPassword]=useState('');
   const [wbStatus,setWbStatus]=useState<Row>({state:'idle',kind:'',message:''});
   const [syncReport,setSyncReport]=useState<Row>({stores:[]});
@@ -250,7 +253,7 @@ export default function App() {
   async function toggleAssistant() {
     const result=await api('/settings/assistant','PATCH',{enabled:!assistantEnabled});
     setAssistantEnabled(Boolean(result.enabled));
-    if(!result.enabled){stopSpeaking();stopWakeListening();setWakeEnabled(false);}
+    if(!result.enabled){stopSpeaking();stopWakeListening();cancelManualRecording();setWakeEnabled(false);}
     await refresh();
     setNotice(result.enabled?'Ассистент включён.':'Ассистент отключён. Генерация, автоответы и голос остановлены.');
   }
@@ -400,8 +403,9 @@ export default function App() {
   useEffect(()=>{let prefs=defaultVoicePrefs;try{prefs={...defaultVoicePrefs,...JSON.parse(window.localStorage.getItem('wb_voice_prefs')||'{}')}}catch{}setVoicePrefs(prefs);voicePrefsRef.current=prefs;setVoiceEnabled(true);voiceEnabledRef.current=true;window.localStorage.setItem('wb_voice_enabled','true')},[]);
   useEffect(()=>{conversationRef.current=conversation},[conversation]);
   useEffect(()=>{contextRef.current=context},[context]);
-  useEffect(()=>()=>stopWakeListening(),[]);
-  useEffect(()=>{if((!assistantEnabled||!voicePrefs.autoStart)&&wakeMonitor.current){stopWakeListening();return}if(assistantEnabled&&logged&&!currentUser.must_change_password&&voice.stt&&voicePrefs.autoStart&&!wakeMonitor.current)void startWakeListening().then(()=>setWakeEnabled(true)).catch(()=>{setWakeEnabled(false);setNotice('Не удалось включить микрофон. Текстовый чат доступен; для голосового ввода проверьте разрешение браузера.')})},[assistantEnabled,logged,currentUser.must_change_password,voice.stt,voicePrefs.autoStart]);
+  useEffect(()=>()=>{stopWakeListening();cancelManualRecording()},[]);
+  useEffect(()=>{if(!logged||!assistantEnabled||page!=='Ассистент'||currentUser.must_change_password)cancelManualRecording()},[logged,assistantEnabled,page,currentUser.must_change_password]);
+  useEffect(()=>{if((!assistantEnabled||!voicePrefs.autoStart)&&wakeMonitor.current){stopWakeListening();return}if(assistantEnabled&&logged&&!currentUser.must_change_password&&voice.stt&&voicePrefs.autoStart&&!wakeMonitor.current)void startWakeListening().then(()=>setWakeEnabled(Boolean(wakeMonitor.current))).catch(()=>{setWakeEnabled(false);setNotice('Не удалось включить микрофон. Текстовый чат доступен; для голосового ввода проверьте разрешение браузера.')})},[assistantEnabled,logged,currentUser.must_change_password,voice.stt,voicePrefs.autoStart]);
   useEffect(()=>{setBatchJob(current=>batchProgressJob(jobs,stores.active,current))},[jobs,stores.active]);
   useEffect(()=>{setSelected(current=>{const next=current.filter(id=>reviews.some(r=>r.id===id&&!r.is_answered));return next.length===current.length?current:next})},[reviews]);
   useEffect(()=>{setSelectedQuestions(current=>{const next=current.filter(id=>questions.some(q=>q.id===id&&!q.is_answered));return next.length===current.length?current:next})},[questions]);
@@ -433,7 +437,7 @@ export default function App() {
     const wake=()=>poller.wake();document.addEventListener('visibilitychange',wake);
     return()=>{stopped=true;poller.stop();if(notificationPoller.current===poller)notificationPoller.current=null;document.removeEventListener('visibilitychange',wake)};
   },[logged,ready,currentUser.id,currentUser.must_change_password,viewingNotifications]);
-  async function logoutAccount(){if(!leaveSettings())return;if(loggingOut)return;setLoggingOut(true);setError('');try{await Promise.all(Array.from(draftFlushers.current.values()).map(flush=>flush()));await endSession(api);try{stopWakeListening();stopSpeaking();const current=recorder.current;if(current){current.stream.getTracks().forEach((track:MediaStreamTrack)=>track.stop());void current.context.close();recorder.current=null;}}catch{}setCsrf('');setCurrentUser({});setLogged(false);try{for(const key of Object.keys(sessionStorage))if(key.startsWith('draft-job:')||key.startsWith('draft-edit:')||key==='registration-receipt')sessionStorage.removeItem(key)}catch{}window.location.replace(window.location.pathname);}catch(e){setError(e instanceof Error?e.message:'Не удалось выйти. Повторите попытку.');setLoggingOut(false)}}
+  async function logoutAccount(){if(!leaveSettings())return;if(loggingOut)return;setLoggingOut(true);setError('');try{await Promise.all(Array.from(draftFlushers.current.values()).map(flush=>flush()));await endSession(api);try{stopWakeListening();stopSpeaking();cancelManualRecording()}catch{}setCsrf('');setCurrentUser({});setLogged(false);try{for(const key of Object.keys(sessionStorage))if(key.startsWith('draft-job:')||key.startsWith('draft-edit:')||key==='registration-receipt')sessionStorage.removeItem(key)}catch{}window.location.replace(window.location.pathname);}catch(e){setError(e instanceof Error?e.message:'Не удалось выйти. Повторите попытку.');setLoggingOut(false)}}
   async function login(e: FormEvent) { e.preventDefault(); await run(async () => { if(!initialized && password !== confirmation) throw new Error('Пароли не совпадают'); const path=registering?'/auth/register':initialized?'/auth/login':'/auth/setup';const payload=registering?{username,password}:initialized?{username,password}:{username,password,confirmation,display_name:'Владелец'};const r = await api(path,'POST',payload); if(registering){setRegistrationReceipt(r);try{sessionStorage.setItem('registration-receipt',JSON.stringify(r))}catch{}setPassword('');setConfirmation('');window.history.replaceState(null,'',window.location.pathname);return;} setCsrf(r.csrf); setCurrentUser(r.user||{}); setCurrentPassword(r.user?.must_change_password?password:''); setPassword(''); setConfirmation(''); setInitialized(true); setLogged(true);if(registering){window.history.replaceState(null,'',window.location.pathname);setInviteToken('');} if(!r.user?.must_change_password){await refresh('shell',false,r.user?.role);} }); }
   async function send(value = input, waitForVoice = false) {
     if (!assistantEnabled) { setError('Ассистент отключён владельцем. Включите его в настройках автоматизации.'); return; }
@@ -464,9 +468,9 @@ export default function App() {
   }
   function stopWakeListening(){const current=wakeMonitor.current;if(!current)return;clearInterval(current.timer);current.processor.disconnect();current.source.disconnect();current.stream.getTracks().forEach((track:MediaStreamTrack)=>track.stop());void current.context.close();wakeMonitor.current=null;setWakeEnabled(false);setWakeAwake(false)}
   async function startWakeListening(){
-    if(wakeMonitor.current)return;if(!voice.stt)throw new Error('Локальное распознавание речи не готово. Запустите update.bat.');
-    const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});const context=new AudioContext();await context.resume();const source=context.createMediaStreamSource(stream);const monitor:Row={stream,context,source,processor:null,chunks:[],preRoll:[],speechStarted:false,lastVoiceAt:0,speechStartedAt:0,interruptChunks:[],interruptStarted:false,interruptLastVoiceAt:0,interruptStartedAt:0,interruptProcessing:false,phase:'wake',processing:false,listenUntil:0,endRequested:false};
-    const processor=await createAudioCapture(context,chunk=>{let energy=0;for(let i=0;i<chunk.length;i+=8)energy+=chunk[i]*chunk[i];const level=Math.sqrt(energy/Math.max(1,Math.ceil(chunk.length/8))),now=Date.now();if(monitor.phase==='speaking'){if(level>.012){if(!monitor.interruptStarted){monitor.interruptStarted=true;monitor.interruptStartedAt=now}monitor.interruptLastVoiceAt=now}if(monitor.interruptStarted)monitor.interruptChunks.push(chunk);return}if(!monitor.speechStarted){monitor.preRoll.push(chunk);if(monitor.preRoll.length>100)monitor.preRoll.shift()}if(level>.009){if(!monitor.speechStarted){monitor.speechStarted=true;monitor.speechStartedAt=now;monitor.chunks.push(...monitor.preRoll);monitor.preRoll=[]}monitor.lastVoiceAt=now}if(monitor.speechStarted)monitor.chunks.push(chunk)});monitor.processor=processor;source.connect(processor);processor.connect(context.destination);
+    if(wakeMonitor.current||manualVoiceRef.current!=='idle')return;if(!voice.stt)throw new Error('Локальное распознавание речи не готово. Запустите update.bat.');
+    const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});if(manualVoiceRef.current!=='idle'){stream.getTracks().forEach(track=>track.stop());return}const context=new AudioContext();await context.resume();const source=context.createMediaStreamSource(stream);const monitor:Row={stream,context,source,processor:null,chunks:[],preRoll:[],speechStarted:false,lastVoiceAt:0,speechStartedAt:0,interruptChunks:[],interruptStarted:false,interruptLastVoiceAt:0,interruptStartedAt:0,interruptProcessing:false,phase:'wake',processing:false,listenUntil:0,endRequested:false};
+    const processor=await createAudioCapture(context,chunk=>{let energy=0;for(let i=0;i<chunk.length;i+=8)energy+=chunk[i]*chunk[i];const level=Math.sqrt(energy/Math.max(1,Math.ceil(chunk.length/8))),now=Date.now();if(monitor.phase==='speaking'){if(level>.012){if(!monitor.interruptStarted){monitor.interruptStarted=true;monitor.interruptStartedAt=now}monitor.interruptLastVoiceAt=now}if(monitor.interruptStarted)monitor.interruptChunks.push(chunk);return}if(!monitor.speechStarted){monitor.preRoll.push(chunk);if(monitor.preRoll.length>100)monitor.preRoll.shift()}if(level>.009){if(!monitor.speechStarted){monitor.speechStarted=true;monitor.speechStartedAt=now;monitor.chunks.push(...monitor.preRoll);monitor.preRoll=[]}monitor.lastVoiceAt=now}if(monitor.speechStarted)monitor.chunks.push(chunk)});monitor.processor=processor;if(manualVoiceRef.current!=='idle'){await releaseCapture(monitor);return}source.connect(processor);processor.connect(context.destination);
     monitor.timer=window.setInterval(async()=>{
       const now=Date.now();
       if(monitor.phase==='speaking'){
@@ -492,16 +496,71 @@ export default function App() {
       }catch(e){const message=e instanceof Error?e.message:'Ошибка голосовой активации';if(!message.includes('Речь не распознана'))setError(message)}finally{monitor.processing=false}
     },200);wakeMonitor.current=monitor;setWakeEnabled(true);voiceEnabledRef.current=true;setVoiceEnabled(true);window.localStorage.setItem('wb_voice_enabled','true');
   }
+  function manualPhase(phase:typeof manualVoiceRef.current){manualVoiceRef.current=phase;setManualVoicePhase(phase);setRecording(phase==='recording')}
+  async function releaseCapture(current:Row){
+    if(current.timer)clearTimeout(current.timer);
+    try{current.processor?.disconnect();current.source?.disconnect()}catch{}
+    current.stream?.getTracks().forEach((track:MediaStreamTrack)=>track.stop());
+    if(current.context&&current.context.state!=='closed')await current.context.close().catch(()=>{});
+  }
+  function cancelManualRecording(){
+    manualVoiceGeneration.current++;
+    const current=recorder.current;recorder.current=null;if(current)void releaseCapture(current);
+    manualPhase('idle');setMicLevel(0)
+  }
   async function startRecording() {
-    setError('');
-    if(!voice.stt){setError('Модель на сервере распознавания речи не готова. Запустите update.bat.');return;}
-    try {const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});const context=new AudioContext();await context.resume();const source=context.createMediaStreamSource(stream);const chunks:Float32Array[]=[];const processor=await createAudioCapture(context,chunk=>chunks.push(chunk));source.connect(processor);processor.connect(context.destination);recorder.current={stream,context,source,processor,chunks,started:Date.now()};setRecording(true);}
-    catch{setError('Нет доступа к микрофону. Разрешите его для этого сайта в браузере.')}
+    if(manualVoiceRef.current!=='idle'||!assistantEnabled||busy||voiceBusy)return;
+    setError('');setNotice('');
+    if(!voice.stt){setError('Распознавание речи на сервере недоступно. Проверьте раздел голосовых настроек.');return}
+    if(!navigator.mediaDevices?.getUserMedia){setError('Браузер не предоставляет доступ к микрофону. Откройте сайт через HTTPS.');return}
+    stopWakeListening();
+    const generation=++manualVoiceGeneration.current;manualPhase('opening');
+    const capture:Row={stream:null,context:null,source:null,processor:null,chunks:[],timer:0,lastMeter:0};
+    recorder.current=capture;
+    try{
+      capture.stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+      if(generation!==manualVoiceGeneration.current){await releaseCapture(capture);return}
+      const audioContext=new AudioContext();capture.context=audioContext;await audioContext.resume();
+      if(audioContext.state!=='running')throw new Error('AudioContext suspended');
+      if(generation!==manualVoiceGeneration.current){await releaseCapture(capture);return}
+      capture.source=audioContext.createMediaStreamSource(capture.stream);
+      capture.detector=createManualVoiceDetector(audioContext.sampleRate);
+      capture.processor=await createAudioCapture(audioContext,chunk=>{
+        if(recorder.current!==capture||manualVoiceRef.current!=='recording')return;
+        capture.chunks.push(chunk);
+        const state=capture.detector.push(chunk),now=window.performance.now();
+        if(now-capture.lastMeter>=80){capture.lastMeter=now;setMicLevel(state.level)}
+        if(state.finish==='send')void stopRecording();
+        else if(state.finish==='empty'){cancelManualRecording();setError('Не слышу речи. Проверьте выбранный микрофон и громкость, затем повторите.')}
+      });
+      if(generation!==manualVoiceGeneration.current){await releaseCapture(capture);return}
+      capture.source.connect(capture.processor);capture.processor.connect(audioContext.destination);
+      // Safety limit also handles a device that produces no audio callbacks at all.
+      capture.timer=window.setTimeout(()=>{if(recorder.current===capture){if(capture.detector.hasAudio())void stopRecording();else{cancelManualRecording();setError('Микрофон не передал звук. Проверьте устройство ввода.')}}},27000);
+      for(const track of capture.stream.getAudioTracks())track.addEventListener('ended',()=>{if(recorder.current===capture){cancelManualRecording();setError('Микрофон отключён. Подключите устройство и повторите.')}},{once:true});
+      manualPhase('recording');
+    }catch(e){
+      if(recorder.current===capture){recorder.current=null;manualPhase('idle');setMicLevel(0);
+        const name=(e as Error)?.name;
+        setError(name==='NotAllowedError'?'Нет доступа к микрофону. Разрешите его для этого сайта в браузере.':name==='NotFoundError'?'Микрофон не найден. Подключите или выберите устройство ввода.':'Не удалось начать запись. Проверьте микрофон и обновите страницу.')}
+      await releaseCapture(capture)
+    }
   }
   async function stopRecording() {
-    const current=recorder.current;if(!current)return;setRecording(false);setVoiceBusy(true);recorder.current=null;current.processor.disconnect();current.source.disconnect();current.stream.getTracks().forEach((track:MediaStreamTrack)=>track.stop());const blob=wavFromAudio(current.chunks,current.context.sampleRate);await current.context.close();
-    try {const form=new FormData();form.append('audio',blob,'voice.wav');const result=await api('/voice/stt','POST',form);setInput(result.text);await send(result.text)}
-    catch(e){setError(e instanceof Error?e.message:'Не удалось распознать речь')}finally{setVoiceBusy(false)}
+    const current=recorder.current;if(!current||manualVoiceRef.current!=='recording')return;
+    const generation=manualVoiceGeneration.current;recorder.current=null;manualPhase('recognizing');setMicLevel(0);
+    const sampleRate=current.context.sampleRate,hasAudio=current.detector.hasAudio();
+    await releaseCapture(current);
+    if(generation!==manualVoiceGeneration.current)return;
+    if(!hasAudio){manualPhase('idle');setError('Запись пуста. Проверьте выбранный микрофон и повторите.');return}
+    try{
+      const form=new FormData();form.append('audio',wavFromAudio(current.chunks,sampleRate),'voice.wav');
+      const result=await api('/voice/stt','POST',form,30000);
+      if(generation!==manualVoiceGeneration.current)return;
+      const text=String(result.text||'').trim();if(!text)throw new Error('Речь не распознана. Повторите команду.');
+      manualPhase('thinking');await send(text,true);
+    }catch(e){if(generation===manualVoiceGeneration.current)setError(e instanceof Error?e.message:'Не удалось распознать речь')}
+    finally{if(generation===manualVoiceGeneration.current)manualPhase('idle')}
   }
   function toggleVoice(){const enabled=!voiceEnabled;voiceEnabledRef.current=enabled;setVoiceEnabled(enabled);window.localStorage.setItem('wb_voice_enabled',String(enabled));if(!enabled)stopSpeaking()}
   async function downloadPortable(){
@@ -667,33 +726,35 @@ export default function App() {
             </button>}
           </div>
         </div>);
-        const composer = <form className="composer" onSubmit={e=>{e.preventDefault();send();}}>
+        const manualActive=manualVoicePhase!=='idle';
+        const voiceStatus=manualVoicePhase==='opening'?'Подключаем микрофон…':recording?'Говорите · отправлю после паузы':manualVoicePhase==='recognizing'?'Распознаю речь…':voiceBusy?'Ассистент говорит…':manualVoicePhase==='thinking'?'Готовлю ответ…':wakeAwake?'Диалог активен · я слушаю':wakeEnabled?'Микрофон активен · скажите «'+(voicePrefs.wakeWord||'брат')+'»':voice.stt&&ai.available===true?`${ai.selected} · голос готов`:!voice.stt&&resourceTimes.voice?.stale===false?'Распознавание речи недоступно':ai.available===false?'AI на сервере недоступен':'Проверяем готовность AI…';
+        const composer = <form className="composer" onSubmit={e=>{e.preventDefault();if(!manualActive)send();}}>
           <textarea aria-label="Сообщение ассистенту" disabled={!assistantEnabled}
             placeholder={assistantEnabled?'Напишите, что нужно сделать…':'Ассистент отключён'}
             value={input} onChange={e=>setInput(e.target.value)}
-            onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!busy)send();}}}
+            onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!busy&&!manualActive)send();}}}
           />
           <div>
-            <small>{recording?'Говорите — я слушаю…':voiceBusy?'Ассистент говорит…':wakeAwake?'Диалог активен · я слушаю':wakeEnabled?'Микрофон активен · скажите «Брат»':ai.available===true?`${ai.selected} · на сервере приложения`:ai.available===false?'AI на сервере недоступен':'Проверяем готовность AI…'}
-              <span className={'dot '+(recording?'recording':'')}/>
+            <small className="manual-voice-status" role="status">{voiceStatus}
+              {recording?<span aria-hidden="true" className="manual-voice-meter"><i style={{transform:`scaleX(${micLevel})`}}/></span>:<span className="dot"/>}
             </small>
             <div className="composer-actions">
               <button type="button" className={'voice-toggle '+(voiceEnabled?'active':'')} disabled={!assistantEnabled||!voice.tts}
                 onClick={toggleVoice} aria-label={voiceEnabled?'Выключить озвучивание':'Включить озвучивание'}>
                 <AppIcon name={voiceEnabled?'speaker':'speaker-off'}/>
               </button>
-              <button type="button" className={'microphone '+(recording?'active':'')} disabled={!assistantEnabled||busy||voiceBusy||!voice.stt||wakeEnabled}
+              <button type="button" className={'microphone '+(recording?'active':'')} disabled={!assistantEnabled||(!recording&&(busy||voiceBusy||manualActive||!voice.stt))}
                 onClick={recording?stopRecording:startRecording} aria-label={recording?'Остановить запись':'Говорить с ассистентом'}>
                 <AppIcon name={recording?'stop':'microphone'}/>
               </button>
-              <button className="send" disabled={!assistantEnabled||busy||!input.trim()} aria-label="Отправить сообщение">
+              <button className="send" disabled={!assistantEnabled||busy||manualActive||!input.trim()} aria-label="Отправить сообщение">
                 <AppIcon name="arrow-up"/>
               </button>
             </div>
           </div>
         </form>;
         const footer = <small className="composer-note">
-          {wakeEnabled?'Скажите «Брат». После ответа продолжайте разговор без повторения ключевого слова.':'Разрешите микрофон в браузере и обновите страницу для голосовой активации.'}
+          {wakeEnabled?'Скажите «Брат». После ответа продолжайте разговор без повторения ключевого слова.':'Нажмите микрофон, говорите и сделайте паузу. Можно остановить запись повторным нажатием.'}
         </small>;
         const storeContext = <>
           <p className="eyebrow">КОНТЕКСТ МАГАЗИНА</p><h3>На вашем контроле</h3>

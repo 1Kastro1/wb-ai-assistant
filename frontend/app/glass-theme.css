@@ -307,3 +307,9 @@ html:has(>body>.shell.experience-shell.workspace-design[data-layout=studio][data
   .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .compact-review .review-manual-actions > summary {border-color:ButtonText}
   .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .compact-review .review-manual-actions > summary:focus-visible {outline-color:Highlight}
 }
+
+/* Manual microphone feedback uses the current theme and never shifts the composer. */
+.workspace-design .manual-voice-status{display:flex;align-items:center;gap:7px;min-width:0}
+.workspace-design .manual-voice-meter{display:inline-block;width:36px;height:5px;border-radius:999px;overflow:hidden;background:var(--theme-soft,#ddd);flex:none}
+.workspace-design .manual-voice-meter i{display:block;width:100%;height:100%;background:#21b986;border-radius:inherit;transform-origin:left center}
+@media (prefers-reduced-motion:reduce){.workspace-design .manual-voice-meter i{transition:none}}

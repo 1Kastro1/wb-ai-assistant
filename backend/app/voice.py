@@ -125,9 +125,12 @@ def transcribe(raw: bytes, grammar: list[str] | None = None) -> str:
         from vosk import KaldiRecognizer
         with _stt_lock:
             recognizer = KaldiRecognizer(_load_stt(), wav.getframerate(), json.dumps(grammar, ensure_ascii=False)) if grammar else KaldiRecognizer(_load_stt(), wav.getframerate())
+            segments = []
             while data := wav.readframes(4000):
-                recognizer.AcceptWaveform(data)
-            text = json.loads(recognizer.FinalResult()).get('text', '').strip()
+                if recognizer.AcceptWaveform(data):
+                    segments.append(json.loads(recognizer.Result()).get('text', '').strip())
+            segments.append(json.loads(recognizer.FinalResult()).get('text', '').strip())
+            text = ' '.join(segment for segment in segments if segment)
     if not text:
         raise ValueError('Речь не распознана. Говорите ближе к микрофону и повторите.')
     return text
