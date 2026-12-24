@@ -28,15 +28,27 @@ with sync_playwright() as pw:
     assert abs(data['document']-data['shell'])<=2 and data['shell']>=height-2,data
     # The compact wide desktop layout should fit this viewport without a tail.
     if width>1050: assert data['document']<=height+3,(role,theme,width,data)
-    if width==1885: assert height-p.locator('.store-extras').bounding_box()['y']<=90,(role,theme,width,data)
+    if width==1885: assert 0<=height-(p.locator('.store-grid').bounding_box()['y']+p.locator('.store-grid').bounding_box()['height'])<=110,(role,theme,width,data)
     p.evaluate('window.scrollTo(0,document.documentElement.scrollHeight)')
     p.screenshot(path=str(OUT/f'{role}-{theme}-{width}.png'))
-    # Genuine extra content remains scrollable. Closing the details removes it.
-    extras=p.locator('.store-extras');summary=extras.locator('summary');summary.click();expect(extras).to_have_attribute('open','');p.evaluate('window.scrollTo(0,document.documentElement.scrollHeight)');expanded=geometry(p)
-    assert expanded['document']>=data['document'] and abs(expanded['document']-expanded['shell'])<=2,expanded
-    assert p.evaluate('Math.abs(window.scrollY+innerHeight-document.documentElement.scrollHeight)<=3')
-    summary.click();expect(extras).not_to_have_attribute('open','');p.evaluate('window.scrollTo(0,document.documentElement.scrollHeight)');closed=geometry(p)
-    assert abs(closed['document']-closed['shell'])<=2 and closed['document']<=max(data['document']+2,height+2),closed
+    # No extra journal, and the original chart still exposes its data.
+    expect(p.locator('.store-extras,.home-work-feed')).to_have_count(0)
+    expect(p.get_by_text('Журнал и данные графика',exact=True)).to_have_count(0)
+    expect(p.locator('.store-chart .incoming-plot svg')).to_be_visible(timeout=30000)
+    expect(p.locator('.store-chart .sr-only table')).to_have_count(1)
+    if width<=1050:
+     assert p.evaluate('Math.abs(window.scrollY+innerHeight-document.documentElement.scrollHeight)<=3')
     print('PASS page canvas',role,theme,width,height,data['document'],flush=True)
+   # The removed link is redundant: both roles retain access in Control.
+   p.get_by_role('button',name='Открыть меню',exact=True).filter(visible=True).click()
+   panel=p.locator('#glass-navigation-drawer')
+   group=panel.get_by_role('button',name='Контроль',exact=True)
+   if group.get_attribute('aria-expanded')=='false':group.click()
+   panel.get_by_role('button',name='История действий',exact=True).click()
+   expect(p.locator('.activity-history')).to_be_visible(timeout=30000)
+   p.set_viewport_size({'width':1885,'height':850})
+   rail.get_by_role('button',name='Главная',exact=True).click()
+   expect(p.locator('.store-grid')).to_be_visible(timeout=30000)
+   print('PASS Control history',role,theme,flush=True)
   ctx.close()
  browser.close()

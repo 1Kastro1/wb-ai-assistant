@@ -25,7 +25,7 @@ with sync_playwright() as pw:
   if width==390:
    page.get_by_role('button',name='Открыть меню',exact=True).filter(visible=True).click()
    panel=page.locator('#glass-navigation-drawer')
-  parent={'Настройки':'Настройка работы','Аналитика':'Контроль'}.get(section)
+  parent={'Настройки':'Настройка работы','Аналитика':'Контроль','История действий':'Контроль'}.get(section)
   if parent:
    group=panel.get_by_role('button',name=parent,exact=True)
    if group.get_attribute('aria-expanded')=='false':group.click()
@@ -78,12 +78,9 @@ with sync_playwright() as pw:
   x=popup.locator('.notification-popover-close');palette(x,'color','--theme-ink');palette(x,'backgroundColor','--theme-soft')
   assert x.evaluate("e=>getComputedStyle(e).boxShadow")=='none'
   page.keyboard.press('Escape');expect(page.locator('.notification-popover')).not_to_be_visible();expect(bell).to_be_focused()
-  journal=page.locator('details.store-extras').filter(has=page.get_by_text('Журнал и данные графика',exact=True))
-  expect(journal).to_be_visible(timeout=30000)
-  if not journal.evaluate('e=>e.open'):journal.locator(':scope > summary').press('Enter')
-  hist=journal.get_by_role('button',name='Открыть историю действий',exact=False)
-  expect(hist).to_be_visible(timeout=30000)
-  hist.focus();hist.press('Enter');expect(page.locator('.activity-history')).to_be_visible()
+  expect(page.locator('.store-extras,.home-work-feed')).to_have_count(0)
+  nav('История действий',width)
+  expect(page.locator('.activity-history')).to_be_visible()
   day=page.locator('.activity-day').first;expect(day).to_be_visible(timeout=30000)
   palette(day,'color','--theme-ink');assert day.evaluate("e=>getComputedStyle(e).backgroundColor")=='rgba(0, 0, 0, 0)'
   expect(page.locator('.workspace-section-guide')).to_have_count(0)
