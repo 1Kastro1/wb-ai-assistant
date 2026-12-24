@@ -13,7 +13,7 @@ THEMES=tuple(os.getenv('QA_THEMES','pearl,ice,glass-graphite').split(','))
 SECTIONS=(('Главная',None),('Отзывы',None),('Вопросы',None),('Ассистент',None),('Товары',None),('Уведомления','Контроль'),('История действий','Контроль'),('Аналитика','Контроль'),('Сторнирование штрафов — Скоро (в разработке)','Контроль'),('Правила ответов','Настройка работы'),('Библиотека ответов','Настройка работы'),('AI Skills','Настройка работы'),('Настройки','Настройка работы'))
 OWNER_ONLY={'Сторнирование штрафов — Скоро (в разработке)','Библиотека ответов','AI Skills'}
 BODY_NAMES={'Правила ответов':'Память','Сторнирование штрафов — Скоро (в разработке)':'Сторнирование штрафов'}
-MARKERS={'Главная':'.store-grid','Отзывы':'.reviews-workspace','Вопросы':'.questions-workspace','Ассистент':'.assistant-layout','Товары':'.products-workspace','Уведомления':'.notification-workspace','История действий':'.activity-history','Аналитика':'.analytics-workspace','Сторнирование штрафов — Скоро (в разработке)':'.penalty-workspace','Правила ответов':'.rules-workspace','Библиотека ответов':'.reply-library','AI Skills':'.settings-workspace','Настройки':'.settings-workspace'}
+MARKERS={'Главная':'.store-grid','Отзывы':'.reviews-workspace','Вопросы':'.questions-workspace','Ассистент':'.glass-chat-view,.assistant-layout','Товары':'.products-workspace','Уведомления':'.notification-workspace','История действий':'.activity-history','Аналитика':'.analytics-workspace','Сторнирование штрафов — Скоро (в разработке)':'.penalty-workspace','Правила ответов':'.rules-workspace','Библиотека ответов':'.reply-library','AI Skills':'.settings-workspace','Настройки':'.settings-workspace'}
 sizes=[(int(w),844 if int(w)<=900 else 900) for w in os.getenv('QA_WIDTHS','1440,390').split(',')]
 issues=[];observations=[]
 def guard(route):
@@ -62,6 +62,7 @@ with sync_playwright() as pw:
     p.set_viewport_size({'width':w,'height':h})
     for i,(section,group) in enumerate(SECTIONS):
      if role=='member' and section in OWNER_ONLY:continue
+     if os.getenv('QA_SECTIONS') and section not in os.environ['QA_SECTIONS'].split(','):continue
      try:
       nav(p,section,group,w)
       key=f'{role}-{theme}-{w}-{i:02d}'
