@@ -120,17 +120,52 @@ html[data-motion=off] .shell.experience-shell.workspace-design[data-layout=studi
  }
 }
 
-/* A store is a multi-line card, not a pill. Mark its existing perimeter
-   without shifting the rail or obscuring the independent publication light. */
+/* Marketplace rows belong to one continuous glass rail. The older appearance
+   preset paints every button as a solid card, leaving dark/white contours.
+   Only the current store owns a perimeter; hover/press are soft optical cues. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar .market-switcher > button {
+  transition:background-color 140ms ease-out,border-color 140ms ease-out,box-shadow 140ms ease-out;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme][data-glass-motion=off] .sidebar .market-switcher > button,
+html[data-motion=off] .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar .market-switcher > button {transition:none}
+@media (prefers-reduced-motion:reduce) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar .market-switcher > button {transition:none}
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar .market-switcher > button:not([aria-current=page]) {
+  border-radius:12px;
+  background:transparent;
+  border-color:transparent;
+  box-shadow:none;
+  color:var(--theme-ink);
+}
+@media (hover:hover) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar .market-switcher > button:not([aria-current=page]):hover:not(:disabled) {
+    background:radial-gradient(ellipse at center,color-mix(in srgb,var(--theme-ink) 9%,transparent),transparent 76%);
+    border-color:transparent;
+    box-shadow:none;
+    color:var(--theme-ink);
+  }
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar .market-switcher > button:not([aria-current=page]):active:not(:disabled) {
+  background:radial-gradient(ellipse at center,color-mix(in srgb,var(--theme-ink) 14%,transparent),transparent 76%);
+  border-color:transparent;
+  box-shadow:none;
+}
+/* A store is a multi-line card, not a pill. Keep its luminous perimeter and
+   translucent face without shifting the rail or obscuring its status light. */
 .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar .market-switcher > button.active[aria-current=page] {
   border-radius:12px;
   border-color:color-mix(in srgb,var(--theme-accent) 62%,var(--selection-edge));
-  background:linear-gradient(145deg,#ffffff22,transparent 58%),rgb(var(--rail-paper)/.66);
+  background:linear-gradient(145deg,#ffffff16,transparent 58%),rgb(var(--rail-paper)/.32);
   box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--theme-accent) 38%,transparent),inset 0 1px 2px #ffffff38,0 0 8px var(--selection-halo);
 }
 .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar .market-switcher > button:focus-visible {
   outline:2px solid var(--theme-focus);
   outline-offset:2px;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar .market-switcher > button:focus:not(:focus-visible),
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar[data-input-mode=pointer] .market-switcher > button:focus {
+  outline:none;
 }
 @media (forced-colors:active) {
   .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .sidebar .market-switcher > button.active[aria-current=page] {border-color:Highlight;outline:1px solid Highlight;outline-offset:-2px}

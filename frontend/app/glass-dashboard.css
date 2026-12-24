@@ -178,7 +178,7 @@
   & .store-overview .store-extras {margin:7px 0 0}
  }
 }
-@media(min-width:1051px) and (max-height:840px){
+@media(min-width:1051px) and (max-height:880px){
  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .home-dashboard {
   & .home-overview h1 {font-size:clamp(25px,2.1vw,32px)}
   & .store-overview .store-grid {gap:10px}
@@ -193,7 +193,7 @@
   & .store-overview .glass-trend-bars {min-height:87px}
  }
 }
-@media(min-width:1051px) and (max-height:840px){
+@media(min-width:1051px) and (max-height:880px){
  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme]>.main>.body[data-section="Главная"] {padding-bottom:8px}
  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .home-dashboard {
   & .home-overview p {margin-top:2px;line-height:1.2}
@@ -213,8 +213,19 @@
   & .store-overview .store-trend .glass-trend-bars {min-height:81px}
  }
 }
-@media(min-width:1051px) and (max-height:840px){
+@media(min-width:1051px) and (max-height:880px){
  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .home-dashboard .store-chart .incoming-tick {font-size:13px}
+}
+
+/* Intermediate desktop heights use the available canvas rather than jumping
+   from the tight short-screen grid to the much taller regular layout. */
+@media (min-width:1051px) and (min-height:841px) and (max-height:880px) {
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .home-dashboard {
+  & .store-overview :is(.glass-hero,.store-chart) {min-height:clamp(260px,33vh,290px)}
+  & .store-overview .store-metric {min-height:105px}
+  & .store-overview :is(.store-ranking,.store-share,.store-trend) {min-height:200px}
+  & .store-overview .store-chart .incoming-plot svg {height:132px}
+ }
 }
 
 /* The final numeral reserves its actual width from the first animated frame,
