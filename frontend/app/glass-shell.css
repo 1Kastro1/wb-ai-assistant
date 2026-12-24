@@ -25,7 +25,7 @@
       border:1px solid var(--rail-edge); border-radius:var(--rail-rad); overflow:auto; scrollbar-width:none; scrollbar-gutter:auto;
       background:transparent; backdrop-filter:none; transform:none; box-shadow:inset 1px 1px 2px #ffffff68,inset -1px -1px 3px #fff3,0 18px 48px -23px #17182733;
       &::before {content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;
-        background:linear-gradient(125deg,#ffffff22,transparent 28% 51%,#ffffff15 51.4%,transparent 68%),radial-gradient(ellipse 96% 28% at 12% 72%,color-mix(in srgb,var(--rail-hue) 31%,transparent),transparent),rgb(var(--rail-paper)/var(--glass-opacity,.4));
+        background:linear-gradient(125deg,#ffffff18 0%,#ffffff06 30%,transparent 46%,#ffffff0c 64%,#ffffff04 83%,transparent 100%),radial-gradient(ellipse 96% 28% at 12% 72%,color-mix(in srgb,var(--rail-hue) 31%,transparent),transparent),rgb(var(--rail-paper)/var(--glass-opacity,.4));
         backdrop-filter:blur(var(--glass-blur,5px)) saturate(130%);-webkit-backdrop-filter:blur(var(--glass-blur,5px)) saturate(130%)}
       &>* {flex-shrink:0}
       & .sidebar-brand-row {margin:4px 0 0;position:relative}
@@ -61,9 +61,9 @@
     &[data-glass-theme=glass-graphite] .studio-navigation-pill[data-ready=true] {box-shadow:inset 3px 0 #f2d4ad}
   }
 }
-[data-glass-theme] .glass-rail-lights {display:block;pointer-events:none;user-select:none;z-index:0;overflow:clip;opacity:.86}
-[data-glass-theme] .glass-rail-lights.scatter {position:absolute;inset:-3px}
-[data-glass-theme] .glass-rail-lights.interlude {position:relative;flex:1 0 24px;min-height:24px}
+[data-glass-theme] .glass-rail-lights {display:block;pointer-events:none;user-select:none;z-index:-1;overflow:visible;opacity:.86}
+[data-glass-theme] .glass-rail-lights.rail-field {position:absolute;inset:0;border-radius:inherit}
+[data-glass-theme] .glass-rail-spacer {display:block;flex:1 0 24px;min-height:24px;pointer-events:none}
 [data-glass-theme] .glass-rail-lights i {position:absolute;width:var(--size);height:var(--size);border-radius:100%;background:white;box-shadow:0 0 4px 1px rgb(var(--rail-halo)),0 0 10px 3px rgb(var(--rail-halo)/.8),0 0 21px 8px rgb(var(--rail-halo)/.46);animation:wb-glass-rail-glow calc(5s / var(--glass-speed,1)) ease-in-out infinite both;animation-delay:calc(var(--phase) * 5s / var(--glass-speed,1))}
 [data-glass-theme] .glass-rail-lights i:nth-child(3n)::after,[data-glass-theme] .glass-rail-lights i:nth-child(3n)::before {content:"";position:absolute;inset:32% -140%;background:linear-gradient(90deg,transparent,white,transparent);border-radius:50%}
 [data-glass-theme] .glass-rail-lights i::before {transform:rotate(90deg)}
@@ -74,8 +74,6 @@
 @media(prefers-reduced-motion:reduce) {[data-glass-theme] .glass-rail-lights i{animation:none;opacity:.32}}
 @media(max-width:900px){[data-glass-theme] .glass-rail-lights{display:none}}
 @media(forced-colors:active){[data-glass-theme] .glass-rail-lights{display:none}}
-/* Keep soft glows continuous across group boundaries; the rail clips at its outside edge. */
-[data-glass-theme] .glass-rail-lights.scatter {overflow:visible}
 
 [data-glass-theme] .glass-mobile-menu-trigger {display:none}
 [data-glass-theme] .glass-rail-lights {opacity:calc(.86 * var(--glass-brightness,1))}
@@ -199,7 +197,7 @@
     & .workbench-navigation .workspace-nav-links {gap:2px}
     & .workbench-navigation .workspace-nav-groups button {min-height:32px}
     & .workbench-navigation .workspace-nav-group+.workspace-nav-group {margin-top:3px;padding-top:2px}
-    & .glass-rail-lights.interlude {min-height:12px;flex-basis:12px}
+    & .glass-rail-spacer {min-height:12px;flex-basis:12px}
     & .profile-menu {padding-top:2px}
   }
 }
@@ -281,9 +279,8 @@
 }
 .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio]>.sidebar .profile-menu[open]>.profile-options button {width:100%;justify-content:center}
 
-/* The group separator and clipped light layers must not form a rectangular
-   "button" behind the disclosure. Keep the scroll region, but give its optical
-   layers the same side gutter as the surrounding rail. */
+/* Give the scrolling navigation its own side gutter without a visible frame.
+   The continuous rail light layer is outside this scrolling region. */
 .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme]>.sidebar {
  --rail-light-gutter:clamp(12px,1.15vw,20px);
  &.is-collapsed {--rail-light-gutter:7px}
@@ -295,9 +292,6 @@
  }
  & #workspace-navigation .workspace-nav-group+.workspace-nav-group {
   border-top-color:transparent;
- }
- & #workspace-navigation .glass-rail-lights.interlude {
-  overflow:visible;
  }
  & #workspace-navigation .workbench-nav-disclosure:not([data-current=true]:not([aria-expanded=true])) {
   background-image:none;

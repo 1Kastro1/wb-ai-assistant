@@ -22,7 +22,7 @@ html:has(>body>.shell.experience-shell.workspace-design[data-layout=studio][data
   --studio-rail:var(--theme-paper); --studio-rail-line:var(--theme-line); --studio-rail-soft:var(--theme-soft);
   --glass-backdrop:
     radial-gradient(ellipse 42% 52% at -6% 57%,var(--glass-hue),transparent 90%),
-    linear-gradient(124deg,transparent 11%,color-mix(in srgb,var(--glass-shine) 68%,transparent) 25%,transparent 25.2% 60%,#ffffff13 60.2%,transparent 78%),
+    linear-gradient(124deg,transparent 4%,color-mix(in srgb,var(--glass-shine) 52%,transparent) 25%,color-mix(in srgb,var(--glass-shine) 12%,transparent) 42%,transparent 54%,#ffffff0e 69%,transparent 91%),
     radial-gradient(ellipse 56% 68% at 86% 91%,var(--glass-shine),transparent),
     linear-gradient(145deg,var(--glass-shine),var(--glass-base) 47%);
   color-scheme:light; color:var(--theme-ink); background:var(--glass-base);
