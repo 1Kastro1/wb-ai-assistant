@@ -186,3 +186,124 @@ html[data-motion=off] .shell dialog.complaint-drawer[open] {animation:none!impor
 .complaint-outcome-rejected{background:#f3eef0;color:#875765}
 .complaint-outcome-summary>small{flex:1 1 100%;min-width:0;overflow-wrap:anywhere;margin-top:0}
 .complaint-automation-copy .complaint-model-note{color:#956424}
+
+/* Complaint workflows share the glass materials; the legacy lavender/white
+   surfaces must not leak into the drawer, filters, table or review editor. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .reviews-workspace {
+  --complaint-radius:var(--glass-radius);
+  --complaint-control-radius:12px;
+  --complaint-error-ink:#8e263a;
+  --complaint-error-paper:#fbe8eb;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme=glass-graphite] .reviews-workspace {
+  --complaint-error-ink:#ffc6cb;
+  --complaint-error-paper:#512d31;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .reviews-workspace :is(.review-complaints-list,dialog.complaint-drawer,.review-complaint) {
+  color:var(--theme-ink);
+  font-size:14px;
+  line-height:1.55;
+  & :is(h1,h2,h3,h4,label,strong,.complaint-product-copy strong,.complaint-detail-meta dd) {color:var(--theme-ink)}
+  & :is(.complaint-automation-copy p,.complaint-automation-copy small,.complaint-automation-copy p.complaint-automation-note,.complaint-list-note,.complaint-pagination small,.complaint-cell-description p,.complaint-product-copy small,.complaint-cell-review small,.complaint-detail-meta dt,.complaint-detail-date,.complaint-source-note,.complaint-editor-counter,.complaint-local-hint,.review-complaint-form label small) {
+    color:var(--theme-muted);
+    font-size:12px;
+    line-height:1.5;
+  }
+  & :is(.complaint-cabinet-link,.review-complaint-actions a,.complaint-review-extra>summary,.complaint-list-note .app-icon,.complaint-state>.app-icon,.complaint-source-note>.app-icon) {color:var(--theme-accent)}
+  & :is(.complaint-automation,.complaint-filter-panel,.review-complaints-scroll,.complaint-state,.complaint-detail-product,.complaint-detail-card,.review-complaint) {
+    min-width:0;
+    background:var(--theme-paper);color:var(--theme-ink);border-color:var(--theme-line);
+    border-radius:var(--complaint-radius);box-shadow:none;
+  }
+  & .complaint-automation.active {background:var(--theme-paper);border-color:var(--theme-line)}
+  & .complaint-automation {padding:16px;gap:12px}
+  & .complaint-automation-icon {background:var(--theme-soft);color:var(--theme-muted)}
+  & .complaint-automation.active .complaint-automation-icon {background:var(--theme-ok-bg);color:var(--theme-ok)}
+  & .complaint-automation-copy h2 {font-size:16px;line-height:1.35;margin:0 0 6px}
+  & .complaint-automation-copy p {font-size:13px;margin:6px 0}
+  & .complaint-automation-copy .review-complaint-actions {margin:8px 0}
+  & .complaint-automation-copy .complaint-model-note {color:var(--theme-warn)}
+  & .complaint-outcome-summary {gap:8px;margin-top:12px}
+  & .complaint-outcome-summary details {flex:1 1 100%;min-width:0}
+  & .complaint-outcome-summary details>summary {padding:8px 10px;min-height:36px;color:var(--theme-ink);cursor:pointer}
+  & .complaint-outcome-summary details[open] small {padding-inline:10px}
+  & .complaint-outcome-approved {background:var(--theme-ok-bg);color:var(--theme-ok)}
+  & .complaint-outcome-rejected {background:var(--complaint-error-paper);color:var(--complaint-error-ink)}
+  & .complaint-outcome-summary span b {color:inherit}
+  & :is(.complaint-filter-trigger,.complaint-refresh,.complaint-cabinet-link,.complaint-ai-action,.review-complaint-actions button:not(.primary),.complaint-close) {
+    background:var(--theme-soft);color:var(--theme-ink);border:1px solid var(--theme-line);
+    box-shadow:none;border-radius:var(--complaint-control-radius);font-size:13px;min-height:40px;
+  }
+  & .complaint-filter-trigger.has-filters {color:var(--theme-accent);border-color:color-mix(in srgb,var(--theme-accent) 30%,var(--theme-paper))}
+  & .complaint-filter-trigger b {color:var(--theme-on);background:var(--theme-accent);border-radius:999px}
+  & .review-complaints-filters {padding:3px;gap:3px;background:var(--theme-soft);border-radius:999px;border:1px solid var(--theme-line)}
+  & :is(.review-complaints-filters button,.complaints-draft-tab) {border:1px solid transparent;border-radius:999px;background:transparent;color:var(--theme-ink);box-shadow:none;min-height:40px;font-size:13px;padding:8px 12px}
+  & :is(.review-complaints-filters button,.complaints-draft-tab)[aria-pressed=true] {
+    background-color:var(--selection-base);background-image:var(--selection-optics);color:var(--selection-text);box-shadow:var(--selection-shadow);
+  }
+  & :is(.complaint-search input,.review-complaint-form textarea,.review-complaint-form select,.complaint-filter-panel select) {
+    font-size:14px;min-width:0;max-width:100%;background:var(--theme-soft);color:var(--theme-ink);border:1px solid var(--theme-line);border-radius:var(--complaint-control-radius);
+  }
+  & :is(.complaint-search input,.review-complaint-form textarea)::placeholder {color:var(--theme-muted);opacity:1}
+  & .complaint-search button {background:transparent;color:var(--theme-accent);border:0;box-shadow:none;border-radius:10px}
+  & .complaint-active-filters button {background:var(--theme-soft);border-color:var(--theme-line);color:var(--theme-ink);border-radius:999px}
+  & :is(.review-complaints-table,.review-complaints-table th,.review-complaints-table td) {color:var(--theme-ink);border-color:var(--theme-line)}
+  & .review-complaints-table th {background:var(--theme-soft);color:var(--theme-muted);padding:12px 14px}
+  & .review-complaints-table td {padding:12px 14px;background:transparent}
+  & .review-complaints-table tbody tr:is(:hover,:focus-within) td {background:var(--theme-soft)}
+  & .review-complaints-table .complaint-open {background:transparent;box-shadow:none;border:0;border-radius:10px}
+  & .complaint-product .product-thumbnail {background:var(--theme-soft);color:var(--theme-muted);border-radius:10px}
+  & .complaint-product-copy strong {font-size:14px;font-weight:650;line-height:1.4}
+  & .complaint-stars {color:var(--theme-muted)}
+  & .complaint-stars .filled {color:var(--theme-warn)}
+  & :is(.complaint-status,.complaint-origin) {color:var(--theme-muted);background:var(--theme-soft);border-radius:999px;font-size:12px}
+  & :is(.complaint-status.pending,.complaint-origin.stale) {background:var(--theme-warn-bg);color:var(--theme-warn)}
+  & .complaint-status.approved {background:var(--theme-ok-bg);color:var(--theme-ok)}
+  & .complaint-status.rejected {background:var(--complaint-error-paper);color:var(--complaint-error-ink)}
+  & .complaint-state {min-height:144px;color:var(--theme-muted)}
+  & :is(.complaint-detail-text,.complaint-detail-meta dd,.complaint-detail-card h4,.complaint-detail-title h3) {color:var(--theme-ink)}
+  & .complaint-detail-text {font-size:14px;line-height:1.55}
+  & :is(.complaint-review-extra,.complaint-source-note,.review-complaint-form) {border-color:var(--theme-line)}
+  & :is(.complaint-review-extra>summary,.review-complaint>summary) {
+    padding:8px 10px;border-radius:var(--complaint-control-radius);min-height:40px;color:var(--theme-ink);font-size:13px;font-weight:650;
+  }
+  & .review-complaint-form {margin-top:12px;padding-top:12px;gap:12px}
+  & .review-complaint-form label {gap:6px;font-size:13px;line-height:1.45}
+  & .review-complaint-form textarea {padding:10px 12px}
+  & .complaint-editor-heading {gap:8px;color:var(--theme-ink);font-size:13px}
+  & .complaint-form-feedback {background:var(--theme-soft);color:var(--theme-ink);border-radius:12px}
+  & .complaint-form-feedback.is-error {background:var(--complaint-error-paper);color:var(--complaint-error-ink)}
+  & :is(button,input,textarea,select,summary,a[href]):focus-visible {outline:2px solid var(--theme-focus);outline-offset:2px}
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .reviews-workspace .review-complaints-list {gap:16px}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .reviews-workspace dialog.complaint-drawer {
+  background:var(--theme-paper);color:var(--theme-ink);border-color:var(--theme-line);
+  border-radius:var(--glass-radius) 0 0 var(--glass-radius);box-shadow:-14px 0 55px -22px #15131980;overflow:hidden;
+  & :is(.complaint-drawer-heading,.complaint-drawer-footer) {background:var(--theme-paper);border-color:var(--theme-line);padding:16px 20px}
+  & .complaint-drawer-heading h2 {margin:0;font-size:20px;line-height:1.25}
+  & .complaint-drawer-body {padding:16px 20px;gap:12px;scrollbar-color:var(--theme-muted) transparent}
+  & :is(.complaint-detail-product,.complaint-detail-card,.review-complaint) {background:var(--theme-soft);border-color:var(--theme-line);padding:14px}
+  & .complaint-drawer-footer a {background:var(--theme-soft);color:var(--theme-accent);border-color:var(--theme-line);border-radius:12px}
+}
+@media (hover:hover) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .reviews-workspace :is(.review-complaints-list,dialog.complaint-drawer,.review-complaint) :is(.complaint-filter-trigger,.complaint-refresh,.complaint-cabinet-link,.complaint-ai-action,.review-complaint-actions button:not(.primary),.complaint-close,.review-complaints-filters button[aria-pressed=false],.complaints-draft-tab[aria-pressed=false]):hover:not(:disabled) {
+    background:color-mix(in srgb,var(--theme-accent) 12%,var(--theme-paper));color:var(--theme-ink);border-color:var(--theme-line);
+  }
+}
+@container workspace-content (max-width:760px) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .review-complaints-list .review-complaints-scroll {border:0;background:transparent;overflow:visible}
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .review-complaints-list .review-complaints-table tbody tr {
+    background:var(--theme-paper);border:1px solid var(--theme-line);border-radius:var(--glass-radius);padding:12px;gap:12px;
+  }
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .review-complaints-list .review-complaints-table td {padding:0;background:transparent}
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .review-complaints-list .review-complaints-table tbody tr:is(:hover,:focus-within) td {background:transparent}
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .review-complaints-list :is(.complaint-cell-reason,.complaint-cell-description)::before {
+    color:var(--theme-muted);font-size:12px;
+  }
+}
+@media(max-width:600px) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .reviews-workspace dialog.complaint-drawer {border-radius:0}
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .reviews-workspace dialog.complaint-drawer :is(.complaint-drawer-body,.complaint-drawer-heading,.complaint-drawer-footer) {padding:12px 14px}
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .reviews-workspace :is(.review-complaints-list,dialog.complaint-drawer,.review-complaint) :is(.complaint-filter-trigger,.complaint-refresh,.complaint-ai-action,.complaint-close,.review-complaint-actions button,.review-complaint>summary,.complaint-review-extra>summary,.review-complaints-filters button,.complaints-draft-tab) {min-height:44px}
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .reviews-workspace :is(.review-complaints-list,dialog.complaint-drawer,.review-complaint) :is(input[type=search],textarea,select) {font-size:16px}
+}

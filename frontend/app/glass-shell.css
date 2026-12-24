@@ -25,7 +25,7 @@
       border:1px solid var(--rail-edge); border-radius:var(--rail-rad); overflow:auto; scrollbar-width:none; scrollbar-gutter:auto;
       background:transparent; backdrop-filter:none; transform:none; box-shadow:inset 1px 1px 2px #ffffff68,inset -1px -1px 3px #fff3,0 18px 48px -23px #17182733;
       &::before {content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;
-        background:linear-gradient(125deg,#ffffff22,transparent 28% 51%,#ffffff15 51.4%,transparent 68%),radial-gradient(ellipse 96% 28% at 12% 72%,color-mix(in srgb,var(--rail-hue) 31%,transparent),transparent),rgb(var(--rail-paper)/var(--glass-opacity,.4));
+        background:linear-gradient(125deg,#ffffff18 0%,#ffffff06 30%,transparent 46%,#ffffff0c 64%,#ffffff04 83%,transparent 100%),radial-gradient(ellipse 96% 28% at 12% 72%,color-mix(in srgb,var(--rail-hue) 31%,transparent),transparent),rgb(var(--rail-paper)/var(--glass-opacity,.4));
         backdrop-filter:blur(var(--glass-blur,5px)) saturate(130%);-webkit-backdrop-filter:blur(var(--glass-blur,5px)) saturate(130%)}
       &>* {flex-shrink:0}
       & .sidebar-brand-row {margin:4px 0 0;position:relative}
@@ -38,8 +38,8 @@
       & .market-switcher button {width:100%;min-height:clamp(34px,4.9vh,52px);height:auto;padding:3px 12px;gap:13px;border:1px solid transparent;border-radius:12px}
       & .market-switcher button.active {background:rgb(var(--rail-paper)/.59);border-color:var(--rail-edge)}
       & .market-switcher .market-symbol {width:27px!important;height:27px!important;border-radius:9px}
-      & .market-switcher .market-copy b {font-size:14px;line-height:1.12;font-weight:550}
-      & .market-switcher .market-copy small {font-size:10px;line-height:1.1;margin:0}
+      & .market-switcher .market-copy b {font-size:14px;line-height:1.23;font-weight:600}
+      & .market-switcher .market-copy small {font-size:11px;line-height:1.24;margin:0}
       & .workbench-navigation {flex:0 0 auto;background:transparent;overflow:visible;margin:clamp(11px,2vh,28px) 0 0;padding:0}
       & .workspace-nav-group {position:relative}
       & .workbench-navigation .workspace-nav-group+.workspace-nav-group {margin-top:5px;padding-top:4px;border-top:1px solid var(--theme-line)}
@@ -61,9 +61,9 @@
     &[data-glass-theme=glass-graphite] .studio-navigation-pill[data-ready=true] {box-shadow:inset 3px 0 #f2d4ad}
   }
 }
-[data-glass-theme] .glass-rail-lights {display:block;pointer-events:none;user-select:none;z-index:0;overflow:clip;opacity:.86}
-[data-glass-theme] .glass-rail-lights.scatter {position:absolute;inset:-3px}
-[data-glass-theme] .glass-rail-lights.interlude {position:relative;flex:1 0 24px;min-height:24px}
+[data-glass-theme] .glass-rail-lights {display:block;pointer-events:none;user-select:none;z-index:-1;overflow:visible;opacity:.86}
+[data-glass-theme] .glass-rail-lights.rail-field {position:absolute;inset:0;border-radius:inherit}
+[data-glass-theme] .glass-rail-spacer {display:block;flex:1 0 24px;min-height:24px;pointer-events:none}
 [data-glass-theme] .glass-rail-lights i {position:absolute;width:var(--size);height:var(--size);border-radius:100%;background:white;box-shadow:0 0 4px 1px rgb(var(--rail-halo)),0 0 10px 3px rgb(var(--rail-halo)/.8),0 0 21px 8px rgb(var(--rail-halo)/.46);animation:wb-glass-rail-glow calc(5s / var(--glass-speed,1)) ease-in-out infinite both;animation-delay:calc(var(--phase) * 5s / var(--glass-speed,1))}
 [data-glass-theme] .glass-rail-lights i:nth-child(3n)::after,[data-glass-theme] .glass-rail-lights i:nth-child(3n)::before {content:"";position:absolute;inset:32% -140%;background:linear-gradient(90deg,transparent,white,transparent);border-radius:50%}
 [data-glass-theme] .glass-rail-lights i::before {transform:rotate(90deg)}
@@ -74,8 +74,6 @@
 @media(prefers-reduced-motion:reduce) {[data-glass-theme] .glass-rail-lights i{animation:none;opacity:.32}}
 @media(max-width:900px){[data-glass-theme] .glass-rail-lights{display:none}}
 @media(forced-colors:active){[data-glass-theme] .glass-rail-lights{display:none}}
-/* Keep soft glows continuous across group boundaries; the rail clips at its outside edge. */
-[data-glass-theme] .glass-rail-lights.scatter {overflow:visible}
 
 [data-glass-theme] .glass-mobile-menu-trigger {display:none}
 [data-glass-theme] .glass-rail-lights {opacity:calc(.86 * var(--glass-brightness,1))}
@@ -106,7 +104,7 @@
       & .market-switcher button {display:flex;align-items:center;width:100%;height:auto;min-height:38px;flex:auto;gap:10px;padding:4px 10px;text-align:left;background:transparent;color:var(--theme-ink);border:1px solid transparent;border-radius:12px}
       & .market-switcher button.active {background:rgb(var(--rail-paper)/.59);border-color:var(--rail-edge)}
       & .market-switcher .market-copy b {font-size:13px;color:var(--theme-ink)}
-      & .market-switcher .market-copy small {display:block;color:var(--theme-muted);font-size:10px}
+      & .market-switcher .market-copy small {display:block;color:var(--theme-muted);font-size:11px;line-height:1.24}
       & .market-switcher .market-connection {margin-inline-start:auto}
       & .market-switcher .nav-label,& .workbench-nav-caption {display:block;font:500 12px/1.3 "Segoe UI",sans-serif;text-transform:none;letter-spacing:0;color:var(--theme-muted);margin:7px 8px}
       & .workbench-navigation {display:block;position:relative;overflow:visible;margin:0;padding:0;width:100%;background:transparent}
@@ -153,10 +151,10 @@
  .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio] .compact-review-topbar .review-mobile-store>select {flex:1;min-width:0;width:0}
  .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio] .compact-review-topbar .glass-mobile-menu-trigger {width:34px;min-width:34px;height:40px}
 }
-@media(min-width:901px){
- .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio]>.sidebar:has(.workbench-nav-disclosure[aria-expanded=true]) .sidebar-brand-row {
-  position:sticky;top:0;z-index:4;border-radius:12px;background:rgb(var(--rail-paper)/.88);
- }
+/* The navigation list, not the brand, is the scrolling region. Opening a
+   group must not introduce an opaque strip across the glass rail. */
+.shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio]>.sidebar .sidebar-brand-row {
+  position:relative;background:transparent;border-color:transparent;box-shadow:none;
 }
 
 /* The sliding pill owns selection. A separate frame is only meaningful for
@@ -199,7 +197,7 @@
     & .workbench-navigation .workspace-nav-links {gap:2px}
     & .workbench-navigation .workspace-nav-groups button {min-height:32px}
     & .workbench-navigation .workspace-nav-group+.workspace-nav-group {margin-top:3px;padding-top:2px}
-    & .glass-rail-lights.interlude {min-height:12px;flex-basis:12px}
+    & .glass-rail-spacer {min-height:12px;flex-basis:12px}
     & .profile-menu {padding-top:2px}
   }
 }
@@ -281,9 +279,8 @@
 }
 .shell.experience-shell.workspace-design[data-glass-theme][data-layout=studio]>.sidebar .profile-menu[open]>.profile-options button {width:100%;justify-content:center}
 
-/* The group separator and clipped light layers must not form a rectangular
-   "button" behind the disclosure. Keep the scroll region, but give its optical
-   layers the same side gutter as the surrounding rail. */
+/* Give the scrolling navigation its own side gutter without a visible frame.
+   The continuous rail light layer is outside this scrolling region. */
 .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme]>.sidebar {
  --rail-light-gutter:clamp(12px,1.15vw,20px);
  &.is-collapsed {--rail-light-gutter:7px}
@@ -295,9 +292,6 @@
  }
  & #workspace-navigation .workspace-nav-group+.workspace-nav-group {
   border-top-color:transparent;
- }
- & #workspace-navigation .glass-rail-lights.interlude {
-  overflow:visible;
  }
  & #workspace-navigation .workbench-nav-disclosure:not([data-current=true]:not([aria-expanded=true])) {
   background-image:none;

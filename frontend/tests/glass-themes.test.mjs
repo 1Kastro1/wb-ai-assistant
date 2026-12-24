@@ -71,7 +71,14 @@ test('rail glows have lateral breathing room and group divisions do not draw a f
  const css=read('glass-shell.css');
  assert.match(css,/padding-inline:var\(--rail-light-gutter\)/);
  assert.match(css,/\.workspace-nav-group\+\.workspace-nav-group\s*\{\s*border-top-color:transparent/);
- assert.match(css,/\.glass-rail-lights.interlude\s*\{\s*overflow:visible/);
+ assert.match(css,/\.glass-rail-lights\.rail-field\s*\{position:absolute;inset:0/);
+ const sidebar=read('AppSidebar.tsx');
+ assert.equal((sidebar.match(/<RailLights /g)||[]).length,1);
+ assert.match(sidebar,/<RailLights theme=\{glassTheme\} count=\{lightCount\}\/>/);
+ assert.doesNotMatch(read('glass-theme.css'),/25\.2%|60\.2%/);
+ assert.doesNotMatch(css,/51\.4%/);
+ assert.match(css,/\.sidebar-brand-row\s*\{\s*position:relative;background:transparent;border-color:transparent;box-shadow:none/);
+ assert.doesNotMatch(css,/sidebar:has\(\.workbench-nav-disclosure\[aria-expanded=true\]\)\s*\.sidebar-brand-row/);
 });
 
 test('the page canvas follows all glass materials beyond the shell without locking document scroll',()=>{

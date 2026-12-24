@@ -30,11 +30,21 @@ with sync_playwright() as pw:
    nav=rail.locator('#workspace-navigation')
    styles=nav.evaluate("e=>{let s=getComputedStyle(e);return [s.overflowY,s.paddingLeft,s.width,s.marginLeft]}");assert styles[0] in (("auto","scroll","visible") if w==390 else ("auto","scroll")) and float(styles[1].replace("px",""))>0,styles
    assert nav.locator('.workspace-nav-group + .workspace-nav-group').evaluate_all("els=>els.every(e=>getComputedStyle(e).borderTopColor==='rgba(0, 0, 0, 0)')")
-   assert nav.locator('.glass-rail-lights').evaluate_all("els=>els.every(e=>getComputedStyle(e).overflow==='visible')")
+   expect(nav.locator('.glass-rail-lights')).to_have_count(0)
+   field=rail.locator(':scope > .glass-rail-lights.rail-field')
+   expect(field).to_have_count(1)
+   assert field.evaluate("e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect();return s.overflow==='visible'&&s.pointerEvents==='none'&&s.position==='absolute'&&r.width>=p.width-3&&r.height>=p.height-3}")
+   assert field.locator('i').count()<=80
+   assert not field.evaluate("e=>e.closest('nav,.market-switcher,.profile-menu')!==null")
+   assert rail.evaluate("e=>!getComputedStyle(e,'::before').backgroundImage.includes('51.4%')")
+   assert not p.locator('.workspace-atmosphere').evaluate(r"e=>/25\.2%|60\.2%/.test(getComputedStyle(e).backgroundImage)")
+   p.screenshot(path=str(OUT/f'{th}-{w}-uncut-lights.png'))
    for g in ['Контроль','Настройка работы']:
     group=rail.get_by_role('button',name=g,exact=True)
     if group.get_attribute('aria-expanded')=='true':group.click()
     group.click();expect(group).to_have_attribute('aria-expanded','true');noframe(group)
+    brand=rail.locator('.sidebar-brand-row')
+    assert brand.evaluate("e=>{const s=getComputedStyle(e);return s.backgroundColor==='rgba(0, 0, 0, 0)'&&s.boxShadow==='none'&&s.position==='relative'}"), (th,w,g)
     links=p.locator('#'+group.get_attribute('aria-controls'))
     child=links.get_by_role('button',name='Правила ответов',exact=True) if g=='Настройка работы' else links.get_by_role('button').first
     child.hover();noframe(child)

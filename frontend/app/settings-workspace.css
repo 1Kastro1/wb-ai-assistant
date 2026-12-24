@@ -193,3 +193,299 @@
 .server-diagnostics .request-metrics-scroll table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums}
 .server-diagnostics .request-metrics-scroll th,.server-diagnostics .request-metrics-scroll td{padding:9px 10px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
 .server-diagnostics .request-metrics-scroll th[scope="row"]{font-weight:500}
+
+/* Settings use the same material system as the working screens. Keep the
+   existing six sections and every permission/automation action; only the
+   layout, states and form surfaces change. Opaque pairs for long reading,
+   softer inset material for detail rows and a single accent for selection. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Настройки"] .settings-workspace[data-section] {
+  --settings-edge:color-mix(in srgb,var(--theme-ink) 15%,var(--theme-paper));
+  --settings-inset:color-mix(in srgb,var(--theme-paper) 35%,var(--theme-soft));
+  --settings-card-radius:var(--glass-radius);
+  --settings-control-radius:clamp(10px,calc(var(--glass-radius) * .65),16px);
+  --settings-gap:14px;
+  color:var(--theme-ink);font-family:inherit;font-size:13px;line-height:1.55;
+  & .settings-overview {gap:12px;margin:0 0 var(--settings-gap)}
+  & .settings-intro {margin:0;gap:12px 18px}
+  & .settings-title-group h1 {font-size:1.75rem;font-weight:650;letter-spacing:-.03em;line-height:1.15}
+  & .settings-intro p,& .settings-context {font-size:13px;line-height:1.45;color:var(--theme-muted)}
+  & .settings-navigation {
+    display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:1fr;
+    align-items:stretch;width:100%;min-width:0;gap:5px;padding:5px;
+    background:var(--settings-inset);border:1px solid var(--settings-edge);
+    border-radius:var(--settings-card-radius);box-shadow:none;
+  }
+  & .settings-navigation:not(:has(button:nth-child(3))) {grid-template-columns:repeat(2,minmax(0,1fr));max-width:520px}
+  & .settings-navigation>button {
+    display:flex;align-items:center;align-self:stretch;justify-content:center;gap:7px;min-width:0;
+    width:100%;height:auto;min-height:44px;padding:7px 10px;margin:0;
+    color:var(--theme-ink);background:transparent;border:1px solid transparent;
+    border-radius:999px;box-shadow:none;
+    text-align:center;line-height:1.35;white-space:normal;
+    transition:background-color .15s ease,border-color .15s ease;
+  }
+  & .settings-navigation>button b {font-size:13px;font-weight:600;white-space:normal;overflow-wrap:anywhere}
+  & .settings-navigation>button.is-active {
+    background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent);
+    box-shadow:inset 0 1px 0 color-mix(in srgb,var(--theme-on) 22%,transparent),0 0 8px color-mix(in srgb,var(--theme-accent) 15%,transparent);
+  }
+  & .settings-navigation>button:not(.is-active):hover {background:var(--theme-paper);border-color:var(--settings-edge);color:var(--theme-ink)}
+  & .settings-navigation>button:focus-visible {outline:2px solid var(--theme-focus);outline-offset:1px}
+  & .settings-personal-appearance {
+    margin:0 0 var(--settings-gap);padding:11px 14px;min-width:0;gap:10px;
+    color:var(--theme-ink);background:var(--theme-paper);
+    border:1px solid var(--settings-edge);border-radius:var(--settings-card-radius);
+    box-shadow:inset 0 1px 0 var(--glass-edge);
+  }
+  & .settings-personal-appearance>div {min-width:0}
+  & .settings-personal-appearance small {font-size:12px;line-height:1.45;color:var(--theme-muted)}
+  & .settings-unsaved {background:var(--theme-warn-bg);color:var(--theme-warn);border-color:var(--settings-edge)}
+  & .settings-state {background:var(--theme-warn-bg);border-color:var(--settings-edge);color:var(--theme-warn);border-radius:var(--settings-control-radius)}
+  & .settings-state>svg,& .settings-state>div :is(b,span) {color:var(--theme-warn)}
+  & :is(.settings-system-stack,.two-columns,.marketplace-connection,.connection-grid,.automation-compact) {gap:var(--settings-gap)}
+  & :is(.card,.automation-hero,.automation-rules,.publication-compact,.automation-complaint-controls,.automation-footer,.settings-advanced) {
+    background:var(--theme-paper);color:var(--theme-ink);
+    border:1px solid var(--settings-edge);border-radius:var(--settings-card-radius);
+    padding:clamp(14px,1.5vw,20px);min-width:0;
+    box-shadow:inset 0 1px 0 var(--glass-edge);
+  }
+  & :is(.card-heading,.marketplace-sync-heading,.automation-heading) {gap:10px;margin:0 0 12px}
+  & :is(h2,h3,h4,label,legend) {color:var(--theme-ink)}
+  & h2 {font-size:1.25rem;font-weight:650;line-height:1.3;letter-spacing:-.02em}
+  & h3 {font-size:1rem;font-weight:650;line-height:1.4;letter-spacing:-.012em}
+  & h4 {font-size:.875rem;font-weight:620;line-height:1.45}
+  & :is(.card h3,.settings-advanced>summary) {font-size:1rem}
+  & :is(.muted,.settings-editor-footer span,.settings-context>span,.settings-context>span:last-child,.connection-fields>label>small,.card small,.automation-title-group p) {
+    color:var(--theme-muted);font-size:12px;line-height:1.55;
+  }
+  & :is(.settings-title-icon,.settings-card-icon,.automation-icon,.publication-symbol,.sync-card-icon) {
+    background:var(--settings-inset);color:var(--theme-accent);
+    border-radius:var(--settings-control-radius);border:1px solid var(--settings-edge);box-shadow:none;
+  }
+  & :is(.settings-scope,.settings-role,.settings-model-state,.settings-editor label.check,.reply-style-preview,.settings-backup-options .portable-columns>div,.session-summary>div,.diagnostic-grid>div) {
+    color:var(--theme-ink);background:var(--settings-inset);border-color:var(--settings-edge);
+    border-radius:var(--settings-control-radius);box-shadow:none;
+  }
+  & :is(.session-summary span,.diagnostic-grid span,.diagnostic-grid small,.reply-style-preview small) {font-size:12px;color:var(--theme-muted)}
+  & :is(.session-summary strong,.diagnostic-grid strong) {font-size:1.125rem;line-height:1.4;color:var(--theme-ink);font-variant-numeric:tabular-nums}
+  & .session-summary>div,& .diagnostic-grid>div {padding:12px;gap:4px}
+  & :is(input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color]),textarea,select) {
+    font-family:inherit;font-size:14px;line-height:1.4;min-height:42px;min-width:0;max-width:100%;
+    color:var(--theme-ink);background:var(--theme-paper);border:1px solid var(--settings-edge);
+    border-radius:var(--settings-control-radius);box-shadow:none;
+  }
+  & :is(input,textarea)::placeholder {color:var(--theme-muted);opacity:1}
+  & input[type=file] {max-width:100%;min-width:0;min-height:42px;background:var(--theme-paper);color:var(--theme-ink);border:1px solid var(--settings-edge);border-radius:var(--settings-control-radius)}
+  & input[type=file]::file-selector-button {color:var(--theme-ink);background:var(--theme-soft);border:1px solid var(--settings-edge);border-radius:999px;padding:7px 10px;margin-inline-end:7px;cursor:pointer}
+  & :is(input[type=checkbox],input[type=radio],input[type=range]) {accent-color:var(--theme-accent)}
+  & :is(input,select,textarea):focus-visible {outline:2px solid var(--theme-focus);outline-offset:1px;box-shadow:none}
+  & :is(.connection-actions,.button-row,.settings-editor-footer) {gap:8px;flex-wrap:wrap}
+  & :is(.connection-actions,.button-row,.settings-editor-footer,.settings-personal-appearance,.settings-link-card,.account-sessions,.settings-narrow,.reply-style-settings,.settings-notification-actions)>button:not(.access-delete) {max-width:100%;min-height:40px;padding-block:8px;white-space:normal;line-height:1.4;font-size:13px;border-radius:999px}
+  & :is(button,input,select,textarea,summary):focus-visible {outline:2px solid var(--theme-focus);outline-offset:1px}
+  & .settings-editor fieldset label {margin:12px 0}
+  & .settings-editor label.check {font-size:13px;min-height:40px}
+  & .settings-editor :is(.settings-model-state,.settings-editor-footer,.settings-scope) {min-width:0}
+  & .settings-editor .card-heading {min-height:0}
+  & .settings-editor-footer {margin-top:12px;padding-top:12px}
+  & .card-heading :is(p,.muted) {margin:2px 0 0}
+  & .settings-backup-options .portable-columns>div {padding:12px;min-width:0}
+  & .settings-backup-options .portable-columns label {min-width:0}
+  & :is(.settings-advanced,.connection-help,.settings-editor details,.server-request-metrics,.local-backups) {
+    min-width:0;border-color:var(--settings-edge);color:var(--theme-ink);
+  }
+  & .settings-advanced {padding:6px;margin:0}
+  & .settings-advanced>:not(summary) {margin-inline:8px}
+  & .settings-advanced>:last-child:not(summary) {margin-bottom:8px}
+  & :is(.settings-advanced,.connection-help,.settings-editor details,.server-request-metrics,.local-backups)>summary {
+    min-height:40px;list-style-position:inside;margin:0;padding:9px 10px;
+    color:var(--theme-ink);border:1px solid transparent;border-radius:var(--settings-control-radius);
+    background:transparent;font-size:14px;font-weight:620;line-height:1.4;box-shadow:none;
+  }
+  & .settings-advanced>summary::after {border-color:var(--theme-accent)}
+  & :is(.settings-advanced,.connection-help,.settings-editor details,.server-request-metrics,.local-backups)[open]>summary {
+    margin-bottom:8px;background:var(--settings-inset);border-color:var(--settings-edge);box-shadow:none;
+  }
+  & :is(.settings-advanced,.connection-help,.settings-editor details,.server-request-metrics,.local-backups)>summary:hover {background:var(--settings-inset)}
+  & :is(.settings-advanced .two-columns,.settings-backup-options .portable-columns,.connection-grid,.marketplace-sync-grid) {min-width:0;gap:var(--settings-gap)}
+  & .metric {background:var(--settings-inset);border-color:var(--settings-edge);color:var(--theme-ink);border-radius:var(--settings-control-radius)}
+  & .metric span {color:var(--theme-muted)}
+  & :is(.table-wrap,.request-metrics-scroll) {max-width:100%;overflow-x:auto;border-radius:var(--settings-control-radius)}
+  & :is(.settings-advanced .table-wrap,.request-metrics-scroll) table {font-size:12px;color:var(--theme-ink)}
+  & :is(.settings-advanced .table-wrap,.request-metrics-scroll) th,
+  & :is(.settings-advanced .table-wrap,.request-metrics-scroll) td {background:var(--theme-paper);color:var(--theme-ink);border-color:var(--settings-edge)}
+
+  /* Store sync cards had their own violet/white material and pale microcopy. */
+  & .marketplace-sync-card {
+    padding:13px;gap:0;min-width:0;box-shadow:none;transform:none;
+    background:var(--settings-inset);border:1px solid var(--settings-edge);border-radius:var(--settings-control-radius);
+  }
+  & .marketplace-sync-card:hover {transform:none;box-shadow:none;border-color:var(--theme-line)}
+  & .sync-card-top h4,& .sync-card-result strong {color:var(--theme-ink)}
+  & .sync-live-label {color:var(--theme-ok);font-size:12px}
+  & .sync-live-label i {background:currentColor;box-shadow:0 0 6px currentColor}
+  & .sync-card-result {padding:12px 0;min-height:0;gap:6px}
+  & .sync-card-result strong {font-variant-numeric:tabular-nums;font-size:1.5rem;line-height:1.25}
+  & .sync-card-result strong.sync-result-label {font-size:1rem;line-height:1.35}
+  & :is(.sync-card-result small,.sync-card-result time) {color:var(--theme-muted);font-size:12px}
+  & .sync-state {background:var(--theme-paper);color:var(--theme-muted);border:1px solid var(--settings-edge);border-radius:999px;font-size:11px;line-height:1.35}
+  & .sync-state.success {background:var(--theme-ok-bg);color:var(--theme-ok);border-color:transparent}
+  & .sync-state.error {background:var(--theme-warn-bg);color:var(--theme-warn);border-color:transparent}
+  & .sync-state.working {background:var(--theme-paper);color:var(--theme-accent)}
+  & .sync-card-progress {background:var(--theme-line)}
+  & .sync-card-progress i {background:var(--theme-accent)}
+  & .marketplace-connection .sync-card-button {background:var(--theme-paper);color:var(--theme-ink);border:1px solid var(--settings-edge);border-radius:999px;min-height:40px;font-size:13px}
+  & .marketplace-connection .sync-card-button:not(:disabled):hover {background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-accent);box-shadow:none}
+
+  /* Automation is its own working console; don't let the legacy lilac
+     gradients, white panels or low-contrast labels leak into Graphite. */
+  & .automation-compact {max-width:none;min-width:0;color:var(--theme-ink);background:transparent;border:0;padding:0;box-shadow:none}
+  & .automation-compact :is(.automation-title-group h2,.automation-title-group h3,.publication-title h3,.automation-summary-row>b,.automation-task-heading b,.automation-complaint-store-copy>b,.publication-counts b,.publication-store-heading b) {color:var(--theme-ink)}
+  & .automation-compact :is(.automation-heading p,.automation-summary-row>small,.automation-title-group p,.automation-rules li,.automation-rules>p,.automation-card-note,.automation-disclosure>summary small,.automation-interval>span,.automation-interval>div>span,.automation-history-scope small,.publication-title p,.publication-overview-line,.publication-store-heading small,.publication-store>small,.publication-store details,.publication-store-state,.publication-market-permission,.publication-counts small,.publication-store dt,.publication-store dd,.publication-types legend,.publication-description,.publication-footnote,.automation-footer>span,.automation-complaint-note) {color:var(--theme-muted);font-size:12px;line-height:1.55}
+  & .automation-compact :is(.automation-rules li,.automation-summary-row>b,.automation-task-heading b,.publication-market-permission) {font-size:13px}
+  & .automation-compact :is(.automation-summary-row,.automation-task,.automation-rules>p,.publication-store-switch) {border-color:var(--settings-edge)}
+  & .automation-compact :is(.automation-card,.automation-complaint-store,.publication-store,.publication-market-options .publication-store,.automation-history-scope,.publication-scope-note,.automation-background,.automation-interval>div) {
+    background:var(--settings-inset);color:var(--theme-ink);border:1px solid var(--settings-edge);border-radius:var(--settings-control-radius);box-shadow:none;
+  }
+  & .automation-compact .automation-card {padding:13px}
+  & .automation-compact .automation-task {padding-top:12px;border:0;border-top:1px solid var(--settings-edge);border-radius:0;background:transparent}
+  & .automation-compact .automation-task+.automation-task {margin-top:10px}
+  & .automation-compact .automation-summary-row {padding:12px 0}
+  & .automation-compact .automation-summary-row:last-child {padding-bottom:0}
+  & .automation-compact .automation-rules ul {margin:13px 0;gap:10px}
+  & .automation-compact .automation-rules li svg {background:var(--theme-ok-bg);color:var(--theme-ok)}
+  & .automation-compact .automation-card h3 svg {color:var(--theme-accent)}
+  & .automation-compact :is(.automation-status,.automation-flow span,.automation-interval-summary>div>span) {
+    background:var(--settings-inset);color:var(--theme-muted);border:1px solid var(--settings-edge);
+    border-radius:999px;padding:6px 9px;font-size:12px;line-height:1.35;white-space:normal;
+  }
+  & .automation-compact :is(.automation-status.is-on,.automation-flow span.is-on) {background:var(--theme-ok-bg);color:var(--theme-ok);border-color:transparent}
+  & .automation-compact .automation-status i {background:currentColor}
+  & .automation-compact .automation-status.is-on i {box-shadow:0 0 6px currentColor}
+  & .automation-compact .automation-mode-choice button {background:var(--theme-paper);color:var(--theme-ink);border:1px solid var(--settings-edge);border-radius:999px;min-height:40px;font-size:13px}
+  & .automation-compact .automation-mode-choice button[aria-pressed=true] {background:var(--theme-accent);color:var(--theme-on);border-color:var(--theme-accent)}
+  & .automation-compact .automation-mode-choice button:not([aria-pressed=true]):hover:not(:disabled) {background:var(--settings-inset);border-color:var(--theme-accent)}
+  & .automation-compact .automation-disclosure {
+    padding:5px;margin:0;background:var(--theme-paper);color:var(--theme-ink);
+    border:1px solid var(--settings-edge);border-radius:var(--settings-card-radius);box-shadow:none;
+  }
+  & .automation-compact .publication-options {margin:10px 0 0;border-radius:var(--settings-control-radius)}
+  & .automation-compact .automation-disclosure>summary {
+    padding:9px 11px;min-height:48px;color:var(--theme-ink);
+    border:1px solid transparent;background:transparent;border-radius:var(--settings-control-radius);box-shadow:none;
+  }
+  & .automation-compact .automation-disclosure>summary>svg {color:var(--theme-accent)}
+  & .automation-compact .automation-disclosure:is([open])>summary,
+  & .automation-compact .automation-disclosure>summary:hover {background:var(--settings-inset);border-color:var(--settings-edge);box-shadow:none}
+  & .automation-compact .automation-disclosure-body {padding:12px 8px 8px;min-width:0}
+  & .automation-compact .automation-interval>div {min-height:42px;max-width:100%;height:auto;padding:3px 8px;gap:6px}
+  & .automation-compact .automation-interval>div>input {min-width:42px;min-height:32px;background:transparent;color:var(--theme-ink);border:0;box-shadow:none;font-size:1rem;font-variant-numeric:tabular-nums}
+  & .automation-compact .automation-interval>div:focus-within {outline:2px solid var(--theme-focus);outline-offset:1px}
+  & .automation-compact .automation-interval>div>input:focus-visible {outline:none}
+  & .automation-compact .automation-toggle>span {background:color-mix(in srgb,var(--theme-muted) 46%,var(--theme-paper));border:1px solid var(--settings-edge)}
+  & .automation-compact .automation-toggle>span::after {background:#fff;box-shadow:0 1px 3px #15121c44}
+  & .automation-compact .automation-toggle input:checked+span {background:var(--theme-ok)}
+  & .automation-compact .automation-toggle input:checked+span::after {background:var(--theme-paper)}
+  & .automation-compact .automation-toggle input:focus-visible+span {outline:2px solid var(--theme-focus);outline-offset:2px}
+  & .automation-compact .automation-toggle input:disabled+span {opacity:.55}
+  & .automation-compact .market-monogram.wb {background:#7d3b9c;color:#fff}
+  & .automation-compact .market-monogram.ozon {background:#215cbf;color:#fff}
+  & .automation-compact .market-monogram.yandex {background:#af3538;color:#fff}
+  & .automation-compact .publication-types label {background:var(--theme-paper);color:var(--theme-ink);border-color:var(--settings-edge);border-radius:var(--settings-control-radius);font-size:13px;min-height:40px}
+  & .automation-compact .publication-types label.selected {background:var(--settings-inset);border-color:var(--theme-accent);color:var(--theme-ink)}
+  & .automation-compact .publication-types input {accent-color:var(--theme-accent)}
+  & .automation-compact .publication-types label:has(input:focus-visible) {outline:2px solid var(--theme-focus);outline-offset:1px}
+  & .automation-compact .automation-assistant-note,& .automation-compact .publication-overview-line>small {color:var(--theme-warn);font-size:12px}
+  & .automation-compact .automation-complaint-state {color:var(--theme-muted);font-size:12px}
+  & .automation-compact .automation-complaint-state i {background:currentColor}
+  & .automation-compact .automation-complaint-state.is-on {color:var(--theme-ok)}
+  & .automation-compact .automation-complaint-state.is-on i {box-shadow:0 0 6px currentColor}
+  & .automation-compact .automation-feedback {background:var(--theme-ok-bg);color:var(--theme-ok)}
+  & .automation-compact .automation-feedback.error {background:var(--theme-warn-bg);color:var(--theme-warn)}
+  & .automation-compact .automation-footer {gap:10px;padding:10px 14px}
+  & .automation-compact .automation-footer button {border-radius:999px;min-height:40px}
+}
+@container settings-content (max-width:1030px) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Настройки"] .settings-workspace[data-section] .settings-navigation {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container settings-content (max-width:760px) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Настройки"] .settings-workspace[data-section] {
+    & .automation-compact .automation-hero-grid,& .automation-compact .automation-cards,& .automation-compact .publication-controls {grid-template-columns:minmax(0,1fr)}
+    & .automation-compact .automation-rules ul {grid-template-columns:minmax(0,1fr)}
+  }
+}
+@container settings-content (max-width:580px) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Настройки"] .settings-workspace[data-section] {
+    & .settings-navigation {grid-template-columns:repeat(2,minmax(0,1fr))}
+    & .settings-navigation>button {justify-content:flex-start;text-align:left;min-height:44px}
+    & .settings-navigation>button b {font-size:13px}
+    & .automation-compact .automation-summary-row {grid-template-columns:minmax(0,1fr)}
+    & .automation-compact .automation-summary-row>small {grid-column:1}
+    & .settings-personal-appearance>button {flex:1 1 190px}
+    & :is(.card,.automation-hero,.automation-rules,.publication-compact,.automation-complaint-controls) {padding:12px}
+    & :is(.connection-actions,.automation-mode-choice,.automation-footer,.settings-editor-footer)>button {min-height:44px}
+    & :is(input:not([type=checkbox],[type=radio],[type=range],[type=file]),select,textarea) {font-size:16px}
+    & .automation-compact .publication-options {margin-top:8px}
+  }
+}
+@container settings-content (max-width:285px) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Настройки"] .settings-workspace[data-section] .settings-navigation {grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Настройки"] .settings-workspace[data-section] :is(.settings-navigation>button,.automation-toggle>span,.automation-toggle>span::after) {transition:none}
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme][data-glass-motion=off] .body[data-section="Настройки"] .settings-workspace[data-section] :is(.settings-navigation>button,.automation-toggle>span,.automation-toggle>span::after) {transition:none}
+
+/* Settings-related top-layer windows. Keep immediate keyboard palette
+   behavior, matching rounded material, bounded viewport and visible focus. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] dialog:is(.appearance-dialog,.access-editor,.workspace-command) {
+  color-scheme:inherit;color:var(--theme-ink);font-family:inherit;line-height:1.5;
+  max-width:calc(100vw - 20px);max-height:calc(100dvh - 24px);overflow:auto;
+  border-radius:var(--glass-radius);scrollbar-width:thin;
+  scrollbar-color:var(--theme-muted) var(--theme-paper);
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] dialog.access-editor {
+  padding:clamp(14px,2.4vw,24px);
+  & .card-heading {align-items:center;margin:0 0 12px;gap:10px}
+  & .card-heading h2 {font-size:1.25rem;font-weight:650;line-height:1.3;margin:0}
+  & .card-heading>button {width:40px;height:40px;min-width:40px;padding:0;border-radius:50%;font-size:1.3rem}
+  & fieldset {border-radius:var(--glass-radius);padding:10px 12px;margin:12px 0;background:var(--theme-paper)}
+  & legend {font-size:.875rem;font-weight:620;line-height:1.4}
+  & label.check {font-size:13px;line-height:1.4;min-height:36px;margin:2px 0;padding:6px 8px;border-radius:10px;overflow-wrap:anywhere}
+  & label.check:hover {background:var(--theme-soft)}
+  & label.check input {accent-color:var(--theme-accent);flex:none}
+  & fieldset small {font-size:12px;line-height:1.55}
+  & >.button-row {gap:8px;margin:14px 0 0}
+  & >.button-row button {min-height:42px;border-radius:999px;white-space:normal;line-height:1.4}
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme]:has(.body[data-section="Настройки"]) .modal-card {
+  width:min(440px,100%);max-width:100%;max-height:calc(100dvh - 36px);
+  overflow:auto;box-sizing:border-box;padding:clamp(14px,3vw,20px);
+  border-radius:var(--glass-radius);line-height:1.5;
+  & h3 {font-size:1.15rem;line-height:1.35;letter-spacing:-.015em;margin:0 0 10px}
+  & >input {min-height:44px;width:100%;font-size:16px;box-sizing:border-box;border-radius:12px}
+  & >.button-row {margin-top:12px;gap:8px}
+  & >.button-row button {min-height:42px;border-radius:999px;white-space:normal}
+}
+/* Preview miniature reflections used hard stops; soften without changing
+   the actual theme choices or their visual identity. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] dialog.appearance-dialog {
+  & .appearance-miniature {background:linear-gradient(124deg,#ffffff22 4%,#ffffff72 28%,#ffffff15 52%,transparent 65%,#ffffff12 83%,#ffffff22 100%),linear-gradient(145deg,var(--tile-paper),var(--tile-accent))}
+  & .appearance-choice[data-preview=glass-graphite] .appearance-miniature {background:linear-gradient(125deg,#615a55,#302e30 32%,#403a37 54%,#1c1b1c 88%)}
+  & :is(.appearance-choice-copy small,.glass-adjustments>small,footer>span) {font-size:12px;line-height:1.45}
+  & .appearance-options {grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr}
+  & .appearance-choice {align-content:start}
+  & .appearance-close {min-width:40px;min-height:40px}
+  & footer button {min-height:42px}
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] dialog.workspace-command {
+  & header>button {min-width:40px;min-height:40px;border-radius:50%}
+  & .workspace-command-options button {min-height:40px;white-space:normal;line-height:1.4}
+  & .workspace-command-options .workspace-command-current {font-size:12px}
+}
+@media(max-width:649px) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] dialog.appearance-dialog .appearance-options {grid-template-columns:minmax(0,1fr);grid-auto-rows:auto}
+}
+@media(max-width:520px) {
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] dialog.access-editor label.check {min-height:44px}
+  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] dialog:is(.workspace-command,.access-editor) :is(.workspace-command-options>button,.button-row>button) {min-height:44px}
+}

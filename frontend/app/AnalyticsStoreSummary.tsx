@@ -12,7 +12,7 @@ export default function AnalyticsStoreSummary({name,stats,quality,days,storeId,o
  const share=analyticsRate(negative,total);
  const scored=checks?.scored;
  return <section className="analytics-store-summary" aria-busy={!data}>
-  <header className="analytics-store-heading"><div><p className="eyebrow">ВЫБРАННЫЙ МАГАЗИН</p><h2>{name||'Магазин'}</h2></div><span className="analytics-meta">{days?'Последние '+days+' дней':'Всё время'}</span></header>
+  <header className="analytics-store-heading"><div><h2>{name||'Магазин'}</h2><p>Статистика выбранного магазина</p></div><span className="analytics-meta">{days?'Последние '+days+' дней':'Всё время'}</span></header>
   <div className="analytics-store-grid">
    <article className="analytics-panel analytics-rating-panel">
     <div className="analytics-panel-heading"><h3>Оценки покупателей</h3><span className="analytics-meta">{fmt(total)} отзывов</span></div>
