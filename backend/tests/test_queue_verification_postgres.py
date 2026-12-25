@@ -125,6 +125,32 @@ class QueueVerificationPostgres(unittest.TestCase):
         finally:
             engine.dispose()
 
+    def test_native_postgres_handoff_scale_and_actual_plans(self):
+        # Disposable CI database only. A conservative statement timeout is an
+        # infrastructure guard, not a fragile latency performance assertion.
+        from handoff_scale_pg import assert_native_scale
+        url = make_url(os.environ['DATABASE_URL'])
+        self.assertEqual(url.database,'wb_workbench_tests')
+        self.assertEqual(url.host,'127.0.0.1')
+        self.assertEqual(url.username,'test_runner')
+        self.assertTrue(url.drivername.startswith('postgresql'))
+        engine = self.engine()
+        try:
+            with engine.connect() as connection:
+                transaction = connection.begin()
+                try:
+                    schema = 'handoff_scale_' + uuid4().hex
+                    connection.exec_driver_sql('CREATE SCHEMA ' + schema)
+                    connection.exec_driver_sql('SET LOCAL search_path TO ' + schema)
+                    connection.exec_driver_sql("SET LOCAL statement_timeout = '180s'")
+                    Base.metadata.create_all(connection, checkfirst=False)
+                    with sessionmaker(bind=connection, join_transaction_mode='create_savepoint')() as db:
+                        assert_native_scale(self,db)
+                finally:
+                    transaction.rollback()
+        finally:
+            engine.dispose()
+
     def test_only_retryable_or_new_pending_drafts_enter_automatic_checker(self):
         engine=self.engine();prefix='failure-'+uuid4().hex
         try:
