@@ -1380,12 +1380,21 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     if learned and reply == learned[0]:
         rule_quality = learned[1]
     else:
+        from .review_autonomy import active as autonomous_active
+        # Autonomous preparation must acquire the same complete-message proof
+        # required at delivery, even with no semantic owner rules. Preserve the
+        # existing deterministic/protected routes and normal deferral on long
+        # checks; never turn a context-free local pass into publication evidence.
+        full_context_required = bool(edited or shared or (
+            retry_outages
+            and not (review.manual or review.safety_critical or review.risk != 'NORMAL')
+            and autonomous_active(db, review.marketplace)))
         reply, rule_quality = await skills.run_async('policy_checker', enforce_owner_rules,
             reply, review, product, memories, verified_facts,
             lambda value: assess_reply(review, product, value, verified_facts),
             protected=review.risk != 'NORMAL', allow_fast_positive=bool(local_positive), instruction=requested_instruction,
             local_only=fast_only, defer_semantic=model_outage, background_heavy=True,
-            require_review_context=bool(edited or shared))
+            require_review_context=full_context_required)
     # A reply already exists. Preserve it as an explicitly unverified manual
     # draft when the rule checker fails, instead of discarding it and spending
     # several full checker deadlines on the same review. Publication still
