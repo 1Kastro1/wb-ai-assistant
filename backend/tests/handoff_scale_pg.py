@@ -92,9 +92,11 @@ def plan_summary(connection, statement, params):
 def assert_native_scale(test, db):
     start = time.monotonic()
     job = populate_native(db)
+    test.assertEqual(db.scalar(text("SELECT count(*) FROM review_library_audit_rows WHERE job_id=:job AND status='handoff'"),{'job':job.id}),SYNTHETIC_HANDOFFS+3)
+    test.assertEqual(db.scalar(text("SELECT count(*) FROM jobs WHERE kind='draft_recheck' AND status='queued'")),SYNTHETIC_TARGETS)
     fixture_ms = round((time.monotonic()-start)*1000,3)
     connection = db.connection()
-    for phase, expected in ((0,'old-low'),(3,'old-text'),(6,'old-text')):
+    def measure(phase, expected, scenario):
         job.result = {**job.result,'handoff_fair_turn':phase}
         db.flush()
         captured = []
@@ -122,11 +124,43 @@ def assert_native_scale(test, db):
         test.assertEqual(control[0],'baseline')
         baseline_plan = plan_summary(connection,baseline[0],baseline[1])
         preferred_plan = plan_summary(connection,preferred[0],preferred[1])
+        if scenario != 'populated':
+            test.assertEqual(preferred_plan['nodes'][0]['Actual Rows'],0)
         print('HANDOFF_SCALE_METRICS ' + json.dumps({
             'synthetic_handoffs':SYNTHETIC_HANDOFFS + 3,
             'synthetic_targets':SYNTHETIC_TARGETS,
-            'fixture_ms':fixture_ms,'phase':phase,'candidate_ms':candidate_ms,
+            'fixture_ms':fixture_ms,'phase':phase,'scenario':scenario,'candidate_ms':candidate_ms,
             'baseline_control_ms':control_ms,'baseline_driver_ms':baseline[2],
             'preferred_driver_ms':preferred[2], 'baseline_plan':baseline_plan,
             'preferred_plan':preferred_plan},sort_keys=True),flush=True)
+    for phase, expected in ((0,'old-low'),(3,'old-text'),(6,'old-text')):
+        measure(phase,expected,'populated')
+    # Empty cohorts: both original sentinels finished, the large other
+    # handoff cohort stays identical and no new work is created.
+    finished=db.execute(text("UPDATE review_library_audit_rows SET status='verified' "
+                    "WHERE job_id=:job AND review_id IN ('old-low','old-text')"),{'job':job.id})
+    test.assertEqual(finished.rowcount,2)
+    db.flush()
+    for phase in (0,3):
+        measure(phase,'baseline','empty_cohort')
+    # Reclassify two disjoint subsets of the existing synthetic targeted
+    # suffix. Every one has an exact current queued check from populate_native;
+    # none is eligible for the new handoff preference. Assert fallback again.
+    start_target=SYNTHETIC_HANDOFFS-SYNTHETIC_TARGETS
+    low_end=start_target+1023
+    high_start=low_end+1
+    high_end=high_start+1023
+    low=db.execute(text("UPDATE reviews SET rating=2, text='Synthetic complaint' "
+                    "WHERE wb_account_id='sample' AND id BETWEEN :first AND :last"),
+        {'first':f'pg-scale-{start_target:06d}','last':f'pg-scale-{low_end:06d}'})
+    test.assertEqual(low.rowcount,1024)
+    high=db.execute(text("UPDATE reviews SET rating=5, sections=CAST(:sections AS json) "
+                    "WHERE wb_account_id='sample' AND id BETWEEN :first AND :last"),
+        {'first':f'pg-scale-{high_start:06d}','last':f'pg-scale-{high_end:06d}',
+         'sections':json.dumps({'comment':'Synthetic detail'})})
+    test.assertEqual(high.rowcount,1024)
+    db.flush()
+    db.execute(text('ANALYZE reviews'))
+    for phase in (0,3):
+        measure(phase,'baseline','all_preferred_targeted')
     test.assertEqual(db.get(Job,'pg-scale-check-pg-scale-165528').status,'queued')
