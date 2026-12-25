@@ -67,11 +67,13 @@ def context_key(review, product, rules, facts, *, praise_group=False, candidate_
 
 def stored_variants(db, key, kind):
     """Use indexed durable proofs first; open old settings only on a miss."""
-    from .verified_reply_library import variants
+    from .verified_reply_library import deleted_answer, variants
     yield from variants(db, key, kind)
     row = db.get(Setting, 'verified-replies:' + key[0])
     entry = deepcopy((row.value or {}).get(key)) if row else None
-    yield from _variants(entry, db)
+    for item in _variants(entry, db):
+        if not deleted_answer(db, item['answer']):
+            yield item
 
 
 def load_template(db, review, product, rules, facts, assess, *, previous='', exact_answer=None):
@@ -108,6 +110,55 @@ def load_template(db, review, product, rules, facts, assess, *, previous='', exa
     return None
 
 
+def _owner_complaint_reply(item, review, product, rules, facts, analysis):
+    """Prepare a copy. The owner's library entry and its revision stay intact."""
+    from .owner_reply_policy import apply_local_preferences, apply_signature
+    from .safety import validate_reply
+    reply = item['text']
+    if not item.get('complaint') or item.get('scenario') or not analysis['complaints']:
+        return reply
+    topics = set(analysis['complaints'])
+    if analysis['resolved'] or analysis['is_question']:
+        return ''
+    if (product.brand or '').strip().casefold() == 'eikosha':
+        name = (product.name or '').lower()
+        if 'мелов' in reply.lower():
+            if (topics != {'WEAK_SCENT'} or not re.search(r'мелов|баноч|air spencer|\ba-?\d+', name)
+                    or re.search(r'giga|стерж|картридж|гелев|жидк|\bv-?\d+', name)):
+                return ''
+            # Avoid claims about the buyer's actions and unsupported promises.
+            reply = re.sub(r'Если кажется, что ароматизатор не пахнет[^.!?]*вопрос способа использования[^.!?]*\.',
+                           'Нам жаль, что аромат оказался слабее, чем Вы ожидали.', reply)
+            reply = re.sub(r'Именно поэтому Eikosha [^.!?]*не раздражает и держится дольше\.', '', reply)
+            reply = reply.replace('закрепите ароматизатор на дефлекторе',
+                                  'разместите баночку на дефлекторе в совместимом держателе')
+        if 'дистрибьютор' in reply.lower():
+            if topics != {'AUTHENTICITY'} or not any(f.get('policy') == 'eikosha_distributor'
+                    and f.get('verification_status') == 'VERIFIED' for f in facts or []):
+                return ''
+            reply = re.sub(r'Покупая Eikosha [^.!?]*100%[^.!?]*оригинал\.',
+                           'Нам жаль, что у Вас возникли сомнения в оригинальности товара.', reply)
+            reply = reply.replace('эксклюзивным официальным', 'официальным')
+            reply = re.sub(r' на рынке России и стран таможенного союза\.', '.', reply, flags=re.I)
+            reply = re.sub(r'Подробнее, информацию [^.!?]*на фото в карточке товара\.',
+                           'Для проверки подлинности можно сверить маркировку и номер партии на упаковке.', reply)
+    reply = apply_local_preferences(reply, review, rules)[0]
+    if rules:
+        opening = []
+        if not re.search('спасибо|благодар', reply, re.I):
+            opening.append('Спасибо, что написали.')
+        if review.rating <= 3 and not re.search('жаль|сожале|извин', reply, re.I):
+            opening.append('Нам жаль, что покупка Вас огорчила.')
+        if opening:
+            greeting = re.match(r'^(?:здравствуйте|добрый (?:день|вечер)|доброе утро)[^.!?\n]*[.!?]\s*', reply, re.I)
+            pos = greeting.end() if greeting else 0
+            reply = ' '.join(filter(None, [reply[:pos].strip(), *opening, reply[pos:]]))
+    try:
+        return validate_reply(apply_signature(reply, rules))
+    except ValueError:
+        return ''
+
+
 def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
     from .db import VerifiedReplyContext, setting
     from .template_integrity import active
@@ -140,9 +191,12 @@ def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
                     continue
             elif item.get('complaint') and not matches_complaint(message, item['complaint']):
                 continue
-            if item.get('complaint') and analyze_customer_message(message, review.rating)['buyer_asks_about_money']:
+            analysis = analyze_customer_message(message, review.rating)
+            if item.get('complaint') and analysis['buyer_asks_about_money']:
                 continue
-            reply = item['text']
+            reply = _owner_complaint_reply(item, review, product, rules, facts, analysis)
+            if not reply:
+                continue
             if not text_issues(reply) and not reusable_context_issues(review, reply) and not fact_issues(reply, facts, product) and matches_review_tone(review, reply) and not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
                 return reply
     edited_ids = [key for key, item in edits.items() if not item.get('manual')]
@@ -186,10 +240,8 @@ def similar_candidate(db, review, product, rules, facts, assess, *, previous='')
     key = context_key(review, product, rules, facts, candidate_group=True)
     if not key:
         return None
-    row = db.get(Setting, 'verified-replies:' + key[0])
-    from .verified_reply_library import variants
     from .local_similarity import rank_candidates
-    candidates = variants(db,key,'candidate') + _variants((row.value or {}).get(key) if row else None, db)
+    candidates = list(stored_variants(db, key, 'candidate'))
     for item in rank_candidates(db, review, candidates):
         verdict, answer = item.get('verdict') or {}, item.get('answer', '')
         if (not verdict.get('library_quarantine') and not text_issues(answer) and not reusable_context_issues(review, answer) and not fact_issues(answer, facts, product) and (item.get('durable') or time.time()-float(item.get('at',0)) <= MAX_AGE) and not same_answer(answer, previous)
@@ -287,9 +339,8 @@ def _index_shared_reply(db, review, product, rules, answer, verdict, *, verified
     if name and re.search(r'(?<!\w)' + re.escape(name) + r'(?!\w)', anonymous_opening(answer), re.I):
         return False
     proof = {**verdict, 'shared_template_signature': constraints(rules)['signature']}
-    remember_shared(db, key, answer, proof, source=review.id,
-                    marketplace=review.marketplace, verified_at=verified_at)
-    return True
+    return remember_shared(db, key, answer, proof, source=review.id,
+                           marketplace=review.marketplace, verified_at=verified_at)
 
 
 def owner_edit_candidate(db, review, product, rules, facts, draft, actor_id):
@@ -331,8 +382,9 @@ def remember_template(db, review, product, rules, facts, draft):
         not context_current(review, draft.text, verdict) or not matches_review_tone(review, draft.text) or
         not saved_rule_quality(draft.text,rules,verdict,review=review)['passed']):
         return False
-    from .verified_reply_library import remember
-    from .rule_execution import verified_positive_reply
+    from .verified_reply_library import deleted_answer, remember
+    if deleted_answer(db, draft.text):
+        return False
     keys = [(key,'exact')]
     similar = context_key(review,product,rules,facts,candidate_group=True)
     if similar: keys.append((similar,'candidate'))

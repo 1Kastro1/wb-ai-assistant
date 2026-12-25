@@ -73,7 +73,13 @@ def authenticity_concern(text):
     if ('оригинал' in value and re.search(r'вес|клапан', value)
             and re.search(r'меньше\s+чем\s+у\s+оригинал|разниц\w*[^.!?]{0,30}от\s+оригинал', value)):
         return True
-    if re.search(r'(?<!\w)не\s*оригинал|контрафакт|фальсификат|пален', value): return True
+    if re.search(r'(?<!\w)не\s*оригинал|фальсификат|пален', value): return True
+    # «Не контрафакт, что уже радует» is praise. Questions and a second,
+    # unnegated allegation must still reach the authenticity checks.
+    for match in re.finditer(r'\bк[ао]нтр[ао]факт\w*', value):
+        if ('?' in value or not re.search(r'\bне\s+$', value[:match.start()])
+                or re.search(r'\b(?:уверен|сомневаюсь|надеюсь|разве|ли)\b', value)):
+            return True
     if any(not re.search(r'(?<!\w)не\s*$', value[:match.start()]) for match in re.finditer(r'(?:жалк\w*\s+)?п[ао]родия\s+на\b', value)):
         return True
     return any(not re.search(r'(?<!\w)(?:не|нет)\s*$', value[:match.start()])
@@ -451,7 +457,10 @@ def semantic_reply_issues(review, product, reply):
     if untested_review(buyer) and re.search(
             r'(?:рады|приятно)[^.!?]{0,90}(?:оценили качество|покупка.*понрав|товар.*(?:понрав|подош)|установка.*успеш|довольны работой|оправдал.*ожидан|результат.*порадовал)'
             r'|(?:покупка|товар|аромат)\s+и дальше\s+радует|поделились опытом', text):
-        issues.append('не приписывать опыт использования и довольство до проверки товара')
+        from .praise_feedback import case, matches_body
+        praise = case(review, product)
+        if not (praise and praise['key'] == 'pad_first_impressions' and matches_body(praise, reply)):
+            issues.append('не приписывать опыт использования и довольство до проверки товара')
     for kind, defect in (('LEAKAGE', r'протеч\w*'), ('PACKAGING_ISSUE', r'повреждени\w*\s+упаковк\w*')):
         if kind not in analysis['complaints'] and re.search(r'извин\w*\s+за\s+[^.!?]{0,100}' + defect, text):
             issues.append('не извиняться за неописанную протечку' if kind == 'LEAKAGE' else 'не придумывать повреждение упаковки')

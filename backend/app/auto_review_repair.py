@@ -22,16 +22,20 @@ async def repair(review, product, rules, facts, assess, *, local_only=False, gen
     from .review_cases import specific_review_case
     from .safety import safe_fallback_reply, validate_reply, mask_vin
     from .brake_feedback import template as brake_template
+    from .praise_feedback import template as praise_template
     from .owner_reply_policy import enforce_owner_rules, attach_rule_quality, apply_local_preferences, apply_signature, local_issues, fingerprint
     from .generation_budget import AUTO_RULE_CHECK_SECONDS, MINION_RULE_CHECK_SECONDS, GenerationBudget
     from .review_context import buyer_message
     # Critical technical conclusions stay protected. This routine does not
     # clear risk flags, publication restrictions, or human revisions.
     brake = brake_template(review, product, rules)
-    if review.risk != 'NORMAL' or (review.safety_critical and not brake):
+    praise = praise_template(review, product, rules, facts)
+    if review.risk != 'NORMAL' or (review.safety_critical and not (brake or praise)):
+        return None
+    if review.safety_critical and praise and (rejected or (resume and resume['text'] != praise)):
         return None
     case = specific_review_case(review, product)
-    candidate = (brake
+    candidate = (praise or brake
                  or positive_template(review, rules, product=product)
                  or untried_template(review, rules, product=product)
                  or (case or {}).get('answer')
@@ -41,6 +45,8 @@ async def repair(review, product, rules, facts, assess, *, local_only=False, gen
         candidate, generated = resume['text'], resume['generated']
     preliminary = assess(candidate) if not resume and not local_only and not rejected else None
     if not resume and not local_only and (rejected or not preliminary.get('passed')):
+        if review.safety_critical and praise:
+            return None
         # Do not spend a long semantic check proving that a generic fallback
         # already fails local content checks. Generate one contextual repair,
         # then run the ordinary independent rule/fact verification below.

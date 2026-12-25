@@ -268,6 +268,15 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
                           verification_seconds=round(monotonic() - check_started, 4))
             return adjusted, result
     key = None
+    if not instruction.strip() and not protected and not result['issues']:
+        from .praise_feedback import template as praise_template
+        expected = praise_template(review, product, rules, facts)
+        if expected and adjusted == expected and assess(adjusted)['passed']:
+            result.update(verification_method='local_praise_feedback', semantic_groups=0, verified_groups=0,
+                          input_key=verification_key(adjusted, review, product, rules, facts),
+                          review_context_proof=context_proof(review, adjusted),
+                          verification_seconds=round(monotonic() - check_started, 4))
+            return adjusted, result
     if not has_update and not instruction.strip() and not protected and not result['issues']:
         from .brake_feedback import template as brake_template
         expected = brake_template(review, product, rules)

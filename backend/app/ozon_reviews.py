@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import json
+import time
 from sqlalchemy import select, or_
 from .db import Session, Review, Draft, Publication, StoreProfile, User, setting, set_setting, now
 from .security import guard
@@ -97,6 +98,34 @@ def apply_reply(db, rid, expected, result):
 
 
 async def sync_reviews(provider, db, store_id, progress=None, cancelled=None, resume=None, checkpoint=None, between_pages=None):
+    """Keep the live feed current even when a historical import takes days."""
+    cursor = dict(resume or {})
+    if not checkpoint or not cursor.get('last_id'):
+        return await _sync_pages(provider, db, store_id, progress, cancelled, cursor, checkpoint, between_pages)
+
+    from .automation_schedule import normalize_schedule
+    schedule = normalize_schedule(setting(db, 'automation_schedule', {}))
+    interval = max(1, int(schedule['reviews_hours'])) * 3600
+    last = float(cursor.get('head_checked_at', schedule.get('last_reviews:' + store_id, 0)))
+    if (schedule['enabled'] and schedule['reviews_sync_enabled']
+            and ('head_cursor' in cursor or time.time() - last >= interval)):
+        # A checkpoint can yield control immediately. Persist BOTH cursors
+        # together, including the IDs already processed on each opaque page.
+        def save_head(value):
+            checkpoint({**cursor, 'head_cursor': value})
+
+        await _sync_pages(provider, db, store_id, None, cancelled, cursor.get('head_cursor') or {},
+                          save_head, between_pages, recent=True)
+        cursor.pop('head_cursor', None)
+        cursor['head_checked_at'] = time.time()
+        checkpoint(dict(cursor))
+
+    metadata = {k: cursor[k] for k in ('head_checked_at', 'head_cursor') if k in cursor}
+    return await _sync_pages(provider, db, store_id, progress, cancelled, cursor,
+                             lambda value: checkpoint({**value, **metadata}), between_pages)
+
+
+async def _sync_pages(provider, db, store_id, progress, cancelled, resume, checkpoint, between_pages, *, recent=False):
     from .integrations import store_credentials, upsert_market_review
     store, token = store_credentials(db, store_id)
     headers = provider.headers(store, token)
@@ -116,6 +145,14 @@ async def sync_reviews(provider, db, store_id, progress=None, cancelled=None, re
         if not isinstance(items,list): raise ValueError('Ozon не вернул список отзывов')
         if payload.get('has_next') and str(payload.get('last_id') or '') in seen:
             raise ValueError('Ozon повторил страницу отзывов; прогресс сохранён')
+        if recent and items and not page_done:
+            ids = {str(item['id']) for item in items}
+            existing = set(db.scalars(select(Review.wb_review_id).where(
+                Review.wb_account_id == store_id, Review.wb_review_id.in_(ids))))
+            # Stop on a whole page of overlap, never on a single known ID.
+            # The normal archive pass continues reconciling old comments.
+            if existing == ids:
+                return total
         for item in items:
             if cancelled and cancelled(): raise asyncio.CancelledError()
             if str(item['id']) in page_done:

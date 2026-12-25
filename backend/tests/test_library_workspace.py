@@ -23,6 +23,30 @@ def seed(db):
     db.commit()
 
 
+def test_unconfirmed_review_is_not_a_bad_template_while_reconciling():
+    from app.db import Publication
+    from app.publication_reconciliation import schedule_reconciliation
+    with Session() as db:
+        seed(db)
+        review = db.get(Review, 'a-slow')
+        publication = Publication(id='reservation', review_id=review.id, action_id='action', status='uncertain')
+        db.add(publication)
+        db.add(ReviewLibraryAuditRow(job_id='audit', review_id=review.id, status='attention',
+            issues=['Сохранён статус публикации; требуется личная сверка']))
+        schedule_reconciliation(db, publication, review)
+        db.commit()
+        assert counts(db, 'audit')['attention'] == 0
+        assert counts(db, 'audit')['reconciling'] == 1
+        assert cases(db, 'attention')['total'] == 0
+        assert cases(db, 'history')['items'][0]['status'] == 'reconciling'
+        assert cases(db, 'reconciling')['items'][0]['suggestion'] is None
+        assert publication.status == 'uncertain'
+        publication.status = 'mismatch'
+        db.commit()
+        assert cases(db, 'attention')['total'] == 1
+        assert cases(db, 'reconciling')['total'] == 0
+
+
 def test_exhausted_technical_check_stays_visible_without_content_rule_suggestion():
     with Session() as db:
         seed(db)
@@ -70,7 +94,7 @@ def test_counts_keep_attempted_content_separate_from_technical_retries():
             db.add(ReviewLibraryAuditRow(job_id='audit',review_id=rid,status=status))
         db.commit()
         result=counts(db,'audit')
-        assert result=={'verified':1,'attention':1,'retry':1,'blocked':0,'technical_stopped':0,'checked':2}
+        assert result=={'verified':1,'attention':1,'reconciling':0,'retry':1,'blocked':0,'technical_stopped':0,'checked':2}
         result=cases(db,'attention',0,1)
         assert result['total']==1 and result['items'][0]['review_id']=='b-fast'
         assert cases(db,'history',2,1)['total']==3

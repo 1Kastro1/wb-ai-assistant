@@ -12,10 +12,16 @@ from .reply_text_integrity import text_issues, technical_claims, fact_issues, re
 
 KEY = 'review-library-integrity-v1'
 FLAG = 'library_quarantine'
+DELETED_PREFIX = 'review-template-deleted:'
+
+
+def not_deleted(template_id):
+    """Keep historical proofs intact, but exclude even newly indexed copies."""
+    return ~select(Setting.key).where(Setting.key == DELETED_PREFIX + template_id).exists()
 
 
 def active(proof):
-    return proof.verdict[FLAG].as_string().is_(None)
+    return proof.verdict[FLAG].as_string().is_(None) & not_deleted(proof.template_id)
 
 
 def archived(verdict):
@@ -89,7 +95,7 @@ def audit(db, *, apply=False):
             .join(VerifiedReplyText, VerifiedReplyText.id == VerifiedReplyContext.template_id)
             .outerjoin(Review, Review.id == VerifiedReplyContext.source_review_id)
             .outerjoin(Product, Product.id == Review.product_id)
-            .where(VerifiedReplyContext.id > after)
+            .where(VerifiedReplyContext.id > after, not_deleted(VerifiedReplyContext.template_id))
             .order_by(VerifiedReplyContext.id).limit(250)).all()
         if not rows:
             break

@@ -3798,7 +3798,7 @@ def review_library_status(auth: OWNER, db: DB):
 @app.get('/review-library/cases')
 def review_library_cases(auth: OWNER, db: DB, view: str = 'attention',
                          offset: int = Query(default=0, ge=0), limit: int = Query(default=20, ge=1, le=50)):
-    if view not in ('attention','retry','verified','history'):
+    if view not in ('attention','retry','verified','history','reconciling'):
         raise HTTPException(422, 'Неизвестный раздел библиотеки')
     from .library_workspace import cases
     return cases(db,view,offset,limit)
@@ -3871,3 +3871,16 @@ def review_library_template_edit(template_id: str, body: ReviewTemplateEdit, aut
         raise HTTPException(422, str(error)) from error
     db.commit()
     return result
+
+
+@app.delete('/review-library/templates/{template_id}')
+def review_library_template_delete(template_id: str, auth: OWNER, db: DB, revision: int = Query(ge=0)):
+    from .verified_reply_library import delete_template, TemplateConflict
+    try:
+        delete_template(db, template_id, revision)
+    except TemplateConflict as error:
+        raise HTTPException(409, str(error)) from error
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    db.commit()
+    return {'ok': True}

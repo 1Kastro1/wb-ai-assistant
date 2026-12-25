@@ -214,6 +214,21 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
                         replacement = (saved_text, {**attach_rule_quality(assess(saved_text), saved_verdict),
                             'automatic_repair': repair_meta})
                     resumed_supervisor = True
+            if not learned and not resumed_supervisor and not resume:
+                from .praise_feedback import template as praise_template
+                from .verified_reply_library import deleted_answer
+                candidate = praise_template(review, product, rules, facts)
+                if (candidate and (candidate == answer or can_repair) and not deleted_answer(db, candidate)
+                        and assess(candidate).get('passed') is True):
+                    checked, proof = await enforce_owner_rules(candidate, review, product, rules, facts, assess,
+                        check_only=True, local_only=True, require_review_context=True)
+                    if (checked == candidate and completed_rule_proof(proof)
+                            and proof.get('verification_method') == 'local_praise_feedback'
+                            and assess(candidate).get('passed') is True):
+                        learned = (candidate, proof)
+                        if candidate != answer:
+                            replacement = (candidate, {**attach_rule_quality(assess(candidate), proof),
+                                'automatic_repair': {'version': 'local-praise-1', 'case': 'reviewed_praise'}})
             if can_repair and not learned and not resumed_supervisor:
                 matched=load_template(db,review,product,rules,facts,assess)
                 if matched:
@@ -222,7 +237,7 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
                         replacement=(matched[0],{**attach_rule_quality(assess(matched[0]),matched[1]),
                             'automatic_repair':{'version':'verified-template-reuse-1','case':'matched_template'}})
             if templates_only and not learned:return {'status':'unmatched'}
-            template_reused=bool(learned) and not cached
+            template_reused=bool(learned) and not cached and learned[1].get('verification_method') != 'local_praise_feedback'
             if resumed_supervisor:
                 template_reused = bool(supervisor_resume.get('template_reused'))
             elif learned:checked,verdict=learned
@@ -471,6 +486,7 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
 def selfcheck(db,job_id,stages):
     """Exercise the real read path in each audited market without sending replies."""
     from .verified_reply_library import statistics,text_id
+    from .template_integrity import not_deleted
     from .db import VerifiedReplyText
     from .learned_reply_templates import load_template,context_key
     from .owner_reply_rules import matching_owner_rules
@@ -482,6 +498,7 @@ def selfcheck(db,job_id,stages):
     for stage in stages:
         audit_row=db.scalar(select(ReviewLibraryAuditRow).join(Review,Review.id==ReviewLibraryAuditRow.review_id)
             .where(ReviewLibraryAuditRow.job_id==job_id,ReviewLibraryAuditRow.status.in_(('verified','verified_reference')),
+                not_deleted(ReviewLibraryAuditRow.template_id),
                 Review.wb_account_id==stage['account_id'],Review.marketplace==stage['marketplace'])
             .order_by(ReviewLibraryAuditRow.review_id).limit(1))
         if not audit_row:
