@@ -231,7 +231,7 @@ CHECK_SCHEMA = {'type': 'object', 'properties': {
 async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, protected=False, check_seconds=None,
                               allow_fast_positive=False, instruction='', local_only=False, check_only=False,
                               defer_semantic=False, previous_check=None, group_limit=None,
-                              background_heavy=False, require_review_context=False):
+                              background_heavy=False, require_review_context=False, defer_cpu_context=False):
     """Return text and an honest verification result, including outages/conflicts.
 
     Catalog and critical safety conclusions may be checked but never rewritten by
@@ -350,9 +350,19 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
                 result['semantic_groups'] = len(groups)
                 if background_heavy and not check_only and groups:
                     messages[-1]['content'] = request_json(payload, groups[0])
-                    if len(groups) > 1 or request_tokens(messages, schema) > 4096:
+                    # The CPU estimator is a conservative allowance, not a
+                    # latency lower bound. Only defer a substantial mismatch
+                    # for the explicitly opted-in automatic context producer.
+                    already_heavy = len(groups) > 1 or request_tokens(messages, schema) > 4096
+                    defer_sized_context = bool(not already_heavy and defer_cpu_context
+                        and require_review_context and verify_context and not protected
+                        and not instruction.strip() and not previous_check
+                        and step_deadline(messages, schema, minimum) >= 2 * minimum + 10)
+                    if already_heavy or defer_sized_context:
                         result.update(checked=False, continuation=True, retryable=True,
                                       technical_error=False, verified_groups=0)
+                        if defer_sized_context:
+                            result['deferred_cpu_context'] = True
                         result['issues'].append('Проверка правил поставлена в очередь по этапам.')
                         break
                 # Persist successful groups bound to every input and partition.

@@ -1380,12 +1380,36 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     if learned and reply == learned[0]:
         rule_quality = learned[1]
     else:
+        from .review_autonomy import active as autonomous_active
+        # Autonomous preparation must acquire the same complete-message proof
+        # required at delivery, even with no semantic owner rules. Preserve the
+        # existing deterministic/protected routes and normal deferral on long
+        # checks; never turn a context-free local pass into publication evidence.
+        from .generation_control import batch_context
+        batch = batch_context.get()
+        # skip_existing alone is not evidence that an explicit batch was
+        # scheduled automatically. Require the active persisted store job;
+        # direct background callers without a batch retain their old route.
+        automatic_batch = batch is None
+        if isinstance(batch, dict) and not batch.get('interactive') and isinstance(batch.get('job_id'), str):
+            job = db.get(Job, batch['job_id'], populate_existing=True)
+            state = job.result if job and isinstance(job.result, dict) else {}
+            automatic_batch = bool(job and job.kind == 'drafts' and job.status == 'running'
+                and not job.cancel_requested and state.get('account_id') == review.wb_account_id
+                and state.get('scheduled') is True
+                and not (state.get('manual_requested') or state.get('manual_batch')))
+        automatic_context_required = bool(retry_outages and automatic_batch
+            and not (review.manual or review.safety_critical or review.risk != 'NORMAL')
+            and autonomous_active(db, review.marketplace))
+        full_context_required = bool(edited or shared or automatic_context_required)
+        automatic_context_producer = bool(automatic_context_required
+            and not (edited or shared or initial_draft or requested_instruction.strip()))
         reply, rule_quality = await skills.run_async('policy_checker', enforce_owner_rules,
             reply, review, product, memories, verified_facts,
             lambda value: assess_reply(review, product, value, verified_facts),
             protected=review.risk != 'NORMAL', allow_fast_positive=bool(local_positive), instruction=requested_instruction,
             local_only=fast_only, defer_semantic=model_outage, background_heavy=True,
-            require_review_context=bool(edited or shared))
+            require_review_context=full_context_required, defer_cpu_context=automatic_context_producer)
     # A reply already exists. Preserve it as an explicitly unverified manual
     # draft when the rule checker fails, instead of discarding it and spending
     # several full checker deadlines on the same review. Publication still
@@ -1463,8 +1487,14 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         db.flush()
         context=batch_context.get() or {}
         interactive = bool(context.get('interactive'))
-        from .review_minions import handoff
-        if not interactive or not handoff(db, draft, review):
+        from .review_minions import handoff, handoff_context
+        proof = quality['owner_rules']
+        # A new CPU-sized deferral has no completed steps to preserve. Route
+        # it to the existing store minion with the exact current evidence key.
+        # All other continuations and unavailable handoffs keep their old route.
+        cpu_pending = (not interactive and proof.get('deferred_cpu_context') is True
+                       and proof.get('continuation') is True and proof.get('verified_groups') == 0)
+        if not (cpu_pending and handoff_context(db, draft, review)) and (not interactive or not handoff(db, draft, review)):
             enqueue(db, draft, review, context.get('requested_by', ''), manual=interactive,
                     targeted=bool(quality['owner_rules'].get('continuation')))
     if not requested_instruction.strip():

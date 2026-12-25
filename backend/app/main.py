@@ -1818,6 +1818,18 @@ def reply_generation_diagnostics(auth: OWNER, db: DB):
     return snapshot(db, active_store(db, auth))
 
 
+@app.get('/generation/diagnostics/delivery')
+def reply_delivery_diagnostics(auth: OWNER, db: DB, since: str):
+    from .delivery_diagnostics import confirmed_delivery, DeliveryInputError, DeliveryWindowTooLarge
+    try:
+        data = confirmed_delivery(db, active_store(db, auth), since)
+    except DeliveryInputError as error:
+        raise HTTPException(422, str(error)) from None
+    except DeliveryWindowTooLarge:
+        raise HTTPException(422, 'Слишком большой объём сверок. Укажите более позднее начало проверки.') from None
+    return JSONResponse(data, headers={'Cache-Control': 'no-store'})
+
+
 @app.get('/generation/diagnostics/prometheus')
 def reply_diagnostics_prometheus(auth: OWNER, db: DB):
     from .autonomy_diagnostics import snapshot, exposition

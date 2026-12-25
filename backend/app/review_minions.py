@@ -2,7 +2,7 @@
 import time
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import String, and_, case, cast, false, func, or_, select, tuple_
 
 from .db import Account, Draft, GenerationClaim, IS_SQLITE, Job, Publication, Review, ReviewLibraryAuditRow, Session, StoreProfile, now, setting
 from .generation_control import GenerationBusy
@@ -12,6 +12,7 @@ from .rule_retry import MAX_CHECK_FAILURES, retry_delay, verification_failure
 KIND = 'review_minion'
 PROVIDERS = ('wb', 'ozon', 'yandex')
 RECENT_NEGATIVE_BURST = 3
+RECENT_MISSING_PROOF_BURST = 3
 
 
 def recent_negative_cutoff(current):
@@ -147,7 +148,73 @@ def continuation_check(current):
             progress['_minion_pending_repair']['proof']['continuation'].as_boolean() == True))
 
 
-def candidate(db, job, current):
+def no_current_dedicated_check(store_id):
+    """Preserve queued/retrying exact checks; discover only unclaimed work.
+
+    Use bounded store-scoped subqueries rather than a correlated scan of the
+    targeted-job backlog for every saved draft. A legacy single-draft check
+    with no revision reserved all versions until that check finishes.
+    """
+    state = Job.result
+    ids = state['draft_ids']
+    # Match the final remaining entry rather than the original first entry:
+    # a manual retry may reuse a batch whose earlier items already finished.
+    # Compare cursor as text with length-1, avoiding a cast of a malformed
+    # cursor to an integer. Only extract an index from a real nonempty array.
+    length = case((func.substr(func.ltrim(cast(ids, String)), 1, 1) == '[',
+        func.json_array_length(ids)), else_=0)
+    last_index = length - 1
+    single = and_(length > 0, cast(func.coalesce(state['cursor'].as_string(), '0'), String)
+        == cast(last_index, String))
+    # Both PostgreSQL JSON and SQLite JSON1 accept an integer operand here.
+    last = case((single, ids.op('->>', return_type=String)(last_index.self_group())), else_=None)
+    scanning = and_(Job.status == 'running', state['technical_scan'].as_boolean().is_(True))
+    scan_target = case((scanning, state['current_draft_id'].as_string()), else_=None)
+    target = func.coalesce(scan_target, state['retry_draft_id'].as_string(), last)
+    saved_revision = cast(func.coalesce(state['repair_revision'].as_string(),
+        state['target_revision'].as_string()), String)
+    # Malformed legacy JSON is unknown rather than an integer-cast failure
+    # across the entire store. Treat unknown like the existing no-revision
+    # reservation; recognize only canonical nonnegative integer revisions.
+    valid_revision = and_(saved_revision.regexp_match(r'^(0|[1-9][0-9]{0,9})$'),
+        ~saved_revision.regexp_match(r'[^0-9]'),
+        or_(func.length(saved_revision) < 10, saved_revision <= '2147483647'))
+    revision = case((scan_target.is_not(None), None), (valid_revision, saved_revision), else_=None)
+    pending = (Job.kind == 'draft_recheck', Job.status.in_(('queued', 'running')),
+        Job.cancel_requested == False, state['account_id'].as_string() == store_id,
+        target.is_not(None))
+    return and_(~tuple_(Draft.id, cast(Draft.revision, String)).in_(select(target, revision).where(
+        *pending, revision.is_not(None))), ~Draft.id.in_(select(target).where(
+        *pending, revision.is_(None))))
+
+
+def recent_missing_proof(store, current, audit):
+    """Only newly discoverable saved passes; verification and delivery remain separate."""
+    from .negative_review_priority import textual_review
+    cutoff = recent_negative_cutoff(current)
+    progress_revision = audit.verification_progress['_minion_revision'].as_integer()
+    proof = Draft.quality['owner_rules']
+    return and_(Review.marketplace == store.provider, Review.status == 'draft_ready',
+        or_(Review.created_at >= cutoff, Review.received_at >= cutoff),
+        Review.manual == False, Review.safety_critical == False, Review.risk == 'NORMAL',
+        or_(Review.rating.between(1, 3), and_(Review.rating.between(4, 5), textual_review())),
+        Draft.updated_by == '', Draft.text == Draft.original,
+        func.json_array_length(Draft.edits) == 0,
+        Draft.quality_passed == True, Draft.quality_attention == False,
+        Draft.quality_pending == False, Draft.quality_technical == False,
+        proof['checked'].as_boolean().is_(True), proof['passed'].as_boolean().is_(True),
+        proof['technical_error'].as_boolean().is_not(True), proof['continuation'].as_boolean().is_not(True),
+        func.coalesce(proof['retry_at'].as_float(), 0) <= current,
+        func.coalesce(Draft.quality['confirmed_repair']['status'].as_string(), '').notin_(('pending', 'blocked')),
+        func.coalesce(Draft.quality['delivery_evidence_key'].as_string(), '') == '',
+        # Never reopen an existing decision/retry for this exact revision or
+        # infer a revision from legacy audit rows with unknown provenance.
+        or_(audit.review_id.is_(None), and_(progress_revision.is_not(None), progress_revision != Draft.revision)),
+        ~select(Publication.id).where(Publication.review_id == Review.id).exists(),
+        no_current_dedicated_check(store.id))
+
+
+def candidate(db, job, current, *, with_lane=False):
     audit = ReviewLibraryAuditRow
     changed = func.coalesce(audit.verification_progress['_minion_revision'].as_integer(), -1) != Draft.revision
     handed_off = func.coalesce(audit.status == 'handoff', False)
@@ -156,6 +223,8 @@ def candidate(db, job, current):
     from .review_autonomy import active
     store = db.get(StoreProfile, job.result['account_id'])
     autonomous = bool(store and active(db, store.provider))
+    recovery = (recent_missing_proof(store, current, audit)
+        if autonomous and db.get(Account, store.id) else false())
     deferred = and_(audit.status == 'technical_attention', audit.retry_at <= current,
         or_(Draft.quality['owner_rules']['failure_code'].as_string() == 'retry_exhausted',
             audit.verification_progress['_autonomy_deferred'].as_boolean() == True)) if autonomous else False
@@ -183,12 +252,20 @@ def candidate(db, job, current):
         # Keep started verification ahead of new work. Give recent complaints
         # three turns, then a turn to other eligible work if any exists.
         recent_negative = and_(Review.rating.between(1, 3),
-            Review.created_at >= recent_negative_cutoff(current))
+            or_(Review.created_at >= recent_negative_cutoff(current), recovery))
         ordinary_turn = int(job.result.get('recent_negative_streak', 0)) >= RECENT_NEGATIVE_BURST
         order.append(case((recent_negative, int(ordinary_turn)), else_=int(not ordinary_turn)))
-    order.extend([handed_off.desc(),
-        fresh.desc() if prefer_fresh else fresh.asc(), Review.created_at.desc(), Review.id])
-    return db.scalar(select(Review.id).join(Draft, Draft.review_id == Review.id)
+    order.append(handed_off.desc())
+    if autonomous:
+        # Renewed evidence is useful live work, but give existing work a
+        # turn after a small burst. Do not outrank a saved continuation or
+        # explicit handoff in its current lane.
+        ordinary_turn = int(job.result.get('recent_missing_proof_streak', 0)) >= RECENT_MISSING_PROOF_BURST
+        order.append(case((recovery, int(ordinary_turn)), else_=int(not ordinary_turn)))
+    order.append(fresh.desc() if prefer_fresh else fresh.asc())
+    recent_stamp = case((Review.created_at >= Review.received_at, Review.created_at), else_=Review.received_at)
+    order.extend([case((recovery, recent_stamp), else_=Review.created_at).desc(), Review.id])
+    query = (select(Review.id, recovery.label('recent_missing_proof')).join(Draft, Draft.review_id == Review.id)
         .outerjoin(audit, and_(audit.job_id == job.id, audit.review_id == Review.id))
         .where(
             Review.wb_account_id == job.result['account_id'], eligible_review(autonomous),
@@ -204,10 +281,13 @@ def candidate(db, job, current):
                          and_(Review.rating.between(4, 5), func.trim(Review.text) != '')),
                      Draft.quality_pending == True,
                      Draft.quality_technical == False) if autonomous else False,
+                recovery,
                 and_(or_(Review.manual == True, Review.safety_critical == True, Review.risk != 'NORMAL'),
                      func.coalesce(Draft.quality['protected_delivery']['passed'].as_boolean(),False)==False) if autonomous else False),
             or_(fresh, retry, deferred, improved_repair),
         ).order_by(*order).limit(1))
+    row = db.execute(query).one_or_none()
+    return (row[0], bool(row[1])) if row and with_lane else row[0] if row else None
 
 
 async def run_step(job_id, session_factory=Session):
@@ -226,7 +306,9 @@ async def run_step(job_id, session_factory=Session):
             ReviewLibraryAuditRow.job_id == job_id, ReviewLibraryAuditRow.status == 'ready_to_deliver')
             .order_by(ReviewLibraryAuditRow.updated_at, ReviewLibraryAuditRow.review_id).limit(1))
         current = time.time()
-        review_id = delivery.review_id if delivery else candidate(db, job, current) if enabled else None
+        choice = candidate(db, job, current, with_lane=True) if enabled and not delivery else None
+        recover_missing_proof = bool(choice and choice[1])
+        review_id = delivery.review_id if delivery else choice[0] if choice else None
         if not review_id:
             job.status = 'queued'
             job.result = {**job.result, 'handoff_at': None, 'continuation_pending': False, 'retry_at': time.time() + 120,
@@ -236,7 +318,7 @@ async def run_step(job_id, session_factory=Session):
             return
         selected = db.get(Review, review_id) if autonomous and not delivery else None
         recent_negative = bool(selected and 1 <= selected.rating <= 3
-            and selected.created_at >= recent_negative_cutoff(current))
+            and (selected.created_at >= recent_negative_cutoff(current) or recover_missing_proof))
         revision = ((delivery.verification_progress or {}).get('_minion_revision') if delivery else
             db.scalar(select(Draft.revision).where(Draft.review_id == review_id)))
         prior = db.get(ReviewLibraryAuditRow, (job_id, review_id))
@@ -378,6 +460,8 @@ async def run_step(job_id, session_factory=Session):
         if autonomous and not delivery:
             state['recent_negative_streak'] = (min(RECENT_NEGATIVE_BURST,
                 int(state.get('recent_negative_streak', 0)) + 1) if recent_negative else 0)
+            state['recent_missing_proof_streak'] = (min(RECENT_MISSING_PROOF_BURST,
+                int(state.get('recent_missing_proof_streak', 0)) + 1) if recover_missing_proof else 0)
         job.result = {**state, 'processed': job.result.get('processed', 0) + int(row.status != 'retry'),
             'verified': job.result.get('verified', 0) + int(row.status == 'verified'),
             'needs_person': job.result.get('needs_person', 0) + int(row.status in ('attention', 'blocked', 'technical_attention') and not deferred_retry),
