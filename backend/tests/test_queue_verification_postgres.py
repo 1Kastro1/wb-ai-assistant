@@ -91,6 +91,40 @@ class QueueVerificationPostgres(unittest.TestCase):
         finally:
             engine.dispose()
 
+    def test_current_handoff_cohorts_use_bounded_fair_turn_on_postgres(self):
+        import time
+        from test_handoff_fairness import handoff, bulk_handoffs
+        from test_recent_missing_proof_minion import seed
+        from app.review_minions import candidate
+        engine = self.engine()
+        try:
+            with engine.connect() as connection:
+                transaction = connection.begin()
+                try:
+                    schema = 'handoff_fair_' + uuid4().hex
+                    connection.exec_driver_sql('CREATE SCHEMA ' + schema)
+                    connection.exec_driver_sql('SET LOCAL search_path TO ' + schema)
+                    Base.metadata.create_all(connection, checkfirst=False)
+                    with sessionmaker(bind=connection, join_transaction_mode='create_savepoint')() as db:
+                        job=seed(db)
+                        bulk_handoffs(db, count=512, targeted=256)
+                        handoff(db,'baseline',created_days=7,audit_days=1)
+                        handoff(db,'old-low',rating=2,text='Synthetic complaint',audit_days=30)
+                        handoff(db,'old-text',rating=5,text='',sections={'comment':'Synthetic detail'},audit_days=31)
+                        handoff(db,'older-manual',rating=2,text='Synthetic complaint',audit_days=40,manual=True)
+                        handoff(db,'older-unknown',rating=2,text='Synthetic complaint',audit_days=40,
+                            audit_fields={'verification_progress':{}})
+                        self.assertEqual(candidate(db,job,time.time()),'old-low')
+                        job.result={**job.result,'handoff_fair_turn':3};db.flush()
+                        self.assertEqual(candidate(db,job,time.time()),'old-text')
+                        job.result={**job.result,'handoff_fair_turn':6};db.flush()
+                        self.assertEqual(candidate(db,job,time.time()),'old-text')
+                        self.assertEqual(db.get(Job,'synthetic-check-bulk-000511').status,'queued')
+                finally:
+                    transaction.rollback()
+        finally:
+            engine.dispose()
+
     def test_only_retryable_or_new_pending_drafts_enter_automatic_checker(self):
         engine=self.engine();prefix='failure-'+uuid4().hex
         try:
