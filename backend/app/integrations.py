@@ -609,9 +609,10 @@ class OzonProvider:
         await guard.request('ozon', 'reviews', headers=self.headers(store, token), body={'limit': 20, 'sort_dir': 'DESC'})
         return True
 
-    async def sync_reviews(self, db, store_id, progress=None, cancelled=None, resume=None, checkpoint=None, between_pages=None):
+    async def sync_reviews(self, db, store_id, progress=None, cancelled=None, resume=None, checkpoint=None, between_pages=None, *, allow_fresh_head=False):
         from .ozon_reviews import sync_reviews
-        return await sync_reviews(self, db, store_id, progress, cancelled, resume, checkpoint, between_pages)
+        return await sync_reviews(self, db, store_id, progress, cancelled, resume, checkpoint, between_pages,
+                                  allow_fresh_head=allow_fresh_head)
 
     async def publish(self, db, review, text):
         from .publication_errors import PublicationError, before_send

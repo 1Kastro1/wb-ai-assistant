@@ -1447,6 +1447,9 @@ async def execute_job(job_id):
                     if (kind in ('reviews', 'products') and store.provider == 'yandex') or (kind == 'products' and store.provider == 'ozon'):
                         options['between_pages'] = run_waiting_questions
                     parameters = inspect.signature(operation).parameters
+                    if (kind == 'reviews' and store.provider == 'ozon'
+                            and job.result.get('scheduled') is True and 'allow_fresh_head' in parameters):
+                        options['allow_fresh_head'] = True
                     if 'between_pages' not in parameters and not any(p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values()):
                         options.pop('between_pages', None)
                     if operation: count = await operation(db, account_id, update_progress, cancelled, **options)
@@ -1465,10 +1468,18 @@ async def execute_job(job_id):
                 if kind in ('reviews', 'questions'):
                     schedule_after_import(store, kind)
             job.result = {**(job.result or {}), 'failure_attempts':0}
-        except QueueYield:
+        except QueueYield as yielded:
             db.refresh(job)
             job.status = 'queued'
+            previous_failures = (job.result or {}).get('failure_attempts', 0)
             job.result = {**(job.result or {}), 'failure_attempts':0, 'last_served_at': now(), 'message': 'Прогресс сохранён; очередь передана следующему заданию'}
+            from .ozon_reviews import FreshHeadDeferred
+            if isinstance(yielded, FreshHeadDeferred):
+                # New-head errors do not increment OR reset the existing
+                # historical failure budget; normal progress yields still do.
+                job.result = {**job.result, 'failure_attempts': previous_failures,
+                              'retry_at': yielded.retry_at, 'wait_reason': 'retry',
+                              'message': 'Новые отзывы Ozon: ожидание повторной попытки; история сохранена'}
         except asyncio.CancelledError:
             db.rollback()
             db.expire_all()

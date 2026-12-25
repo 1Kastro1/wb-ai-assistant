@@ -231,6 +231,11 @@ def safe_fallback_reply(review, product, revision=0, facts=None):
     guidance = product_usage_reply(review, product, facts if facts is not None else (getattr(product, 'facts', None) or []), revision)
     if guidance:
         return guidance
+    from .review_context import buyer_message
+    from .explicit_review_concerns import fallback as explicit_concern_fallback
+    full_analysis = analyze_customer_message(buyer_message(review), review.rating)
+    if detailed := explicit_concern_fallback(review, full_analysis, revision):
+        return detailed
     analysis = analyze_customer_message(review.text, review.rating)
     if getattr(review,'risk','NORMAL') == 'NORMAL' and (analysis['buyer_asks_about_money'] or analysis['complaints']):
         return contextual_complaint_reply(analysis, revision) or official_support_reply()
