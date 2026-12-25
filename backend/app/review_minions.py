@@ -13,6 +13,7 @@ KIND = 'review_minion'
 PROVIDERS = ('wb', 'ozon', 'yandex')
 RECENT_NEGATIVE_BURST = 3
 RECENT_MISSING_PROOF_BURST = 3
+HANDOFF_FAIR_CYCLE = 7
 
 
 def recent_negative_cutoff(current):
@@ -214,7 +215,58 @@ def recent_missing_proof(store, current, audit):
         no_current_dedicated_check(store.id))
 
 
-def candidate(db, job, current, *, with_lane=False):
+def handoff_fair_turn(state):
+    turn = state.get('handoff_fair_turn', 0)
+    return turn if type(turn) is int and 0 <= turn < HANDOFF_FAIR_CYCLE else 0
+
+
+def ordinary_handoffs(job, store, current):
+    """Existing due handoffs only, not a new verification or delivery lane."""
+    audit = ReviewLibraryAuditRow
+    proof = Draft.quality['owner_rules']
+    return (select(Review.id).join(Draft, Draft.review_id == Review.id)
+        .join(audit, and_(audit.job_id == job.id, audit.review_id == Review.id))
+        .where(Review.wb_account_id == store.id, Review.marketplace == store.provider,
+            eligible_review(True), audit.status == 'handoff', audit.retry_at <= current,
+            # Exact JSON numeric revision: missing, textual or stale revisions
+            # are not promoted. Do not cast untrusted JSON to INTEGER.
+            cast(audit.verification_progress['_minion_revision'], String) == cast(Draft.revision, String),
+            Review.manual == False, Review.safety_critical == False, Review.risk == 'NORMAL',
+            Review.rating.between(1, 5), Draft.updated_by == '', Draft.text == Draft.original,
+            func.json_array_length(Draft.edits) == 0,
+            func.coalesce(proof['retry_at'].as_float(), 0) <= current,
+            func.coalesce(Draft.quality['confirmed_repair']['status'].as_string(), '').notin_(('pending','blocked')),
+            ~select(Publication.id).where(Publication.review_id == Review.id).exists(),
+            ~select(GenerationClaim.review_id).where(GenerationClaim.review_id == Review.id,
+                GenerationClaim.expires_at >= current).exists(),
+            no_current_dedicated_check(store.id)))
+
+
+def fair_handoff(db, job, store, current, baseline_id, baseline_rating, baseline_created):
+    """Replace only a demonstrably ordinary handoff within the same band."""
+    query = ordinary_handoffs(job, store, current)
+    if not db.scalar(query.where(Review.id == baseline_id).limit(1)):
+        return baseline_id, False
+    turn = handoff_fair_turn(job.result)
+    # Exact-current handoffs cannot be recent-missing-proof recoveries.
+    # Preserve the existing recent-negative lane boundary and counters.
+    cutoff = recent_negative_cutoff(current)
+    recent_negative = and_(Review.rating.between(1, 3), Review.created_at >= cutoff)
+    baseline_recent_negative = 1 <= baseline_rating <= 3 and baseline_created >= cutoff
+    query = query.where(recent_negative if baseline_recent_negative else ~recent_negative)
+    if turn < 3:
+        query = query.where(Review.rating.between(1, 3))
+    elif turn < 6:
+        from .negative_review_priority import textual_review
+        query = query.where(Review.rating.between(4, 5), textual_review())
+    # Prefer the oldest waiting handoff within the requested cohort; the
+    # seventh turn is deliberately available to any ordinary handoff.
+    chosen = db.scalar(query.order_by(ReviewLibraryAuditRow.updated_at,
+        Review.created_at, Review.id).limit(1))
+    return chosen or baseline_id, True
+
+
+def candidate(db, job, current, *, with_lane=False, with_handoff=False):
     audit = ReviewLibraryAuditRow
     changed = func.coalesce(audit.verification_progress['_minion_revision'].as_integer(), -1) != Draft.revision
     handed_off = func.coalesce(audit.status == 'handoff', False)
@@ -223,8 +275,8 @@ def candidate(db, job, current, *, with_lane=False):
     from .review_autonomy import active
     store = db.get(StoreProfile, job.result['account_id'])
     autonomous = bool(store and active(db, store.provider))
-    recovery = (recent_missing_proof(store, current, audit)
-        if autonomous and db.get(Account, store.id) else false())
+    connected = bool(autonomous and db.get(Account, store.id))
+    recovery = recent_missing_proof(store, current, audit) if connected else false()
     deferred = and_(audit.status == 'technical_attention', audit.retry_at <= current,
         or_(Draft.quality['owner_rules']['failure_code'].as_string() == 'retry_exhausted',
             audit.verification_progress['_autonomy_deferred'].as_boolean() == True)) if autonomous else False
@@ -265,7 +317,8 @@ def candidate(db, job, current, *, with_lane=False):
     order.append(fresh.desc() if prefer_fresh else fresh.asc())
     recent_stamp = case((Review.created_at >= Review.received_at, Review.created_at), else_=Review.received_at)
     order.extend([case((recovery, recent_stamp), else_=Review.created_at).desc(), Review.id])
-    query = (select(Review.id, recovery.label('recent_missing_proof')).join(Draft, Draft.review_id == Review.id)
+    query = (select(Review.id, recovery.label('recent_missing_proof'), Review.rating, Review.created_at,
+        handed_off.label('handoff')).join(Draft, Draft.review_id == Review.id)
         .outerjoin(audit, and_(audit.job_id == job.id, audit.review_id == Review.id))
         .where(
             Review.wb_account_id == job.result['account_id'], eligible_review(autonomous),
@@ -287,7 +340,15 @@ def candidate(db, job, current, *, with_lane=False):
             or_(fresh, retry, deferred, improved_repair),
         ).order_by(*order).limit(1))
     row = db.execute(query).one_or_none()
-    return (row[0], bool(row[1])) if row and with_lane else row[0] if row else None
+    if not row:
+        return None
+    review_id, recovering = row[0], bool(row[1])
+    fair = False
+    if connected and not recovering and row[4]:
+        review_id, fair = fair_handoff(db, job, store, current, review_id, row[2], row[3])
+    if with_handoff:
+        return review_id, recovering, fair
+    return (review_id, recovering) if with_lane else review_id
 
 
 async def run_step(job_id, session_factory=Session):
@@ -306,7 +367,7 @@ async def run_step(job_id, session_factory=Session):
             ReviewLibraryAuditRow.job_id == job_id, ReviewLibraryAuditRow.status == 'ready_to_deliver')
             .order_by(ReviewLibraryAuditRow.updated_at, ReviewLibraryAuditRow.review_id).limit(1))
         current = time.time()
-        choice = candidate(db, job, current, with_lane=True) if enabled and not delivery else None
+        choice = candidate(db, job, current, with_handoff=True) if enabled and not delivery else None
         recover_missing_proof = bool(choice and choice[1])
         review_id = delivery.review_id if delivery else choice[0] if choice else None
         if not review_id:
@@ -325,6 +386,7 @@ async def run_step(job_id, session_factory=Session):
         same_revision = bool(prior and (prior.verification_progress or {}).get('_minion_revision') == revision)
         previous_attempts = prior.attempts if same_revision else 0
         prior_meta = dict(prior.verification_progress or {}) if prior and same_revision else {}
+        fair_handoff_slice = bool(choice and choice[2] and same_revision and prior.status == 'handoff')
         from .auto_review_repair import LIVE_REPAIR_VERSION
         if (autonomous and same_revision and prior.status == 'attention'
                 and prior_meta.get('_live_repair_version') != LIVE_REPAIR_VERSION):
@@ -457,6 +519,8 @@ async def run_step(job_id, session_factory=Session):
         job.status = 'queued'
         state = {k: v for k, v in job.result.items() if k not in ('failure_attempts', 'error_type', 'detail')}
         new_handoff = state.get('handoff_at') if more_handoffs else None
+        if fair_handoff_slice and not busy:
+            state['handoff_fair_turn'] = (handoff_fair_turn(state) + 1) % HANDOFF_FAIR_CYCLE
         if autonomous and not delivery:
             state['recent_negative_streak'] = (min(RECENT_NEGATIVE_BURST,
                 int(state.get('recent_negative_streak', 0)) + 1) if recent_negative else 0)
