@@ -4,7 +4,7 @@ import inspect
 import re
 import time
 import httpx
-from sqlalchemy import select, func, or_, case
+from sqlalchemy import select, func, or_, case, false
 from sqlalchemy.exc import OperationalError
 from .db import Session, Job, Review, Draft, GenerationOutcome, Memory, StoreProfile, now, IS_SQLITE
 from .negative_review_priority import NEGATIVE_BURST, TEXT_BURST, textual_negative, textual_review
@@ -117,9 +117,9 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
         # Normal fresh preparation must not depend on permission to publish
         # on this marketplace. Targeted/operator-selected work keeps its scope.
         fresh_provider = store.provider if store else None
-        prioritize_text = bool(not single and not questions and not initial.get('manual_batch')
-                               and initial.get('scheduled') and initial.get('fresh_reviews')
-                               and not initial.get('archive'))
+        prioritize_text = bool(event_driven or not single and not questions
+                               and not initial.get('manual_batch') and initial.get('scheduled')
+                               and initial.get('fresh_reviews') and not initial.get('archive'))
         prioritize_negative = bool(prioritize_text or not single and not questions
                                    and not initial.get('manual_batch') and store
                                    and autonomous_active(db, store.provider))
@@ -149,24 +149,53 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
                 conditions.append(~and_(Review.marketplace=='ozon',func.trim(Review.text)==''))
         if recovery:
             conditions.extend(missing_review_conditions(account, recovery_provider))
-        elif prioritize_text and fresh_provider:
+        elif event_driven or prioritize_text and fresh_provider:
+            # The worker must enforce the same store, status and publication
+            # reservation scope as enqueue_review_generation, even for archives.
             conditions.extend(missing_review_conditions(account, fresh_provider))
+        if event_driven:
+            archive = bool(initial.get('archive'))
+            created_bound = initial.get('review_archive_before') if archive else since
+            received_bound = initial.get('review_archive_received_before') if archive else initial.get('received_since')
+            # Both event lanes must preserve the scheduler's time bounds.
+            # Malformed persisted jobs finish without broadening their scope;
+            # the scheduler will enqueue a replacement with valid bounds.
+            if not (created_bound and received_bound):
+                conditions.append(false())
+            elif archive:
+                conditions.append((Review.created_at < created_bound) & (Review.received_at < received_bound))
+            else:
+                conditions.append(or_(Review.created_at >= created_bound, Review.received_at >= received_bound))
         if selected or recovery:
             conditions.append(Review.id.in_(selected))
-        if prioritize_text and initial.get('import_receipt_since'):
-            conditions.append(Review.received_at >= initial['import_receipt_since'])
-        elif since:
-            conditions.append(or_(Review.created_at >= since,
-                Review.received_at >= initial['received_since']) if initial.get('received_since')
-                else Review.created_at >= since)
+        if not event_driven:
+            if prioritize_text and initial.get('import_receipt_since'):
+                conditions.append(Review.received_at >= initial['import_receipt_since'])
+            elif since:
+                conditions.append(or_(Review.created_at >= since,
+                    Review.received_at >= initial['received_since']) if initial.get('received_since')
+                    else Review.created_at >= since)
         if excluded:
             conditions.append(Review.id.not_in(excluded))
         return select(Review).outerjoin(Draft, Draft.review_id == Review.id).where(*conditions)
 
+    def eligible_query(*, include_active=False):
+        candidate = query()
+        if event_driven:
+            # Re-evaluate the durable cooldown/lease on each turn. The fact
+            # that one candidate caused a job to be enqueued does not make
+            # every review in its date range ready. Keep active local work in
+            # progress accounting, but never let selection take another lease.
+            eligible = auto_review_eligible(time.time())
+            if include_active and active:
+                eligible = or_(eligible, Review.id.in_([info['review_id'] for _, info in active.values()]))
+            candidate = candidate.where(eligible)
+        return candidate
+
     def snapshot(clear=False):
         with session_factory() as db:
             job = db.scalar(select(Job).where(Job.id==job_id).with_for_update())
-            remaining = db.scalar(query().with_only_columns(func.count(), maintain_column_froms=True)) or 0
+            remaining = db.scalar(eligible_query(include_active=True).with_only_columns(func.count(), maintain_column_froms=True)) or 0
             if single:
                 remaining = 0 if processed else min(1, remaining)
             done = processed + failed + skipped + manual_errors
@@ -191,7 +220,7 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
         with session_factory() as db:
             busy = [info['review_id'] for _, info in active.values()]
             waiting = [rid for rid, value in retries.items() if value['next_at'] > time.time()]
-            candidate = query()
+            candidate = eligible_query()
             if busy or waiting:
                 candidate = candidate.where(Review.id.not_in(busy + waiting))
             if fast_supported:
@@ -373,7 +402,7 @@ async def run_draft_batch(job_id, generate, between_reviews, session_factory=Ses
                 snapshot()
             if not active and between_task is None:
                 with session_factory() as db:
-                    remaining = db.scalar(query().with_only_columns(func.count(), maintain_column_froms=True)) or 0
+                    remaining = db.scalar(eligible_query(include_active=True).with_only_columns(func.count(), maintain_column_froms=True)) or 0
                 if not remaining:
                     break
                 if yield_due:
