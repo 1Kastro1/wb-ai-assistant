@@ -271,6 +271,12 @@ def analyze_customer_message(text, rating=None):
             return any(not re.search(r'(?<!\w)(?:не|без)\s*$', value[:match.start()]) for match in re.finditer(r'(?<!\w)' + re.escape(marker), value))
         return bool(re.search(r'(?<!\w)' + re.escape(marker), value)) if marker.startswith('не ') else marker in value
     complaints = [kind for kind, markers in COMPLAINT_PATTERNS.items() if any(matches(x) for x in markers)]
+    from .explicit_review_concerns import extract as explicit_concerns, TOPICS as EXPLICIT_TOPICS
+    explicit = explicit_concerns(text, complete=True)
+    if len({EXPLICIT_TOPICS[key] for key in explicit if key in EXPLICIT_TOPICS}) < 2:
+        explicit = set()
+    if 'package' in explicit and 'PACKAGING_ISSUE' not in complaints:
+        complaints.append('PACKAGING_ISSUE')
     if (opened_packaging(value) or packaging_wear(value)) and 'PACKAGING_ISSUE' not in complaints:
         complaints.append('PACKAGING_ISSUE')
     if rating is not None and rating <= 3 and re.fullmatch(r'коротк\w*[.!\s]*', value):
@@ -319,6 +325,7 @@ def analyze_customer_message(text, rating=None):
     if authenticity_concern(text) and 'AUTHENTICITY' not in complaints: complaints.append('AUTHENTICITY')
     if packaging_artwork_mismatch(text) and 'DESCRIPTION_MISMATCH' not in complaints:complaints.append('DESCRIPTION_MISMATCH')
     positive = any(not re.search(r'(?<!\w)не\s*$', value[:match.start()]) for match in re.finditer(r'\b(?:понравил\w*|отличн\w*|рекомендую|хорош\w*|вкусн\w*|приятн\w*|ненавязчив\w*)', value))
+    positive = positive or ('convenience' in explicit and bool(complaints))
     negative = bool(complaints) or (rating is not None and rating <= 3) or any(x in value for x in ('разочар', 'недовол')) or bool(re.search(r'(?<!\w)не\s+понрав', value))
     question = buyer_question(text)
     financial = bool(re.search(r'(?:верн|возврат)\w*[^.!?]{0,35}(?:деньг|оплат|стоим|средств)|компенсац|возмещ\w*\s+(?:расход|стоим)', value)) or ('деньг' in value and any(x in value for x in ('возврат', 'выплат', 'верн')))
@@ -403,6 +410,8 @@ def semantic_reply_issues(review, product, reply):
     name = (getattr(product, 'name', '') + ' ' + getattr(product, 'category', '')).lower().replace('ё', 'е')
     from .reply_text_integrity import text_issues
     issues = conversational_issues(reply) + text_issues(reply)
+    from .explicit_review_concerns import issues as explicit_concern_issues
+    issues.extend(explicit_concern_issues(review, analysis, reply))
     if not matches_review_tone(review, reply, analysis):
         issues.append(POSITIVE_MISMATCH)
     details = review_details(message)

@@ -1,4 +1,5 @@
 """Durable, explicitly enabled publication of verified saved replies. No generation."""
+import asyncio
 import time
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -346,6 +347,9 @@ async def run_step(job_id, session_factory=Session):
     started = time.monotonic()
     only_archive_skips = True
     for index in range(BATCH_SIZE):
+        # Skip-only scans perform no provider await. Cooperate with peer
+        # marketplaces and timers between committed items, outside a session.
+        await asyncio.sleep(0)
         with session_factory() as db:
             try:
                 schedule, job = authorized_job(db, job_id)

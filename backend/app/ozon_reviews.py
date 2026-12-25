@@ -2,11 +2,13 @@
 import argparse
 import asyncio
 import json
+import time
 from sqlalchemy import select, or_
 from .db import Session, Review, Draft, Publication, StoreProfile, User, setting, set_setting, now
 from .security import guard
 from .safety import mask_vin
 from .review_sections import review_sections
+from .queue_policy import QueueYield
 
 
 async def seller_reply(headers, review_id, cancelled=None, *, expected_text=None, comment_id=None):
@@ -96,7 +98,115 @@ def apply_reply(db, rid, expected, result):
     return state
 
 
-async def sync_reviews(provider, db, store_id, progress=None, cancelled=None, resume=None, checkpoint=None, between_pages=None):
+HEAD_PAGE_LIMIT = 100
+HEAD_MAX_PAGES = 10000
+
+
+class FreshHeadDeferred(QueueYield):
+    """Preserve the historical job and apply a durable provider cooldown."""
+    def __init__(self, retry_at):
+        self.retry_at = retry_at
+
+
+def head_interval(db, store):
+    """The same owner's scheduled import authorization, never direct sync."""
+    from .automation_schedule import normalize_schedule
+    from .db import Account, Setting
+    schedule = normalize_schedule(db.scalar(select(Setting.value).where(Setting.key == 'automation_schedule')))
+    if (not db.scalar(select(StoreProfile.id).join(Account, Account.id == StoreProfile.id)
+            .where(StoreProfile.id == store.id, StoreProfile.provider == 'ozon'))
+            or not schedule['enabled'] or not schedule['reviews_sync_enabled']):
+        return None
+    return max(1, int(schedule['reviews_hours'])) * 3600
+
+
+async def fresh_head_page(db, store, headers, state, persist, cancelled):
+    """One bounded head page, separate from the durable historical cursor.
+
+    Only previously unseen rows are imported here. Confirm any seller comment
+    before exposing the new review; a crash before this commit is safely
+    retryable and a crash after it cannot trigger a duplicate comment read.
+    The older scan still reconciles existing reviews and remains authoritative
+    for full traversal. An overlap page ends this bounded freshness scan, not
+    a claim that the marketplace has no additional unseen reviews.
+    """
+    from .integrations import upsert_market_review
+    from .read_cache import clear_reads
+    cursor = state.get('last_id', '')
+    body = {'limit': HEAD_PAGE_LIMIT, 'sort_dir': 'DESC'}
+    if cursor:
+        body['last_id'] = cursor
+    if cancelled and cancelled():
+        raise asyncio.CancelledError()
+    db.commit()  # No local transaction is held while awaiting the head page.
+    response = await guard.request('ozon', 'reviews', headers=headers, body=body)
+    payload = response.get('result', response)
+    items = payload.get('reviews')
+    if not isinstance(items, list) or len(items) > HEAD_PAGE_LIMIT:
+        raise ValueError('Ozon вернул некорректную страницу новых отзывов')
+    next_cursor = str(payload.get('last_id') or (items[-1]['id'] if items else ''))
+    has_next = bool(items and payload.get('has_next') is not False
+                    and (len(items) == HEAD_PAGE_LIMIT or payload.get('has_next')))
+    recent_cursors = list(state.get('recent_cursors', []))[-8:]
+    if has_next and (not next_cursor or next_cursor == cursor or next_cursor in recent_cursors):
+        raise ValueError('Ozon повторил страницу новых отзывов; прогресс сохранён')
+    done = set(state.get('page_done_ids', []))
+    for item in items:
+        if cancelled and cancelled():
+            raise asyncio.CancelledError()
+        rid = str(item['id'])
+        if rid in done:
+            continue
+        lookup = select(Review.id).where(Review.wb_account_id == store.id, Review.wb_review_id == rid)
+        if db.scalar(lookup):
+            done.add(rid)
+            continue
+        # Persist intent before network I/O; after a crash following commit
+        # overlap detection still knows this page contained a new receipt.
+        state.update(page_new=True, page_done_ids=sorted(done))
+        persist()
+        if head_interval(db, store) is None:
+            return
+        raw_count = item.get('comments_amount')
+        zero = (type(raw_count) is int and raw_count == 0) or raw_count == '0'
+        db.commit()
+        evidence = {'state': 'absent', 'text': ''} if zero else await seller_reply(headers, rid, cancelled)
+        if cancelled and cancelled():
+            raise asyncio.CancelledError()
+        if head_interval(db, store) is None:
+            return
+        if not db.scalar(lookup):
+            content = '\n'.join(str(item.get(k) or '') for k in ('text', 'positive', 'negative')).strip()
+            answered = evidence['state'] in ('published', 'answer_pending')
+            row = upsert_market_review(db, store, rid, item.get('sku') or item.get('product_id') or 'unknown',
+                item.get('product_name') or item.get('sku_name'), '', item.get('rating'), content,
+                item.get('published_at') or item.get('created_at'), answered, evidence['text'],
+                sections=review_sections(item, 'ozon'))
+            if evidence['state'] != 'absent':
+                row.status = evidence['state']
+            db.commit()
+            clear_reads()
+            state['inserted'] = int(state.get('inserted', 0)) + 1
+        done.add(rid)
+        state['page_done_ids'] = sorted(done)
+        persist()
+    pages = int(state.get('pages', 0)) + 1
+    capped = bool(has_next and state.get('page_new') and pages >= HEAD_MAX_PAGES)
+    complete = not has_next or not state.get('page_new') or capped
+    # Always return to at least one durable historical checkpoint before
+    # taking another head page. A separate queued job could starve history.
+    state.update(active=not complete, archive_turn=not complete,
+        pages=pages, last_id=next_cursor if not complete or capped else '', page_done_ids=[], page_new=False,
+        recent_cursors=(recent_cursors + [cursor])[-8:] if not complete or capped else [],
+        failure_attempts=0, retry_at=0)
+    state.pop('last_error_type', None)
+    if complete:
+        state['finished_at'] = time.time()
+        state['capped'] = capped
+    persist()
+
+
+async def sync_reviews(provider, db, store_id, progress=None, cancelled=None, resume=None, checkpoint=None, between_pages=None, *, allow_fresh_head=False):
     from .integrations import store_credentials, upsert_market_review
     store, token = store_credentials(db, store_id)
     headers = provider.headers(store, token)
@@ -106,8 +216,59 @@ async def sync_reviews(provider, db, store_id, progress=None, cancelled=None, re
     # comment lookup resumes the same page without skipping or repeating work.
     page_done = set(str(value) for value in (resume or {}).get('page_done_ids', []))
     seen = {last_id} if last_id else set()
+    head = dict((resume or {}).get('fresh_head') or {})
+    if allow_fresh_head and checkpoint and not last_id and not head:
+        # A normal new full import is already reading the head. Do not add a
+        # second copy of its first page just because the next cursor exists.
+        head = {'active': False, 'finished_at': time.time()}
+    def save(state):
+        if checkpoint:
+            checkpoint({**state, **({'fresh_head': dict(head)} if head else {})})
+    def save_head():
+        state = {'last_id': last_id, 'processed': total}
+        if page_done:
+            state['page_done_ids'] = sorted(page_done)
+        save(state)
+    def archive_served():
+        if head.get('archive_turn'):
+            head['archive_turn'] = False
     for _ in range(10000):
         if cancelled and cancelled(): raise asyncio.CancelledError()
+        if allow_fresh_head and checkpoint and last_id:
+            interval = head_interval(db, store)
+            if interval is not None:
+                current = time.time()
+                if not head.get('active') and current - float(head.get('finished_at', 0)) >= interval:
+                    # Even a cap cannot discard a known unfinished head cursor.
+                    # Its continuation is eligible next interval, while archive
+                    # work and all other queue lanes keep their ordinary turn.
+                    capped_cursor = head.get('last_id', '') if head.get('capped') else ''
+                    recent = head.get('recent_cursors', []) if capped_cursor else []
+                    head = {'active': True, 'archive_turn': False, 'last_id': capped_cursor, 'pages': 0,
+                            'inserted': 0, 'page_done_ids': [], 'page_new': False, 'recent_cursors': recent}
+                    save_head()
+                if (head.get('active') and not head.get('archive_turn')
+                        and float(head.get('retry_at', 0)) <= current):
+                    try:
+                        await fresh_head_page(db, store, headers, head, save_head, cancelled)
+                    except (QueueYield, asyncio.CancelledError):
+                        raise
+                    except Exception as error:
+                        # A head-only failure must not consume the historical
+                        # job's terminal retry budget or discard its cursor.
+                        # Delay the entire job before any other provider call,
+                        # then give history a durable turn before retrying head.
+                        db.rollback()
+                        failures = min(5, int(head.get('failure_attempts', 0)) + 1)
+                        retry_at = time.time() + min(300, 30 * 2 ** (failures - 1))
+                        head.update(archive_turn=True, failure_attempts=failures, retry_at=retry_at,
+                                    last_error_type=type(error).__name__)
+                        try:
+                            save_head()
+                        except QueueYield:
+                            # save_checkpoint commits before an ordinary yield.
+                            pass
+                        raise FreshHeadDeferred(retry_at) from None
         body = {'limit':100, 'sort_dir':'DESC'}
         if last_id: body['last_id'] = last_id
         response = await guard.request('ozon','reviews',headers=headers,body=body)
@@ -137,8 +298,9 @@ async def sync_reviews(provider, db, store_id, progress=None, cancelled=None, re
             apply_reply(db,rid,expected,evidence)
             total += 1
             page_done.add(str(item['id']))
-            if checkpoint: checkpoint({'last_id': last_id, 'processed': total,
-                                       'page_done_ids': sorted(page_done)})
+            archive_served()
+            if checkpoint: save({'last_id': last_id, 'processed': total,
+                                 'page_done_ids': sorted(page_done)})
         if between_pages: await between_pages()
         if progress: progress(min(95,5+total//100))
         if not items or payload.get('has_next') is False or (len(items)<100 and not payload.get('has_next')):
@@ -147,7 +309,8 @@ async def sync_reviews(provider, db, store_id, progress=None, cancelled=None, re
         if not last_id or last_id in seen: raise ValueError('Ozon повторил страницу отзывов; прогресс сохранён')
         seen.add(last_id)
         page_done.clear()
-        if checkpoint: checkpoint({'last_id':last_id, 'processed':total})
+        archive_served()
+        if checkpoint: save({'last_id':last_id, 'processed':total})
     raise ValueError('Достигнут лимит страниц отзывов Ozon; прогресс сохранён')
 
 

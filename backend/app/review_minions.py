@@ -20,6 +20,20 @@ def recent_negative_cutoff(current):
     return (datetime.fromtimestamp(current, timezone.utc) - timedelta(days=7)).isoformat()
 
 
+def recent_negative_review(current, recovery=None):
+    """Late WB receipts meet the same existing recent-low boundary."""
+    cutoff = recent_negative_cutoff(current)
+    return and_(Review.rating.between(1, 3), or_(func.coalesce(Review.created_at, '') >= cutoff,
+        and_(Review.marketplace == 'wb', func.coalesce(Review.received_at, '') >= cutoff),
+        func.coalesce(recovery, False) if recovery is not None else false()))
+
+
+def is_recent_negative(rating, provider, created_at, received_at, current, recovery=False):
+    cutoff = recent_negative_cutoff(current)
+    return 1 <= rating <= 3 and bool((created_at and created_at >= cutoff)
+        or (provider == 'wb' and received_at and received_at >= cutoff) or recovery)
+
+
 def enqueue(db, store):
     job_id = f'{KIND}:{store.id}'
     job = db.get(Job, job_id)
@@ -242,7 +256,7 @@ def ordinary_handoffs(job, store, current):
             no_current_dedicated_check(store.id)))
 
 
-def fair_handoff(db, job, store, current, baseline_id, baseline_rating, baseline_created):
+def fair_handoff(db, job, store, current, baseline_id, baseline_rating, baseline_created, baseline_received):
     """Replace only a demonstrably ordinary handoff within the same band."""
     query = ordinary_handoffs(job, store, current)
     if not db.scalar(query.where(Review.id == baseline_id).limit(1)):
@@ -250,9 +264,9 @@ def fair_handoff(db, job, store, current, baseline_id, baseline_rating, baseline
     turn = handoff_fair_turn(job.result)
     # Exact-current handoffs cannot be recent-missing-proof recoveries.
     # Preserve the existing recent-negative lane boundary and counters.
-    cutoff = recent_negative_cutoff(current)
-    recent_negative = and_(Review.rating.between(1, 3), Review.created_at >= cutoff)
-    baseline_recent_negative = 1 <= baseline_rating <= 3 and baseline_created >= cutoff
+    recent_negative = recent_negative_review(current)
+    baseline_recent_negative = is_recent_negative(baseline_rating, store.provider,
+        baseline_created, baseline_received, current)
     query = query.where(recent_negative if baseline_recent_negative else ~recent_negative)
     if turn < 3:
         query = query.where(Review.rating.between(1, 3))
@@ -303,8 +317,7 @@ def candidate(db, job, current, *, with_lane=False, with_handoff=False):
     if autonomous:
         # Keep started verification ahead of new work. Give recent complaints
         # three turns, then a turn to other eligible work if any exists.
-        recent_negative = and_(Review.rating.between(1, 3),
-            or_(Review.created_at >= recent_negative_cutoff(current), recovery))
+        recent_negative = recent_negative_review(current, recovery)
         ordinary_turn = int(job.result.get('recent_negative_streak', 0)) >= RECENT_NEGATIVE_BURST
         order.append(case((recent_negative, int(ordinary_turn)), else_=int(not ordinary_turn)))
     order.append(handed_off.desc())
@@ -318,7 +331,7 @@ def candidate(db, job, current, *, with_lane=False, with_handoff=False):
     recent_stamp = case((Review.created_at >= Review.received_at, Review.created_at), else_=Review.received_at)
     order.extend([case((recovery, recent_stamp), else_=Review.created_at).desc(), Review.id])
     query = (select(Review.id, recovery.label('recent_missing_proof'), Review.rating, Review.created_at,
-        handed_off.label('handoff')).join(Draft, Draft.review_id == Review.id)
+        Review.received_at, handed_off.label('handoff')).join(Draft, Draft.review_id == Review.id)
         .outerjoin(audit, and_(audit.job_id == job.id, audit.review_id == Review.id))
         .where(
             Review.wb_account_id == job.result['account_id'], eligible_review(autonomous),
@@ -344,8 +357,8 @@ def candidate(db, job, current, *, with_lane=False, with_handoff=False):
         return None
     review_id, recovering = row[0], bool(row[1])
     fair = False
-    if connected and not recovering and row[4]:
-        review_id, fair = fair_handoff(db, job, store, current, review_id, row[2], row[3])
+    if connected and not recovering and row[5]:
+        review_id, fair = fair_handoff(db, job, store, current, review_id, row[2], row[3], row[4])
     if with_handoff:
         return review_id, recovering, fair
     return (review_id, recovering) if with_lane else review_id
@@ -378,8 +391,8 @@ async def run_step(job_id, session_factory=Session):
             db.commit()
             return
         selected = db.get(Review, review_id) if autonomous and not delivery else None
-        recent_negative = bool(selected and 1 <= selected.rating <= 3
-            and (selected.created_at >= recent_negative_cutoff(current) or recover_missing_proof))
+        recent_negative = bool(selected and is_recent_negative(selected.rating, selected.marketplace,
+            selected.created_at, selected.received_at, current, recover_missing_proof))
         revision = ((delivery.verification_progress or {}).get('_minion_revision') if delivery else
             db.scalar(select(Draft.revision).where(Draft.review_id == review_id)))
         prior = db.get(ReviewLibraryAuditRow, (job_id, review_id))
