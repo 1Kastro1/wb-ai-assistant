@@ -21,6 +21,27 @@ class QueueVerificationPostgres(unittest.TestCase):
         engine=create_engine(url);Base.metadata.create_all(engine)
         return engine
 
+
+    def test_event_worker_uses_scope_and_cooldown_on_postgres(self):
+        # The same entry point as the worker, with only synthetic answers.
+        # All mutations, including commits within run_draft_batch, are inside
+        # savepoints of a disposable schema transaction which is rolled back.
+        engine = self.engine()
+        try:
+            with engine.connect() as connection:
+                transaction = connection.begin()
+                try:
+                    schema = 'event_worker_' + uuid4().hex
+                    connection.exec_driver_sql('CREATE SCHEMA ' + schema)
+                    connection.exec_driver_sql('SET LOCAL search_path TO ' + schema)
+                    Base.metadata.create_all(connection, checkfirst=False)
+                    factory = sessionmaker(bind=connection, join_transaction_mode='create_savepoint')
+                    assert_event_worker_scope(self, factory)
+                finally:
+                    transaction.rollback()
+        finally:
+            engine.dispose()
+
     def test_only_retryable_or_new_pending_drafts_enter_automatic_checker(self):
         engine=self.engine();prefix='failure-'+uuid4().hex
         try:
@@ -574,5 +595,72 @@ class CompactQueueSQLite(unittest.TestCase):
             with sessionmaker(engine)() as db:
                 assert_compact_queue(self,db)
                 db.rollback()
+        finally:
+            engine.dispose()
+
+
+def assert_event_worker_scope(test, factory):
+    import asyncio
+    from app.automation_schedule import REVIEW_RETRY_OWNER, enqueue_review_generation, normalize_schedule
+    from app.batch_processing import run_draft_batch
+    from app.db import Account, GenerationClaim, GenerationOutcome, Publication, StoreProfile, set_setting
+    current = datetime.now(timezone.utc)
+    fresh = current.isoformat()
+    old = (current-timedelta(days=30)).isoformat()
+    sid = 'event-pg-' + uuid4().hex
+    with factory() as db:
+        db.add_all([StoreProfile(id=sid,provider='wb',name='Synthetic'),
+                    Account(id=sid,encrypted_token='unused'),Product(id=sid,name='Synthetic')])
+        db.flush()
+        for rid, created, received, rating, status in (
+            ('history',old,old,2,'unanswered'), ('fresh',fresh,fresh,3,'unanswered'),
+            ('late',old,fresh,2,'unanswered'), ('retry',fresh,fresh,1,'unanswered'),
+            ('claimed',fresh,fresh,1,'unanswered'), ('reserved',old,old,1,'unanswered'),
+            ('moderation',old,old,1,'answer_pending')):
+            db.add(Review(id=rid, wb_review_id=rid, product_id=sid, wb_account_id=sid,
+                marketplace='wb', rating=rating, text='Синтетическое замечание',
+                created_at=created, received_at=received, status=status))
+        db.flush()
+        db.add_all([GenerationOutcome(job_id=REVIEW_RETRY_OWNER,review_id='retry',
+            category='review_retry',created_at=fresh),
+            GenerationClaim(review_id='claimed',token='test',expires_at=current.timestamp()+600),
+            Publication(id='reserved',review_id='reserved',action_id='',status='uncertain')])
+        schedule=normalize_schedule({'enabled':True,'drafts_enabled':True,'drafts_all_history':True})
+        set_setting(db,'automation_schedule',schedule)
+        db.flush()
+        test.assertTrue(enqueue_review_generation(db,schedule,db.get(StoreProfile,sid),current.timestamp()))
+        db.flush()
+        jobs=list(db.scalars(select(Job).where(Job.kind=='drafts')))
+        archive,=[j.id for j in jobs if j.result['archive']]
+        recent,=[j.id for j in jobs if not j.result['archive']]
+        db.commit()
+
+    seen=[]
+    async def generate(db,rid,instruction=''):
+        seen.append(rid)
+        db.add(Draft(id='draft-'+rid,review_id=rid,text='Synthetic answer',original='Synthetic answer'))
+        db.commit()
+        return {'id':'draft-'+rid}
+    async def between():
+        pass
+    for jid, expected in ((archive,{'history'}),(recent,{'fresh','late'})):
+        seen.clear()
+        result,_=asyncio.run(run_draft_batch(jid,generate,between,session_factory=factory))
+        test.assertEqual(set(seen),expected)
+        test.assertEqual(result['processed'],len(expected))
+        test.assertEqual(result['remaining'],0)
+    with factory() as db:
+        test.assertEqual(db.get(Publication,'reserved').status,'uncertain')
+        test.assertEqual(len(list(db.scalars(select(Publication)))),1)
+        test.assertIsNotNone(db.get(GenerationClaim,'claimed'))
+        test.assertIsNotNone(db.get(GenerationOutcome,(REVIEW_RETRY_OWNER,'retry')))
+
+
+class EventWorkerScopeSQLite(unittest.TestCase):
+    def test_event_worker_scope(self):
+        engine=create_engine('sqlite://')
+        try:
+            Base.metadata.create_all(engine)
+            assert_event_worker_scope(self,sessionmaker(engine))
         finally:
             engine.dispose()
