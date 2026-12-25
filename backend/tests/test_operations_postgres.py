@@ -601,3 +601,69 @@ class PostgresOperations(unittest.TestCase):
                 db.rollback()
         finally:
             engine.dispose()
+
+    def test_delivery_diagnostics_exact_readback_and_index_on_postgres(self):
+        from datetime import datetime, timedelta, timezone
+        from sqlalchemy import text
+        from app.db import Account, Publication
+        from app.delivery_diagnostics import confirmed_delivery, delivery_query
+        url = make_url(os.environ['DATABASE_URL'])
+        # This runtime fixture is only for the existing disposable localhost CI
+        # service. All schema and fixture writes are rolled back, never shared.
+        self.assertEqual(url.database, 'wb_workbench_tests')
+        self.assertEqual(url.host, '127.0.0.1')
+        self.assertEqual(url.username, 'test_runner')
+        self.assertTrue(url.drivername.startswith('postgresql'))
+        engine = create_engine(url, connect_args={'options': '-c statement_timeout=5000 -c lock_timeout=5000'})
+        schema = 'delivery_observation_' + uuid4().hex
+        current = datetime(2026, 12, 25, 9, tzinfo=timezone.utc)
+        start = (current - timedelta(minutes=30)).isoformat()
+        confirmation = (current - timedelta(minutes=20)).isoformat()
+        try:
+            with engine.connect() as conn:
+                tx = conn.begin()
+                try:
+                    conn.exec_driver_sql('CREATE SCHEMA ' + schema)
+                    conn.exec_driver_sql('SET LOCAL search_path TO ' + schema)
+                    for model in (StoreProfile, Account, Setting, Product, Review, Publication):
+                        model.__table__.create(conn)
+                    with sessionmaker(bind=conn)() as db:
+                        db.add_all([StoreProfile(id='main', name='Synthetic store', provider='ozon'),
+                            StoreProfile(id='other', name='Other store', provider='ozon'),
+                            Product(id='product', name='Synthetic product')])
+                        db.flush()
+                        for rid, store, rating, sections, scheduled, remote in (
+                                ('low', 'main', 1, {'supplement': 'Synthetic detail'}, 'schedule', 'published'),
+                                ('empty', 'main', 3, {'comment': ' \t\n '}, 'schedule', 'published'),
+                                ('high', 'main', 5, {'advantages': 'Synthetic detail'}, 'schedule', 'published'),
+                                ('manual', 'main', 2, {}, '', 'published'),
+                                ('unconfirmed', 'main', 2, {}, 'schedule', 'answer_pending'),
+                                ('other', 'other', 2, {}, 'schedule', 'published')):
+                            db.add(Review(id=rid, wb_review_id='external-'+rid, wb_account_id=store,
+                                product_id='product', marketplace='ozon', rating=rating, text='',
+                                sections=sections, is_answered=True))
+                            db.flush()
+                            db.add(Publication(id='pub-'+rid, review_id=rid, action_id='action-'+rid,
+                                scheduled_job_id=scheduled, status='published', confirmed_at=confirmation))
+                            set_setting(db, 'publication-attempt:pub-'+rid, {
+                                'identity': {'provider': 'ozon', 'store_id': store, 'connection': 'a'*64},
+                                'text': 'Synthetic answer',
+                                'review_id': rid, 'external_id': 'external-'+rid,
+                                'marketplace': 'ozon', 'action_id': 'action-'+rid,
+                                'outcome': 'published', 'remote_state': remote,
+                                'attempted_at': start, 'reconciled_at': confirmation,
+                            })
+                        db.flush()
+                        result = confirmed_delivery(db, 'main', start, current=current)
+                        self.assertEqual(result['confirmed_scheduled'],
+                            {'low_text': 1, 'low_no_text': 1, 'high_text': 1, 'high_no_text': 0})
+                        db.execute(text('SET LOCAL enable_seqscan = off'))
+                        query = delivery_query('main', 'ozon', start, current.isoformat())
+                        sql = str(query.compile(dialect=conn.dialect, compile_kwargs={'literal_binds': True}))
+                        plan = str(db.execute(text('EXPLAIN ' + sql)).all())
+                        self.assertIn('ix_publication_jobs_confirmed_at', plan)
+                finally:
+                    if tx.is_active:
+                        tx.rollback()
+        finally:
+            engine.dispose()

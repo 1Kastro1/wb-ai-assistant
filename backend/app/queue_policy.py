@@ -1,9 +1,9 @@
 """Cooperative, durable scheduling. Never discard a job to let another run."""
 import time
 from datetime import datetime, timezone, timedelta
-from sqlalchemy import select, func, case, or_
+from sqlalchemy import String, select, func, case, cast, or_, and_
 from sqlalchemy.orm import aliased
-from .db import Job
+from .db import Account, Draft, GenerationClaim, Job, Publication, Review, StoreProfile
 
 
 class QueueYield(Exception):
@@ -17,8 +17,10 @@ def minion_handoff_pending():
 
 
 def next_job(db, kinds=None, *, account_ids=None):
+    current, due_at = datetime.now(timezone.utc), time.time()
+    ordering = queue_ordering(current=current, due_at=due_at)
     statement = select(Job).where(Job.status == 'queued', Job.cancel_requested == False,
-        func.coalesce(Job.result['retry_at'].as_float(), 0) <= time.time())
+        func.coalesce(Job.result['retry_at'].as_float(), 0) <= due_at)
     # Archive inspection is ordinary resumable background work. Safe mode,
     # assistant state and publication consent retain their own independent gates.
     # Never suppress checks needed by the publisher, or new-review imports.
@@ -26,7 +28,32 @@ def next_job(db, kinds=None, *, account_ids=None):
         statement = statement.where(Job.kind.in_(kinds))
     if account_ids is not None:
         statement = statement.where(Job.result['account_id'].as_string().in_(account_ids))
-    return db.scalar(statement.order_by(*queue_ordering()).limit(1))
+    chosen = db.execute(statement.add_columns(ordering[0], targeted_background(Job))
+                        .order_by(*ordering).limit(1)).first()
+    if not chosen:
+        return None
+    baseline, band, targeted = chosen
+    if not targeted:
+        return baseline
+    # Change only the identity of an ordinary targeted turn already selected
+    # by the normal lane scheduler, never its position relative to other work.
+    # A recent receipt receives one such turn per minute; a served job still
+    # counts after publication or a new answer revision. The original job
+    # remains unchanged and ordinary oldest-served progress is retained.
+    recent = recent_review_target(Job, current, due_at)
+    served_recent = select(Job.id).where(targeted_background(Job),
+        Job.cancel_requested == False, Job.status != 'cancelled',
+        Job.result['last_served_at'].as_string() >= (current-timedelta(seconds=60)).isoformat(),
+        recent_review_target(Job, current, due_at, historical=True))
+    if account_ids is not None:
+        served_recent = served_recent.where(Job.result['account_id'].as_string().in_(account_ids))
+    cooldown = bool(db.scalar(served_recent.limit(1)))
+    if cooldown and not db.scalar(select(Job.id).where(Job.id == baseline.id, recent)):
+        return baseline
+    preferred = (recent_review_target(Job, current, due_at, recent=False)
+                 if cooldown else recent)
+    return db.scalar(statement.where(targeted_background(Job), ordering[0] == band, preferred)
+                     .order_by(*ordering).limit(1)) or baseline
 
 
 def targeted_background(job):
@@ -39,14 +66,57 @@ def targeted_background(job):
     state = job.result
     return ((job.kind == 'draft_recheck')
             & state['check_only'].as_boolean().is_(True)
-            & state['target_revision'].as_integer().is_not(None)
+            & state['target_revision'].as_string().is_not(None)
             & state['retry_draft_id'].as_string().is_not(None)
             & state['manual_check'].as_boolean().is_not(True)
-            & state['repair_revision'].as_integer().is_(None)
+            & state['repair_revision'].as_string().is_(None)
             & state['policy_scan'].as_boolean().is_not(True)
             & state['policy_regeneration'].as_boolean().is_not(True)
             & state['positive_recheck'].as_boolean().is_not(True)
             & state['context_guidance_repair'].as_boolean().is_not(True))
+
+
+def recent_review_target(job, current, due_at, *, recent=True, historical=False):
+    """Match one exact queued draft by PK; do not scan the review archive.
+
+    Historical served timestamps still count if the draft has since been
+    published or revised; only promotion requires the current eligible target.
+    All execution-time locks, policy and proof checks remain independent.
+    """
+    state = job.result
+    cutoff = (current-timedelta(days=7)).isoformat()
+    from .negative_review_priority import textual_review
+    cohort = and_(or_(Review.created_at >= cutoff, Review.received_at >= cutoff),
+                  or_(Review.rating.between(1,3), and_(Review.rating.between(4,5), textual_review())))
+    query = select(Draft.id).join(Review, Review.id == Draft.review_id) \
+        .join(StoreProfile, StoreProfile.id == Review.wb_account_id) \
+        .join(Account, Account.id == StoreProfile.id).where(
+            Draft.id == state['retry_draft_id'].as_string(),
+            # _recheck_one reads draft_ids[cursor], not retry_draft_id.
+            # Only the actual one-target job may receive this preference.
+            state['draft_ids'][0].as_string() == Draft.id,
+            state['draft_ids'][1].as_string().is_(None),
+            Review.wb_account_id == state['account_id'].as_string(),
+            Review.marketplace == StoreProfile.provider,
+            Review.marketplace.in_(('wb','ozon','yandex')),
+            cohort if recent else ~cohort)
+    if not historical:
+        query = query.where(
+            # Do not cast untrusted legacy JSON to INTEGER (PostgreSQL
+            # rejects malformed text/objects). Exact canonical integer text
+            # comparison is sufficient for matching a known draft revision.
+            cast(Draft.revision, String) == cast(state['target_revision'].as_string(), String),
+            cast(func.coalesce(state['cursor'].as_string(), '0'), String) == '0',
+            Review.is_answered == False, Review.status.in_(('draft_ready','manual_review')),
+            Review.manual == False, Review.safety_critical == False, Review.risk == 'NORMAL',
+            Draft.updated_by == '', Draft.text == Draft.original,
+            func.json_array_length(Draft.edits) == 0,
+            ~and_(Review.marketplace == 'ozon', func.trim(Review.text) == ''),
+            ~select(Publication.id).where(Publication.review_id == Review.id,
+                Publication.status != 'retryable').correlate(Review).exists(),
+            ~select(GenerationClaim.review_id).where(GenerationClaim.review_id == Review.id,
+                GenerationClaim.expires_at >= due_at).correlate(Review).exists())
+    return query.correlate(job).exists()
 
 
 def fresh_review_generation(job):
@@ -60,13 +130,14 @@ def ready_fresh_reviews(db):
         func.coalesce(Job.result['retry_at'].as_float(), 0) <= time.time()).limit(1)))
 
 
-def queue_ordering():
+def queue_ordering(*, current=None, due_at=None):
     # Direct clicks first, then the owner's priority WB recovery. A retry whose
     # backoff has not expired stays out of the queue; imports can use that gap.
     urgent_positive = ((Job.result['positive_recheck'].as_boolean() == True)
                        & Job.result['background'].as_boolean().is_not(True))
     served = func.coalesce(Job.result['last_served_at'].as_string(), Job.created_at)
-    current = datetime.now(timezone.utc)
+    current = datetime.now(timezone.utc) if current is None else current
+    due_at = time.time() if due_at is None else due_at
     cutoff = (current - timedelta(seconds=60)).isoformat()
     # An already approved publication gets one ordinary slice after waiting.
     # Its next checkpoint refreshes last_served_at, so other work still runs.
@@ -75,14 +146,14 @@ def queue_ordering():
     batch_generation = or_(Job.kind.in_(('drafts', 'question_drafts','review_library_audit','review_minion','fitment_minion','review_complaint_scan')),
         (Job.kind == 'draft_recheck') & or_(Job.result['policy_scan'].as_boolean() == True,
             Job.result['policy_regeneration'].as_boolean() == True,
-            Job.result['target_revision'].as_integer().is_not(None),
+            Job.result['target_revision'].as_string().is_not(None),
             (Job.result['positive_recheck'].as_boolean() == True) & (Job.result['background'].as_boolean() == True)))
     manual_check = ((Job.result['retry_draft_id'].as_string().is_not(None))
                     & (Job.result['manual_check'].as_boolean() == True))
     direct_request = or_(Job.kind.in_(('single_draft', 'single_question_draft')), manual_check)
     direct_waiting = select(Job.id).where(Job.status == 'queued', Job.cancel_requested == False,
         direct_request,
-        func.coalesce(Job.result['retry_at'].as_float(), 0) <= time.time()).correlate(None).exists()
+        func.coalesce(Job.result['retry_at'].as_float(), 0) <= due_at).correlate(None).exists()
     overdue_generation = batch_generation & (served < generation_cutoff) & ~direct_waiting
     # Imports must age into the same fair, oldest-served band. Otherwise a
     # continuous rotation of model checks/publication can starve fresh reviews
@@ -94,7 +165,7 @@ def queue_ordering():
     direct_delivery = (Job.kind == 'scheduled_publication') & (Job.result['has_priority_reviews'].as_boolean() == True)
     def ready_expedited(condition):
         return select(Job.id).where(Job.status == 'queued', Job.cancel_requested == False,
-            condition, func.coalesce(Job.result['retry_at'].as_float(), 0) <= time.time()).correlate(None).exists()
+            condition, func.coalesce(Job.result['retry_at'].as_float(), 0) <= due_at).correlate(None).exists()
 
     handoff_waiting = ready_expedited(minion_handoff_pending())
     expedited_waiting = or_(ready_expedited(direct_delivery), handoff_waiting)
@@ -106,7 +177,7 @@ def queue_ordering():
     peer_served = peer.result['last_served_at'].as_string()
     fresh_waiting = select(peer.id).where(fresh_generation(peer), peer.status == 'queued',
         peer.cancel_requested == False, func.coalesce(peer_served, peer.created_at) < fresh_cutoff,
-        func.coalesce(peer.result['retry_at'].as_float(), 0) <= time.time()).correlate(None).exists()
+        func.coalesce(peer.result['retry_at'].as_float(), 0) <= due_at).correlate(None).exists()
     live_recent = select(peer.id).where(fresh_generation(peer), peer_served >= cutoff).correlate(None).exists()
     background_recent = select(peer.id).where(archive_generation(peer),
         peer_served >= cutoff).correlate(None).exists()
