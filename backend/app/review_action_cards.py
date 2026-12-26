@@ -5,6 +5,7 @@ categories. Unknown wording, extra clauses or unverified instructions yield
 no card. The local model only chooses/declines a complete natural variant;
 the full original rule/fact verifier and human editorial review remain separate.
 """
+import hashlib
 import json
 import re
 from .review_context import buyer_message
@@ -108,6 +109,7 @@ def approved_variants(review,product,rules,facts):
     style=context_constraints(rules,review)
     if not style.get('greeting') or not style.get('signature'):
         return None
+    records=[]
     if issue=='closure_difficult':
         records=relevant_instruction_records(review,product,facts)
         if records:
@@ -155,7 +157,22 @@ def approved_variants(review,product,rules,facts):
     from .services import assess_reply
     if any(local_issues(answer,rules,review) or not assess_reply(review,product,answer,facts)['passed'] for answer in candidates.values()):
         return None
-    return {'issue':issue,'action_type':action_type,'candidates':candidates}
+    # Typed internal plan: a finite selection, not model-authored facts. Bind
+    # every eligible action to exact provenance; full original facts and rules
+    # still go to the independent checker unchanged.
+    slots=['greeting','gratitude']
+    if action_type=='praise':slots.append('observed_benefit')
+    else:slots.extend(('empathy',action_type))
+    slots.append('signature')
+    def digest(value):
+        return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,default=str).encode()).hexdigest()
+    from .rule_execution import verification_key
+    scaffold={'version':'typed-slots-1','slots':slots,
+              'instruction_records':[digest(record) for record in records],
+              'input_sha256':digest([
+                  {key:verification_key(answer,review,product,rules,facts) for key,answer in candidates.items()},
+                  getattr(review,'sections',None) or {},style,candidates])}
+    return {'issue':issue,'action_type':action_type,'candidates':candidates,'scaffold':scaffold}
 
 def prepare(review,product,rules,facts):
     plan=approved_variants(review,product,rules,facts)
@@ -176,7 +193,7 @@ def render_choice(parsed,plan,review,product,rules,facts):
     # Reconstruct using current exact buyer and facts/rules; never trust a
     # mutated serialized plan or model-supplied text as the source of a reply.
     expected=approved_variants(review,product,rules,facts)
-    if (not expected or any(plan.get(k)!=expected[k] for k in ('issue','action_type','candidates'))):
+    if (not expected or any(plan.get(k)!=expected[k] for k in ('issue','action_type','candidates','scaffold'))):
         raise ValueError('Карточка действий утратила соответствие данным')
     if parsed['choice']=='REVIEW':
         return None

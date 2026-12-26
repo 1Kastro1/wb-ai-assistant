@@ -181,6 +181,10 @@ def rule_reply(review, product, revision=0, facts=None):
         return 'Здравствуйте! Спасибо за обратную связь. Нам жаль, что после установки появился скрип. У скрипа тормозных колодок могут быть разные причины, и по одному отзыву установить их невозможно. Рекомендуем проверить тормозную систему и правильность установки в сервисе. После диагностики будет проще определить дальнейшие действия.'
     if analysis['buyer_asks_about_money']:
         return contextual_complaint_reply(analysis, revision) or official_support_reply()
+    from .partition_review_concern import extract as partition_observation
+    # Full generation may use verified product instructions; no generic praise
+    # or generic complaint template should substitute for this observed defect.
+    if partition_observation(message)[0]:return None
     guidance = product_usage_reply(review, product, facts if facts is not None else (getattr(product, 'facts', None) or []), revision)
     if guidance:
         return guidance
@@ -228,6 +232,8 @@ def safe_fallback_reply(review, product, revision=0, facts=None):
         return specific['answer']
     if getattr(review,'risk','NORMAL') in ('HIGH', 'CAUTION'):
         return rule_reply(review, product, revision, facts)
+    from .partition_review_concern import fallback as partition_fallback
+    if detailed:=partition_fallback(review):return detailed
     guidance = product_usage_reply(review, product, facts if facts is not None else (getattr(product, 'facts', None) or []), revision)
     if guidance:
         return guidance

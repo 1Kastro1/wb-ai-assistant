@@ -43,7 +43,6 @@ RECEIPT = re.compile(r'\b(?:пришел\w*|приехал\w*|получил\w*|
 # Explicit object/action pairs. Other free-form reviews need an independently
 # reviewed relevance mapping. Do not select a record by product-name overlap.
 OBJECT_ACTIONS=(
-    (r'крышк\w*|защелк\w*|фиксатор\w*',r'закры\w*|откры\w*|заеда\w*|фиксир\w*'),
     (r'ручк\w*|креплен\w*|держател\w*',r'шат\w*|креп\w*|фиксир\w*|установ\w*'),
     (r'кнопк\w*|замок\w*|застежк\w*',r'нажима\w*|заеда\w*|закры\w*|откры\w*|фиксир\w*'),
 )
@@ -57,6 +56,70 @@ GENERAL_WORDS={'товар','товара','покупка','покупки','о
 
 def norm(value):
     return ' '.join((value or '').casefold().replace('ё','е').split())
+
+# Lid problems require direction, not merely an object and either action.
+# Ambiguous lock/jam or an unreported direction needs owner/full-generation
+# handling; we never borrow opening guidance for a closing complaint.
+_LID_OBJECT=re.compile(r'\b(?:крышк\w*|защелк\w*|фиксатор\w*)\b',re.I)
+_LID=re.compile(r'\bкрышк\w*\b',re.I)
+_DIRECTIONS={'close':r'закры\w*|закро\w*','open':r'откры\w*|откро\w*|распах\w*|подним\w*|подня\w*'}
+# Closed whole-message grammar. Every retained clause must be a clear
+# observation about the lid; attribution, contrast with unrelated items,
+# resolution, quotation, questions or unparsed extra clauses are declined.
+_LID_SUBJECT=r'крышка(?:\s+(?:товара|органайзера|контейнера))?'
+_LID_OBJECT_ACC=r'крышку(?:\s+(?:товара|органайзера|контейнера))?'
+_DIFFICULT=r'(?:туго|трудно|с трудом|сложно|плохо|не сразу|(?:только\s+)?с\s+(?:второй|третьей|четвертой|пятой|нескольких)\s+попытк(?:и|ок))'
+_NORMAL=r'(?:легко|нормально|сразу|без\s+(?:проблем|усилий)|не\s+(?:туго|трудно|сложно|плохо))'
+_VERBS={'close':('закрывается','закрывать','закрыть'),'open':('открывается','открывать','открыть')}
+
+def buyer_lid_directions(value):
+    text=norm(value)
+    if not _LID.search(text) or re.search(r'[«»"“”?:]',text):return set()
+    parts=[part.strip() for part in re.split(r'[.!;,]+|\s+(?:и|но|а|зато)\s+',text) if part.strip()]
+    difficulty=set();normal=set()
+    for i,clause in enumerate(parts):
+        found=False
+        for direction,(verb,infinitive,perfective) in _VERBS.items():
+            subject=rf'{_LID_SUBJECT}\s+' if i==0 else rf'(?:{_LID_SUBJECT}\s+)?'
+            if (re.fullmatch(rf'{subject}(?:{verb}\s+{_DIFFICULT}|{_DIFFICULT}\s+{verb}|не\s+{verb}(?:\s+вообще)?)',clause)
+                or re.fullmatch(rf'{_LID_OBJECT_ACC}\s+(?:приходится\s+{infinitive}\s+несколько\s+раз|трудно\s+{perfective})',clause)):
+                difficulty.add(direction);found=True;break
+            if re.fullmatch(rf'{subject}(?:{verb}\s+{_NORMAL}|{_NORMAL}\s+{verb})',clause):
+                normal.add(direction);found=True;break
+        if not found:return set()
+    return difficulty if not difficulty&normal else set()
+
+
+_SOURCE_UNCERTAIN=re.compile(r'\b(?:в инструкции написано|по словам|в рекламе|на упаковке написано|в карточке|не применим\w*|не подход\w*|друг\w*\s+(?:товар\w*|издели\w*|модел\w*|артикул\w*|крышк\w*|контейнер\w*|корпус\w*|органайзер\w*|вариант\w*)|(?:не|кроме)\s+эт\w*\s+(?:товар\w*|модел\w*|артикул\w*)|если|возможно|предполож\w*)\b',re.I)
+
+def instruction_lid_directions(value):
+    text=norm(value)
+    if not _LID.search(text) or re.search(r'[«»"“”?:]',text) or _SOURCE_UNCERTAIN.search(text):return set()
+    directions=set()
+    for clause in re.split(r'[.!?;\n]+',text):
+        clause=clause.strip()
+        if not clause:continue
+        for direction,operation,verb in (('close',r'закрыти\w*|закрыва\w*','закройте'),('open',r'открыти\w*|открыва\w*','откройте')):
+            direction_words=r'\b(?:'+_DIRECTIONS[direction]+r')\b'
+            if not re.search(direction_words,clause):continue
+            # Explicit operation on this lid; a pronoun alone, mention in
+            # source prose or contradictory/opposite operation cannot qualify.
+            target=(r'^(?:затем\s+)?(?:для|при)\s+(?:'+operation+r')\s+крышк\w*\b'
+                    r'|^(?:затем\s+)?'+verb+r'\s+крышк\w*\b'
+                    r'|^(?:затем\s+)?крышк\w*\s+'+verb+r'\b')
+            matched=re.search(target,clause)
+            if not matched:return set()
+            remaining=clause[matched.end():].lstrip(' ,')
+            # "Для закрытия крышки другого изделия ..." is not an
+            # instruction on this lid. Require an immediate action, rather
+            # than a noun qualifier or narrative with a later imperative.
+            if re.search(r'\b(?:для|при)\b',matched.group()) and not re.match(
+                r'(?:(?:сначала|затем|аккуратно|равномерно)\s+)*(?:совместите|вставьте|расположите|нажмите|поверните|закрепите|проверьте|сверьте|установите|разместите|прижмите)\b',remaining):
+                return set()
+            if re.search(direction_words,remaining):return set()
+            directions.add(direction)
+    return directions
+
 
 def anchors(value):
     return {word[:4] for word in re.findall(r'[а-я]{4,}',norm(value)) if word not in GENERAL_WORDS}
@@ -134,10 +197,12 @@ def seller_contact_step(review):
         return None
     # Ask only a missing specific observation; never ask for a repetition of
     # the reported closure attempts or the already named part.
-    if (re.search(r'\bкрышк\w*\b',text) and re.search(r'\b(?:закры\w*|откры\w*|заеда\w*)\b',text)
+    if (buyer_lid_directions(text)=={'close'}
             and not re.search(r'снова\s+откры|не\s+(?:держ|фиксир)|остае\w*\s+закры|сам\w*\s+откры|открыва\w*\s+обратно',text)):
         return {'text':'Напишите нам в чат продавца, пожалуйста, уточните, остаётся ли крышка закрытой после удачной попытки или снова открывается.',
                 'pattern':r'оста[её]тся\s+ли[^.!?;]{0,35}закрыт\w*|снова\s+открыва\w*'}
+    if _LID_OBJECT.search(text):
+        return None  # mixed/ambiguous lid review must not select a different partial question
     if (re.search(r'\b(?:ручк\w*|креплен\w*|держател\w*)\b',text) and re.search(r'\b(?:шат\w*|люфт\w*)\b',text)
             and not re.search(r'у\s+основания|в\s+месте\s+креплен|в\s+месте\s+соединен|соединен\w*',text)):
         return {'text':'Напишите нам в чат продавца, пожалуйста, уточните, в каком месте крепления заметен люфт.',
@@ -160,9 +225,12 @@ def relevant_instruction_records(review, product, facts):
     text=norm(buyer_message(review))
     pairs=[(obj,action) for obj,action in OBJECT_ACTIONS
            if re.search(r'\b(?:'+obj+r')\b',text) and re.search(r'\b(?:'+action+r')\b',text)]
-    if not pairs:
+    lid_related=bool(_LID_OBJECT.search(text))
+    lid_directions=buyer_lid_directions(text)
+    if lid_related and not lid_directions:return []
+    if not pairs and not lid_directions:
         return []
-    result=[]
+    result=[];covered_lid=set()
     articles=manufacturer_articles(product)
     # This first action-card experiment has no authority to infer identity.
     # Require one unambiguous exact manufacturer article from trusted product
@@ -179,9 +247,15 @@ def relevant_instruction_records(review, product, facts):
         if not article or article not in articles:
             continue
         body=norm(fact.get('text',''))
+        source_directions=instruction_lid_directions(body) if lid_directions else set()
+        if _LID_OBJECT.search(body) and lid_related:
+            if source_directions and source_directions<=lid_directions and STEP.search(body):
+                result.append(fact);covered_lid.update(source_directions)
+            continue
         if STEP.search(body) and any(re.search(r'\b(?:'+obj+r')\b',body) and re.search(r'\b(?:'+action+r')\b',body)
                                     for obj,action in pairs):
             result.append(fact)
+    if lid_directions and covered_lid!=lid_directions:return []
     return result
 
 def required_instruction_texts(records):
@@ -203,6 +277,12 @@ def has_grounded_step(review, answer, records):
     # This narrow first experiment requires preservation of every complete
     # relevant instruction exactly, not lexical overlap that can be used to
     # speculate/blame the buyer or omit a warning.
+    if _LID_OBJECT.search(buyer_message(review)):
+        buyer_dirs=buyer_lid_directions(buyer_message(review))
+        source_dirs=[instruction_lid_directions(record.get('text','')) for record in records]
+        if (not buyer_dirs or not source_dirs or any(not dirs or not dirs<=buyer_dirs for dirs in source_dirs)
+                or set().union(*source_dirs)!=buyer_dirs):
+            return False
     required=required_instruction_texts(records)
     if required and all(norm(text).rstrip('.!?') in norm(answer) for text in required):
         return True
