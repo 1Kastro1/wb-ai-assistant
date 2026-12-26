@@ -64,6 +64,44 @@ def uncertain_complaint(review, analysis=None):
     return uncertain_message(buyer_message(review),analysis,review.rating)
 
 
+def current_lotion_rule_candidate(answer, source, review, product, facts, rules):
+    """A closed, currently reproducible local answer, not arbitrary multi-issue reuse.
+
+    This is only for the already-supported no-result + slippery leather-lotion
+    complaint. The candidate must equal the *current* safe, fact-free local rule
+    text, after current presentation rules, and both current buyer messages
+    must independently be complete explicit assertions. Historical source
+    proof is never substituted for the new review's full verification.
+    """
+    if source is None or facts or getattr(product,'facts',None):return False
+    pid=getattr(product,'id',None)
+    if not pid or source.product_id!=pid or review.product_id!=pid:return False
+    if (source.marketplace!=review.marketplace or source.wb_account_id!=review.wb_account_id
+            or source.rating!=review.rating):return False
+    title=norm(getattr(product,'name',''))
+    if not re.search(r'\bлосьон[- ]очиститель\s+(?:для\s+)?кожи\b',title) or re.search(r'\b(?:набор|комплект)\b',title):return False
+    explicit=re.compile(r'не\s+(?:очищает|чистит)\s+кожу\s*[.!]\s*после\s+(?:обработки|применения)\s+кожа\s+стала\s+скользкой')
+    for item in (source,review):
+        if item.manual or item.safety_critical or item.risk!='NORMAL' or (item.sections or {}).get('_context_pending'):return False
+        message=buyer_message(item)
+        if "?" in message or not explicit.fullmatch(norm(message)):return False
+        analysis=analyze_customer_message(message,item.rating)
+        if (analysis.get('sentiment')!='negative' or set(analysis.get('complaints',[]))!={'NO_RESULT','SLIPPERY_SURFACE'}
+                or analysis.get('resolved') or analysis.get('is_question') or analysis.get('buyer_asks_about_money')):return False
+    from .product_guidance import product_usage_reply
+    from .owner_reply_policy import apply_local_preferences,apply_signature,local_issues
+    from .safety import validate_reply,mask_vin
+    for revision in range(3):
+        current=product_usage_reply(review,product,[],revision)
+        if not current:continue
+        try:
+            current=validate_reply(mask_vin(apply_signature(apply_local_preferences(current,review,rules)[0],rules)))
+        except ValueError:
+            continue
+        if answer==current and not local_issues(answer,rules,review):return True
+    return False
+
+
 def product_claims(answer):
     return [sentence.strip() for sentence in re.split(r'(?<=[.!?])\s+|\n+',answer)
             if _ACTION.search(sentence) or _FACT.search(sentence) or technical_claims(sentence)]

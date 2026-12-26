@@ -13,7 +13,7 @@ import unicodedata
 from sqlalchemy import select
 from .db import Setting
 from .template_suitability import matches_review_tone
-from .template_candidate_safety import uncertain_complaint,grounded_candidate,matching_source_observation,product_claims,exact_product_identity,same_name_generic,complete_trigger_matches
+from .template_candidate_safety import uncertain_complaint,grounded_candidate,matching_source_observation,product_claims,exact_product_identity,same_name_generic,complete_trigger_matches,current_lotion_rule_candidate
 from .reply_text_integrity import text_issues, fact_issues, technical_claims, reusable_context_issues
 
 BUCKET_LIMIT = 64
@@ -200,8 +200,11 @@ def similar_candidate(db, review, product, rules, facts, assess, *, previous='')
     for item in rank_candidates(db, review, candidates):
         verdict, answer = item.get('verdict') or {}, item.get('answer', '')
         source=db.get(Review,item.get('source')) if item.get('source') else None
-        if uncertain_complaint(review) or not matching_source_observation(source,review,answer,facts) or not grounded_candidate(answer,product,facts,review=review,rules=rules):
+        if not matching_source_observation(source,review,answer,facts):
             continue
+        if uncertain_complaint(review) or not grounded_candidate(answer,product,facts,review=review,rules=rules):
+            if not current_lotion_rule_candidate(answer,source,review,product,facts,rules):
+                continue
         if (not verdict.get('library_quarantine') and not text_issues(answer) and not reusable_context_issues(review, answer) and not fact_issues(answer, facts, product) and (item.get('durable') or time.time()-float(item.get('at',0)) <= MAX_AGE) and not same_answer(answer, previous)
                 and complete_verdict(verdict) and matches_review_tone(review, answer) and assess(answer)['passed']):
             return answer
