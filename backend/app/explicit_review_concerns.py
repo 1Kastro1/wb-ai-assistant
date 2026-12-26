@@ -144,7 +144,11 @@ def fallback(review, analysis, revision=0):
         has_damage = bool(set(analysis['complaints']) & {'DAMAGED_ITEM','PACKAGING_ISSUE'})
         issue = 'недостачу или повреждение' if has_missing and has_damage else 'недостачу' if has_missing else 'повреждение'
         result += f' Если при получении в ПВЗ обнаружите {issue}, Вы можете отказаться от товара.'
-        result += ' По уже полученному заказу можно обратиться в официальную поддержку маркетплейса.'
+        from .review_editorial import enabled,receipt_contact_guidance
+        follow=receipt_contact_guidance(analysis) if enabled() else 'По уже полученному заказу можно обратиться в официальную поддержку маркетплейса.'
+        if follow: result += ' '+follow
     else:
-        result += ' Для проверки ситуации можно обратиться в официальную поддержку маркетплейса.'
+        from .review_editorial import enabled,receipt_contact_guidance
+        follow=receipt_contact_guidance(analysis) if enabled() else 'Для проверки ситуации можно обратиться в официальную поддержку маркетплейса.'
+        if follow: result += ' '+follow
     return result

@@ -246,6 +246,17 @@ def safe_fallback_reply(review, product, revision=0, facts=None):
     facts_text = ' '.join(str(f.get('text', '')) for f in (facts if facts is not None else (getattr(product, 'facts', None) or [])) if f.get('verification_status') == 'VERIFIED').lower()
     if review.rating >= 4 and analysis['sentiment'] not in ('negative', 'mixed'):
         return positive_review_reply(review, product, revision)
+    from .review_editorial import enabled
+    if enabled() and buyer_message(review).strip() and review.rating<=3:
+        from .review_editorial import seller_contact_step,relevant_instruction_records
+        if not relevant_instruction_records(review,product,facts or getattr(product,'facts',[]) or []):
+            step=seller_contact_step(review)
+            if step:
+                topic='закрывание крышки' if 'крышк' in buyer_message(review).casefold() else 'крепление'
+                return 'Здравствуйте! Спасибо за отзыв. Сожалеем, что '+topic+' доставляет Вам неудобства. '+step['text']
+        # This is deliberately not a certified answer: the editorial checker
+        # keeps an unresolved ordinary complaint without guidance in attention.
+        return 'Здравствуйте! Спасибо за отзыв. Сожалеем, что товар доставил Вам неудобства. Без подтверждённых сведений о конкретной ситуации нельзя надёжно рекомендовать способ устранения.'
     return _variant([
         'Здравствуйте! Спасибо за отзыв. Извините, что покупка не оправдала Ваших ожиданий. Уточните, пожалуйста, что именно Вас не устроило, чтобы можно было дать подходящую рекомендацию.',
         'Здравствуйте! Благодарим за обратную связь. Приносим извинения за разочарование от покупки. Расскажите, пожалуйста, в чём проявилась проблема с товаром, чтобы можно было разобраться в Вашей ситуации.',

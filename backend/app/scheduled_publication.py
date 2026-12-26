@@ -99,11 +99,12 @@ def recover_positive_verdict(db, review, draft):
     from .rule_execution import verified_positive_reply
     from .services import assess_reply, review_verified_facts, matching_owner_rules
     from .owner_reply_policy import saved_rule_quality, attach_rule_quality
-    if not review or not draft or not technical_check(draft.quality):
+    from .editorial_trial import draft_trial
+    if not review or not draft or draft_trial(draft) or not technical_check(draft.quality):
         return False
     review = db.scalar(select(Review).where(Review.id == review.id).with_for_update().execution_options(populate_existing=True))
     draft = db.scalar(select(Draft).where(Draft.id == draft.id).with_for_update().execution_options(populate_existing=True))
-    if (review.is_answered or review.status not in ('draft_ready', 'manual_review') or
+    if (not review or not draft or draft_trial(draft) or review.is_answered or review.status not in ('draft_ready', 'manual_review') or
         db.scalar(select(Publication.id).where(Publication.review_id == review.id))):
         return False
     product = db.get(Product, review.product_id)
@@ -125,6 +126,9 @@ def recover_positive_verdict(db, review, draft):
 
 
 def eligibility_reason(db, review, draft, schedule):
+    from .editorial_trial import draft_trial,BLOCKED as TRIAL_BLOCKED
+    if draft_trial(draft):
+        return TRIAL_BLOCKED
     from .services import matching_owner_rules, saved_rule_quality, validate_reply
     low = bool(review and not review.marketplace.endswith('_question') and 1 <= review.rating <= 3)
     if not review or not draft or review.is_answered or review.status not in (('draft_ready', 'manual_review') if low else ('draft_ready',)):
@@ -301,6 +305,9 @@ def queue_minion_reply(db, review_id, revision):
 
 def handoff_verified_draft(db, review, draft):
     """After the draft commit, queue its exact verified revision for delivery."""
+    from .editorial_trial import draft_trial
+    if draft_trial(draft):
+        return
     proof = (draft.quality or {}).get('owner_rules') or {}
     if review.status == 'draft_ready' and proof.get('checked_at') and proof.get('passed') is True:
         queue_verified_reply(db, review.id, draft.revision)

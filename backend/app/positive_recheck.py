@@ -64,7 +64,9 @@ async def step(job_id, session_factory=Session, limit=500):
                 job.status = 'queued'; db.commit(); return
             verified = changed = False
             protected = bool(draft and manually_edited(draft))
-            if (review and draft and review.rating in (4, 5) and not review.is_answered
+            from .editorial_trial import draft_trial
+            trial=draft_trial(draft)
+            if (review and draft and not trial and review.rating in (4, 5) and not review.is_answered
                 and review.status != 'publishing' and not review.manual and review.risk == 'NORMAL'
                 and not review.safety_critical and not db.scalar(select(Publication.id).where(Publication.review_id == rid))):
                 product = db.get(Product, review.product_id)

@@ -35,6 +35,10 @@ def simple_certified(review, product, rules, answer):
 
 
 def record_evidence(quality, review, product, rules, facts, answer):
+    from .editorial_trial import claims
+    if claims(quality):
+        quality.pop('delivery_evidence_key',None)
+        return quality
     proof = quality.get('owner_rules') or {}
     if (quality.get('passed') is True and proof.get('passed') is True
             and proof.get('checked') is True and not proof.get('technical_error')
@@ -46,6 +50,9 @@ def record_evidence(quality, review, product, rules, facts, answer):
 
 
 def delivery_issue(review, product, draft, rules, facts, schedule):
+    from .editorial_trial import draft_trial,BLOCKED
+    if draft_trial(draft):
+        return BLOCKED
     if not delivery_checks_enabled(schedule, review.marketplace):
         return ''
     if simple_certified(review, product, rules, draft.text):

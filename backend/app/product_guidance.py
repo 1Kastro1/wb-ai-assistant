@@ -176,6 +176,7 @@ def fusso_instruction(product):
 
 def product_usage_reply(review, product, facts, revision=0):
     from .reply_policy import analyze_customer_message, faded_scent, yellow_light_complaint
+    from .review_editorial import enabled as editorial_enabled
     analysis = analyze_customer_message(review.text, review.rating)
     if getattr(review, 'risk', 'NORMAL') != 'NORMAL' or analysis['buyer_asks_about_money']:
         return None
@@ -279,13 +280,13 @@ def product_usage_reply(review, product, facts, revision=0):
         thanks = ['Спасибо за отзыв.', 'Благодарим за обратную связь.', 'Спасибо, что рассказали о ситуации.'][int(revision) % 3]
         detail = 'банка нагрелась, но дым не появился' if 'нагре' in text else 'при запуске шашки дым не появился'
         followed = ', хотя Вы следовали инструкции' if any(x in text for x in ('по инструкции', 'по инструкц', 'согласно инструкц')) else ''
-        return f'Здравствуйте! {thanks} Извините, что {detail}{followed}. Причину по отзыву установить нельзя; для проверки можно обратиться в официальную поддержку маркетплейса с фотографиями упаковки и описанием запуска.'
+        return f'Здравствуйте! {thanks} Извините, что {detail}{followed}. ' + ('Причину по одному отзыву установить нельзя.' if editorial_enabled() else 'Причину по отзыву установить нельзя; для проверки можно обратиться в официальную поддержку маркетплейса с фотографиями упаковки и описанием запуска.')
     steam_deo = str(getattr(product, 'brand', '')).upper().replace(' ', '') == 'STEAMDEO'
     if smoke_product and steam_deo and review.rating <= 3 and any(marker in text for marker in ('дым', 'пар')) and not complaints - {'NO_RESULT'}:
         # The owner confirmed that this specific product is not meant to make an
         # intense visible cloud. Do not equate weak visible steam with success.
         thanks = ['Спасибо за отзыв.', 'Благодарим за обратную связь.', 'Спасибо, что поделились опытом.'][int(revision) % 3]
-        return f'Здравствуйте! {thanks} Извините, что обработка не дала ожидаемого результата. STEAM DEO не предназначен для создания густого облака дыма: пар служит для распределения средства по салону и системе вентиляции, поэтому интенсивное паровыделение не требуется. При этом Ваше замечание об отсутствии эффекта важно рассмотреть отдельно; для проверки обратитесь в официальную поддержку маркетплейса с описанием запуска и запаха, который остался после обработки.'
+        return f'Здравствуйте! {thanks} Извините, что обработка не дала ожидаемого результата. STEAM DEO не предназначен для создания густого облака дыма: пар служит для распределения средства по салону и системе вентиляции, поэтому интенсивное паровыделение не требуется. Малозаметный пар сам по себе не подтверждает результат обработки. По одному отзыву установить причину отсутствия эффекта нельзя.' if editorial_enabled() else f'Здравствуйте! {thanks} Извините, что обработка не дала ожидаемого результата. STEAM DEO не предназначен для создания густого облака дыма: пар служит для распределения средства по салону и системе вентиляции, поэтому интенсивное паровыделение не требуется. При этом Ваше замечание об отсутствии эффекта важно рассмотреть отдельно; для проверки обратитесь в официальную поддержку маркетплейса с описанием запуска и запаха, который остался после обработки.'
     fragrance = getattr(product, 'brand', '').upper() == 'EIKOSHA' or any(x in name for x in ('ароматизатор', 'автопарфюм'))
     intro = ['Здравствуйте! Спасибо за отзыв.', 'Здравствуйте! Благодарим за обратную связь.', 'Здравствуйте! Спасибо, что поделились впечатлением.'][int(revision) % 3]
     if fragrance and complaints & {'WEAK_SCENT', 'ODOR_COMPLAINT', 'SCENT_IMPRESSION'} and not complaints - {'WEAK_SCENT', 'ODOR_COMPLAINT', 'SCENT_IMPRESSION'}:
@@ -346,7 +347,7 @@ def product_usage_reply(review, product, facts, revision=0):
             prefix = 'Вы уже следовали инструкции; для сверки приведём способ применения производителя: ' if already_followed else 'Рекомендуем соблюдать способ применения и время выдержки, указанные производителем: '
             parts.append(prefix + instruction)
             if 'RESIDUE' in complaints:
-                parts.append('Если разводы сохраняются, уточните, пожалуйста, на какой поверхности они остались, и обратитесь в официальную поддержку для проверки.')
+                parts.append('Если разводы сохраняются, уточните, пожалуйста, на какой поверхности они остались.' if editorial_enabled() else 'Если разводы сохраняются, уточните, пожалуйста, на какой поверхности они остались, и обратитесь в официальную поддержку для проверки.')
             elif analysis['sentiment'] == 'negative':
                 parts.append('Пожалуйста, уточните поверхность и загрязнение, с которыми не удалось справиться.' if already_followed else 'Если результат после применения по инструкции Вас не устроит, уточните, пожалуйста, поверхность и загрязнение, с которыми не удалось справиться.')
         else:

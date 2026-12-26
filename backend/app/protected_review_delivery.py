@@ -91,13 +91,14 @@ async def inspect(job_id,rid,session_factory):
     from .owner_reply_policy import enforce_owner_rules, attach_rule_quality
     from .generation_budget import MINION_RULE_CHECK_SECONDS
     from .rule_retry import checkpoint_verdict
+    from .editorial_trial import draft_trial
 
     async def verify():
         with session_factory() as db:
             review=db.get(Review,rid)
             draft=db.scalar(select(Draft).where(Draft.review_id==rid))
             job=db.get(Job,job_id)
-            if (not review or not draft or not job or job.cancel_requested or review.is_answered
+            if (not review or not draft or draft_trial(draft) or not job or job.cancel_requested or review.is_answered
                     or not active(db,review.marketplace) or publication_protected(db,review)):
                 return {'status':'attention','issues':['Защищённый отзыв недоступен для автообработки']}
             product=db.get(Product,review.product_id)
@@ -135,7 +136,7 @@ async def inspect(job_id,rid,session_factory):
             review=db.scalar(select(Review).where(Review.id==rid).with_for_update())
             draft=db.scalar(select(Draft).where(Draft.review_id==rid).with_for_update())
             job=db.get(Job,job_id)
-            if (not review or not draft or not job or job.cancel_requested or review.is_answered
+            if (not review or not draft or draft_trial(draft) or not job or job.cancel_requested or review.is_answered
                     or not active(db,review.marketplace) or publication_protected(db,review)
                     or (draft.id,draft.revision,draft.text,review.status)!=original):
                 return {'status':'retry','issues':['Отзыв изменился во время проверки']}

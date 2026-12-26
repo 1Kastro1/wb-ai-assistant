@@ -57,12 +57,16 @@ def specific_review_case(review, product):
             answer += ('При получении проверьте комплектацию и упаковку. Если обнаружите недостачу '
                        'или повреждение упаковки, Вы можете отказаться от товара в пункте выдачи.')
         else:
-            answer += 'Для проверки несоответствия комплектации можно обратиться в официальную поддержку маркетплейса.'
+            from .review_editorial import enabled,receipt_contact_guidance
+            answer += ((receipt_contact_guidance(analysis) if enabled() else '') or 'Для проверки несоответствия комплектации можно обратиться в официальную поддержку маркетплейса.')
         return result('quantity_and_packaging', answer)
     if 'wrong_scent' in details and not analysis['is_question'] and not set(analysis['complaints']) - {'WRONG_ITEM', 'ODOR_COMPLAINT'}:
         step = ('По уже полученному заказу можно обратиться в поддержку маркетплейса и сообщить о несоответствии.'
                 if re.search(r'дома|забрал|(?:уже\s+)?получил', text) else
                 'Если несоответствие обнаружилось до получения в ПВЗ, можно отказаться от заказа.')
+        from .review_editorial import enabled,receipt_contact_guidance
+        if enabled() and re.search(r'дома|забрал|(?:уже\s+)?получил|вскрыл',text):
+            step=receipt_contact_guidance(analysis) or step
         return result('wrong_scent', 'Извините, что Вы получили другой аромат вместо заказанного. '
                       + step)
     if 'scent_improved' in details and not analysis['is_question'] and not set(analysis['complaints']) - {'WEAK_SCENT'}:

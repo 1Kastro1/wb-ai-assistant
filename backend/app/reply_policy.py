@@ -533,12 +533,14 @@ def semantic_reply_issues(review, product, reply):
         claimed = declared_stick_counts(reply)
         if claimed and claimed != {verified_stick_count(product)}:
             issues.append('количество стиков не подтверждено карточкой конкретного товара')
+    from .review_editorial import enabled as editorial_enabled,seller_chat_for_receipt
+    seller_route=editorial_enabled() and seller_chat_for_receipt(reply,analysis)
     if 'wrong_scent' in details and (not re.search(r'не тот|другой|несоответств|пересорт', text)
             or re.search(r'индивидуальн|чувствительност|услови\w* хранения|поможем.{0,30}замен', text)
-            or not re.search(r'поддержк|отказать', text)):
+            or not (re.search(r'поддержк|отказать', text) or seller_route)):
         issues.append('признать пересорт и предложить подходящий шаг без предположений и обещания замены')
-    if 'wrong_scent' in details and re.search(r'дома\s+(?:вскрыл|открыл|обнаружил)', buyer) and not re.search(r'поддержк', text):
-        issues.append('для уже полученного заказа предложить поддержку маркетплейса')
+    if 'wrong_scent' in details and re.search(r'дома\s+(?:вскрыл|открыл|обнаружил)', buyer) and not (re.search(r'поддержк', text) or seller_route):
+        issues.append('для уже полученного заказа предложить чат продавца или применимую поддержку площадки' if editorial_enabled() else 'для уже полученного заказа предложить поддержку маркетплейса')
     if 'scent_improved' in details and (not re.search(r'заметнее|ярче|сильнее|лучше|явн', text)
             or re.search(r'слабее.{0,30}ожидали|попробуйте.{0,30}(?:разместить|поставить|установить)', text)):
         issues.append('учесть, что покупатель уже изменил размещение и аромат стал заметнее')
@@ -632,11 +634,14 @@ def conversational_issues(reply):
 def generation_policy():
     """Concise preparation policy; complete owner rules are verified separately."""
     from .review_context import CONTEXT_RULE
+    from .review_editorial import enabled
+    editorial=('Не переписывай отзыв дословно. Для продуктовой жалобы объясни по относящейся к замечанию проверенной инструкции и дай конкретный шаг; не отправляй в поддержку площадки без настоящего случая получения, доставки или заказа. Если подходящих сведений нет, не выдумывай их: при конкретном недостающем факте предложи написать в чат продавца для уточнения, не переспрашивая уже известное. ' if enabled() else '')
     return ('Пиши от имени продавца на русском языке. Обращайся на Вы, используй короткие живые фразы. '
         + CONTEXT_RULE + ' '
         'На первые впечатления без жалобы или вопроса ответь одной благодарностью. Не рассуждай о сроке службы. '
         'На похвалу откликнись на одно явное достоинство. В смешанном отзыве учти достоинство и проблему. '
         'При жалобе прояви сочувствие без обвинений и предложи один уместный шаг. Учитывай уже сделанное покупателем. '
+        + editorial +
         'При получении и после получения заказа могут требоваться разные действия. Не обещай возврат или компенсацию. '
         'Во всех категориях используй подтверждённые факты по артикулу. Различай заявленный параметр и замер экземпляра. '
         'Количество из жалобы не является подтверждением комплектации. При недостаче и проблеме упаковки ответь на обе претензии, '
@@ -697,8 +702,10 @@ def contextual_complaint_reply(analysis, revision=0):
         ending = 'Хорошо, что вопрос с возвратом уже решён.' if re.search(r'одобрил\w*\s+возврат', analysis['buyer_text'], re.I) else ''
     if (set(analysis['complaints']) & {'DAMAGED_ITEM', 'WRONG_ITEM'}
             and not analysis['buyer_asks_about_money'] and not analysis.get('resolved')):
+        from .review_editorial import enabled,receipt_contact_guidance
         ending = ('Если при получении в ПВЗ пришёл не тот товар или он повреждён, '
-                  'Вы можете отказаться от его получения. Если заказ уже получен, '
-                  'можно обратиться в официальную поддержку маркетплейса для проверки ситуации.')
+                  'Вы можете отказаться от его получения. ' +
+                  (receipt_contact_guidance(analysis) if enabled() else
+                   'Если заказ уже получен, можно обратиться в официальную поддержку маркетплейса для проверки ситуации.'))
     return ('Здравствуйте! ' + thanks + ' Очень жаль, что ' + '; '.join(details) + '. ' + ending).strip()
 

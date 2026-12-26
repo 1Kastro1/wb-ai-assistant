@@ -111,6 +111,9 @@ def handoff_context(db, draft, review):
 
 def handoff(db, draft, review, *, context_changed=False, context_key=None):
     """Wake the durable store worker after a retryable verification failure."""
+    from .editorial_trial import draft_trial
+    if draft_trial(draft):
+        return None
     proof = (draft.quality or {}).get('owner_rules') or {}
     if not enabled_for(db, setting(db, 'automation_schedule', {}), review.marketplace):
         return None

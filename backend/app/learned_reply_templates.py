@@ -293,6 +293,9 @@ def _index_shared_reply(db, review, product, rules, answer, verdict, *, verified
 
 
 def owner_edit_candidate(db, review, product, rules, facts, draft, actor_id):
+    from .editorial_trial import draft_trial
+    if draft_trial(draft):
+        return
     """The saved draft is the candidate; do not create an unverified library proof."""
     from .db import User
     from .rule_execution import verified_positive_reply
@@ -311,6 +314,9 @@ def owner_edit_candidate(db, review, product, rules, facts, draft, actor_id):
 
 
 def remember_template(db, review, product, rules, facts, draft):
+    from .editorial_trial import draft_trial
+    if draft_trial(draft):
+        return False
     from .owner_reply_policy import saved_rule_quality
     from .rule_execution import complete_verdict, verified_positive_reply, verification_key
     from .review_context import context_current

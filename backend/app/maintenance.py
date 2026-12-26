@@ -177,6 +177,8 @@ def portable_restore(source_path, password):
             target.executemany('INSERT OR REPLACE INTO sessions(id,expires,csrf,user_id) VALUES(?,?,?,?)', sessions)
             _restore_enrollment(target,enrollment)
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('test_mode','true')")
+            # Restoring a historical backup is not consent to an experimental route.
+            target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('editorial_action_cards_enabled','false')")
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('safe_mode','true')")
             target.commit()
         _ensure_queue_tables()
@@ -230,6 +232,8 @@ def restore(name):
             source.backup(target)
             _strip_authentication(target)
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('test_mode','true')")
+            # Restoring a historical backup is not consent to an experimental route.
+            target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('editorial_action_cards_enabled','false')")
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('safe_mode','true')")
             target.commit()
 

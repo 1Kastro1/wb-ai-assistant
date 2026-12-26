@@ -206,6 +206,9 @@ def eligible(db, review, draft, rules):
 
 
 def exclusion_reason(db, review, draft, rules):
+    from .editorial_trial import draft_trial
+    if draft_trial(draft):
+        return 'not_ready'
     from .publication_constraints import publication_restriction
     if publication_restriction(review):
         return 'not_ready'
@@ -250,6 +253,9 @@ def owner_content_issues(review, product, reply):
 
 def owner_review_reason(db, review, draft, rules):
     """Human approval can replace an unavailable automated verdict, never known content errors."""
+    from .editorial_trial import draft_trial
+    if draft_trial(draft):
+        return 'not_ready'
     from .publication_constraints import publication_restriction
     if publication_restriction(review):
         return 'not_ready'

@@ -120,10 +120,13 @@ def prepare(review, product, rules, facts, style):
         has_missing='MISSING_PARTS' in topics
         has_damage=bool(topics & {'DAMAGED_ITEM','PACKAGING_ISSUE'})
         issue='недостачу или повреждение' if has_missing and has_damage else 'недостачу' if has_missing else 'повреждение'
-        guidance=[f'Если при получении в ПВЗ обнаружите {issue}, Вы можете отказаться от товара.',
-                  'По уже полученному заказу можно обратиться в официальную поддержку маркетплейса.']
+        from .review_editorial import enabled,receipt_contact_guidance
+        follow=receipt_contact_guidance(analysis) if enabled() else 'По уже полученному заказу можно обратиться в официальную поддержку маркетплейса.'
+        guidance=[f'Если при получении в ПВЗ обнаружите {issue}, Вы можете отказаться от товара.']+([follow] if follow else [])
     else:
-        guidance=['Для проверки ситуации можно обратиться в официальную поддержку маркетплейса.']
+        from .review_editorial import enabled,receipt_contact_guidance
+        follow=receipt_contact_guidance(analysis) if enabled() else 'Для проверки ситуации можно обратиться в официальную поддержку маркетплейса.'
+        guidance=[follow] if follow else []
     return {'messages':messages,'schema':schema,'expected':expected,'guidance':guidance,
             'greeting':style['greetings'][0],'signature':style['signature']}
 

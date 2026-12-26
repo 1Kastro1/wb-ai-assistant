@@ -49,7 +49,8 @@ async def repair_step(job_id, session_factory=Session, limit=25):
                 # Revisit the current cursor after the active generation finishes.
                 job.status = 'queued'; db.commit(); return
             state = dict(job.result or {})
-            if (draft.quality or {}).get('repair_audit', {}).get('version') != VERSION:
+            from .editorial_trial import draft_trial
+            if not draft_trial(draft) and (draft.quality or {}).get('repair_audit', {}).get('version') != VERSION:
                 product = db.get(Product, review.product_id)
                 facts = trusted_product_facts(db, product)
                 rules = matching_owner_rules(db, product)
@@ -221,6 +222,10 @@ async def _recheck_one(job_id, session_factory=Session):
             expected = (draft.revision, draft.text, review.text, review.rating, review.product_id)
             if state.get('repair_revision', state.get('target_revision', draft.revision)) != draft.revision:
                 return False
+            from .editorial_trial import draft_trial,recheck as recheck_trial
+            if draft_trial(draft):
+                attempted=True
+                return await recheck_trial(db,review,draft)
             product = db.get(Product, review.product_id)
             question = review.marketplace.endswith('_question')
             from .rule_change_recheck import affected, needs_verification

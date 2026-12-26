@@ -244,7 +244,7 @@ CHECK_SCHEMA = {'type': 'object', 'properties': {
 async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, protected=False, check_seconds=None,
                               allow_fast_positive=False, instruction='', local_only=False, check_only=False,
                               defer_semantic=False, previous_check=None, group_limit=None,
-                              background_heavy=False, require_review_context=False, defer_cpu_context=False):
+                              background_heavy=False, require_review_context=False, defer_cpu_context=False, force_full_rule_model=False):
     """Return text and an honest verification result, including outages/conflicts.
 
     Catalog and critical safety conclusions may be checked but never rewritten by
@@ -272,7 +272,7 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
                   or (getattr(review, 'sections', None) or {}).get('supplement')
                   or re.search(r'\b(?:дополняю|дополню|дополнение|обновление отзыва)\b', raw_message, re.I))
     full_context = needs_context_check(review) and not protected
-    verify_context = full_context and bool(semantic or check_only or has_update or require_review_context)
+    verify_context = full_context and bool(semantic or check_only or has_update or require_review_context or force_full_rule_model)
     if (not instruction.strip() and not protected and not result['issues']
             and (getattr(review, 'marketplace', '') or '').endswith('_question')):
         from .simple_question_templates import METHOD, question_template
@@ -281,7 +281,7 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
                           verification_seconds=round(monotonic() - check_started, 4))
             return adjusted, result
     key = None
-    if not has_update and not instruction.strip() and not protected and not result['issues']:
+    if not force_full_rule_model and not has_update and not instruction.strip() and not protected and not result['issues']:
         from .brake_feedback import template as brake_template
         expected = brake_template(review, product, rules)
         if expected and adjusted == expected and assess(adjusted)['passed']:
@@ -290,7 +290,7 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
             if full_context:
                 result['review_context_proof'] = context_proof(review, adjusted)
             return adjusted, result
-    if not has_update and not instruction.strip() and not protected and not result['issues']:
+    if not force_full_rule_model and not has_update and not instruction.strip() and not protected and not result['issues']:
         from .rule_execution import audited_usage_replies
         if adjusted in audited_usage_replies(review, product, rules, facts) and assess(adjusted)['passed']:
             result.update(verification_method='local_verified_usage', semantic_groups=0, verified_groups=0,
@@ -298,7 +298,7 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
             if full_context:
                 result['review_context_proof'] = context_proof(review, adjusted)
             return adjusted, result
-    if not has_update and not instruction.strip() and not protected and not result['issues']:
+    if not force_full_rule_model and not has_update and not instruction.strip() and not protected and not result['issues']:
         expected = audited_case_template(review, product, rules)
         if expected and adjusted == expected and assess(adjusted)['passed']:
             result.update(verification_method='local_review_case', semantic_groups=0, verified_groups=0,
@@ -306,7 +306,7 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
             if full_context:
                 result['review_context_proof'] = context_proof(review, adjusted)
             return adjusted, result
-    if not full_context and check_only and not instruction.strip() and not protected and not result['issues']:
+    if not force_full_rule_model and not full_context and check_only and not instruction.strip() and not protected and not result['issues']:
         if verified_positive_reply(adjusted, review, rules, product=product) and assess(adjusted)['passed']:
             method = 'local_positive' if any(adjusted == positive_template(review, rules, i, product=product) for i in range(3)) else 'local_saved_positive'
             result.update(verification_method=method, semantic_groups=0, verified_groups=0,
@@ -314,7 +314,7 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
             return adjusted, result
     # Only the exact no-claims templates and audited whole policies qualify.
     # Unknown/edited semantic rules must still reach the model, even on five stars.
-    if not full_context and allow_fast_positive and not instruction.strip() and not protected and not result['issues']:
+    if not force_full_rule_model and not full_context and allow_fast_positive and not instruction.strip() and not protected and not result['issues']:
         if any(adjusted == positive_template(review, rules, revision, product=product) for revision in range(3)) and assess(adjusted)['passed']:
             result.update(verification_method='local_positive', semantic_groups=0, verified_groups=0,
                           verification_seconds=round(monotonic() - check_started, 4))
@@ -326,7 +326,7 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
         from .model_router import ModelRouter
         key = rule_check_cache_key(adjusted, review, product, rules, facts, instruction,
                                    ModelRouter().choose('OWNER_RULES'), verify_context=verify_context)
-        cached = cached_verdict(key)
+        cached = None if force_full_rule_model else cached_verdict(key)
         if cached:
             value, verdict = cached
             if ((not check_only or value == reply) and (not verify_context or context_current(review, value, verdict))

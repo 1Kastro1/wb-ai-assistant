@@ -56,6 +56,17 @@ def response_facets(review, analysis=None):
         else:
             hints['conditional_procedure'] = ('Для проверки ситуации можно обратиться в официальную поддержку '
                                               'маркетплейса. Не обещай возврат денег или замену.')
+    from .review_editorial import enabled,contact_route,receipt_contact_guidance
+    if enabled() and contact_route(review,analysis)=='seller':
+        # No default marketplace support referral for a product complaint.
+        # Preserve the existing conditional before-receipt WB refusal.
+        follow=receipt_contact_guidance(analysis)
+        if follow:
+            prefix=('Если заказ ещё не получен и обнаружена недостача или повреждение, можно отказаться в ПВЗ. '
+                    if wb_pickup_refusal_applies(review) and set(complaints)&{'MISSING_PARTS','DAMAGED_ITEM','PACKAGING_ISSUE'} else '')
+            hints['conditional_procedure']=prefix+follow+' Не обещай замену или возврат денег.'
+        else:
+            hints.pop('conditional_procedure',None)
     return {'required_response_facets': hints}
 
 
