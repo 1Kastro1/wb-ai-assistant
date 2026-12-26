@@ -201,7 +201,7 @@ def test_checker_only_never_applies_rewrite(client, source, monkeypatch):
 
 def test_provider_honors_background_budget_without_changing_interactive_default(monkeypatch):
     from app.integrations import OllamaProvider, guard
-    request = AsyncMock(return_value={'message': {'content': '{"compliant":true}'}})
+    request = AsyncMock(return_value={'done': True, 'done_reason': 'stop', 'message': {'content': '{"compliant":true}'}})
     monkeypatch.setattr(guard, 'request', request)
     provider = OllamaProvider()
     asyncio.run(provider.structured([{'role': 'user', 'content': 'check'}], {'type': 'object'}, task='OWNER_RULES', timeout_seconds=120))

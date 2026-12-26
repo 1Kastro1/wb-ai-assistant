@@ -22,7 +22,7 @@ def test_cpu_deadlines_fit_observed_responses_but_remain_bounded():
 
 def test_real_provider_keeps_runner_options_stable_between_different_prompts(monkeypatch):
     from app.integrations import OllamaProvider,guard
-    call=AsyncMock(return_value={'message':{'content':'готово'}})
+    call=AsyncMock(return_value={'done': True, 'done_reason': 'stop', 'message':{'content':'готово'}})
     monkeypatch.setattr(guard,'request',call)
     for text in ('Короткий вопрос.', 'Характеристика товара. '*200):
         asyncio.run(OllamaProvider().chat([{'role':'user','content':text}],task='OWNER_RULES'))
@@ -77,7 +77,7 @@ def test_primary_generation_shares_the_rule_verifier_runner(monkeypatch, mode, p
     with Session() as db:
         set_setting(db, 'performance_mode', mode)
         db.commit()
-    call = AsyncMock(return_value={'message': {'content': '{}'}})
+    call = AsyncMock(return_value={'done': True, 'done_reason': 'stop', 'message': {'content': '{}'}})
     monkeypatch.setattr(guard, 'request', call)
     provider = OllamaProvider()
     messages = [{'role': 'user', 'content': 'Полный текст отзыва и подтверждённые сведения.'}]
@@ -98,7 +98,7 @@ def test_model_request_timings_are_numeric_and_never_log_customer_data(monkeypat
 
     secret = 'private customer message and credential'
     call = AsyncMock(return_value={
-        'message': {'content': secret},
+        'done': True, 'message': {'content': secret},
         'load_duration': 7_250_000_000, 'prompt_eval_count': 2605,
         'prompt_eval_duration': 209_000_000_000,
         'eval_count': 125, 'eval_duration': 40_000_000_000,

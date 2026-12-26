@@ -84,6 +84,14 @@ class OllamaProvider:
                 log_request(metric_phase, context, time.monotonic()-started, http_timeout, 'request_error', estimated_tokens=needed)
                 raise
             elapsed = time.monotonic()-started
+            # Non-streaming /api/chat must finish normally. A length-stopped
+            # response can contain syntactically valid JSON while still being
+            # incomplete; neither a draft nor a policy verdict is trustworthy.
+            if (not isinstance(result, dict) or result.get('done') is not True
+                    or result.get('done_reason') != 'stop'):
+                log_request(metric_phase, context, elapsed, http_timeout,
+                            'invalid_model_response', result, estimated_tokens=needed)
+                raise ValueError('Некорректный ответ модели: генерация не завершена')
             complete = result.get('prompt_eval_count', 0) < context - 8
             log_request(metric_phase, context, elapsed, http_timeout,
                         'response' if complete else 'context_limit', result, estimated_tokens=needed)

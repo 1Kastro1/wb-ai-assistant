@@ -51,7 +51,8 @@ def verification_failure(error):
         return {'retryable': False, 'failure_code': 'service_configuration',
                 'reason': 'сервис проверки отклонил запрос; проверьте настройки модели и доступ'}
     if isinstance(error, json.JSONDecodeError) or message.startswith((
-            'Некорректный результат проверки правил', 'Проверка не указала нарушенное правило')):
+            'Некорректный результат проверки правил', 'Проверка не указала нарушенное правило',
+            'Некорректный ответ модели: генерация не завершена')):
         return {'retryable': True, 'failure_code': 'invalid_model_response',
                 'reason': 'модель вернула некорректную проверку'}
     from .auto_review_repair import RepairGenerationTimeout

@@ -103,7 +103,7 @@ def test_model_context_keeps_long_cyrillic_rules(monkeypatch):
     from app.integrations import ollama, guard
     from app.model_router import ModelRouter
     monkeypatch.setattr(ModelRouter, 'choose', lambda self, task: {'model': 'test', 'options': {'num_ctx': 8192, 'num_predict': 1024}})
-    request = AsyncMock(return_value={'message': {'content': '{"compliant":true}'}})
+    request = AsyncMock(return_value={'done': True, 'done_reason': 'stop', 'message': {'content': '{"compliant":true}'}})
     monkeypatch.setattr(guard, 'request', request)
     message = 'я' * 10000
     asyncio.run(ollama.chat([{'role': 'user', 'content': message}], task='OWNER_RULES'))

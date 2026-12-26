@@ -35,7 +35,7 @@ def test_schema_overhead_changes_requested_context(monkeypatch):
     from app.model_router import ModelRouter
     monkeypatch.setattr(ModelRouter, 'choose', lambda self, task: {
         'model': 'test', 'options': {'num_ctx': 4096, 'num_predict': 512}})
-    request = AsyncMock(return_value={'message': {'content': '{}'}})
+    request = AsyncMock(return_value={'done': True, 'done_reason': 'stop', 'message': {'content': '{}'}})
     monkeypatch.setattr(guard, 'request', request)
     schema = {'description': 'Схема проверки. ' * 300}
     asyncio.run(ollama.chat([{'role': 'user', 'content': 'Русский текст. ' * 300}],
@@ -54,9 +54,9 @@ def test_truncated_model_verdict_is_discarded_and_full_input_is_retried(monkeypa
     async def request(*args, body, **kwargs):
         requests.append(body)
         if len(requests) == 1:
-            return {'prompt_eval_count': body['options']['num_ctx'] - 1,
+            return {'done': True, 'done_reason': 'stop', 'prompt_eval_count': body['options']['num_ctx'] - 1,
                     'message': {'content': 'TRUNCATED APPROVAL'}}
-        return {'prompt_eval_count': 200, 'message': {'content': 'FULL VERDICT'}}
+        return {'done': True, 'done_reason': 'stop', 'prompt_eval_count': 200, 'message': {'content': 'FULL VERDICT'}}
 
     monkeypatch.setattr(guard, 'request', request)
     value = asyncio.run(ollama.chat([{'role': 'user', 'content': 'Полное правило.'}], task='OWNER_RULES'))
@@ -70,7 +70,7 @@ def test_context_retry_stops_at_model_limit(monkeypatch):
     from app.model_router import ModelRouter
     monkeypatch.setattr(ModelRouter, 'choose', lambda self, task: {
         'model': 'test', 'options': {'num_ctx': MAX_CONTEXT, 'num_predict': 512}})
-    request = AsyncMock(return_value={'prompt_eval_count': MAX_CONTEXT,
+    request = AsyncMock(return_value={'done': True, 'done_reason': 'stop', 'prompt_eval_count': MAX_CONTEXT,
                                      'message': {'content': 'UNSAFE APPROVAL'}})
     monkeypatch.setattr(guard, 'request', request)
     with pytest.raises(ValueError, match='переполнен'):
