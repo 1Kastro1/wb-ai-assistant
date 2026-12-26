@@ -273,6 +273,12 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
         result.update(passed=False, issues=['Правило конфликтует с проверкой ответа: ' + str(error)])
         return validate_reply(mask_vin(reply)), result
     result['issues'] = local_issues(adjusted, rules, review)
+    from .lid_contact_guard import issues as lid_contact_issues
+    if defects:=lid_contact_issues(review,product,facts,adjusted):
+        result['issues']=list(dict.fromkeys([*result['issues'],*defects]))
+        result.update(passed=False,violations=list(result['issues']),verification_method='local_constraints',
+                      verification_seconds=round(monotonic()-check_started,4))
+        return adjusted,result
     # In check-only mode an explicit reversed acknowledgment cannot be repaired.
     # Do not ask the model to certify an already established local contradiction.
     from .directional_review_guard import ISSUE as DIRECTIONAL_MISMATCH

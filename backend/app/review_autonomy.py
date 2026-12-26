@@ -37,6 +37,13 @@ def simple_certified(review, product, rules, answer):
 def record_evidence(quality, review, product, rules, facts, answer):
     from .editorial_trial import claims
     from .review_fact_modality import issues as receipt_modality_issues
+    from .lid_contact_guard import issues as lid_contact_issues
+    if defects:=lid_contact_issues(review,product,facts,answer):
+        quality.pop('delivery_evidence_key',None)
+        quality['passed']=False
+        quality['issues']=list(dict.fromkeys([*(quality.get('issues') or []),*defects]))
+        quality['text_issues']=list(dict.fromkeys([*(quality.get('text_issues') or []),*defects]))
+        return quality
     if claims(quality) or receipt_modality_issues(review,answer):
         quality.pop('delivery_evidence_key',None)
         return quality
@@ -55,7 +62,8 @@ def delivery_issue(review, product, draft, rules, facts, schedule):
     if draft_trial(draft):
         return BLOCKED
     from .review_fact_modality import issues as receipt_modality_issues
-    if receipt_modality_issues(review,draft.text):
+    from .lid_contact_guard import issues as lid_contact_issues
+    if receipt_modality_issues(review,draft.text) or lid_contact_issues(review,product,facts,draft.text):
         return CONTENT_STALE
     if not delivery_checks_enabled(schedule, review.marketplace):
         return ''

@@ -80,6 +80,7 @@ def load_template(db, review, product, rules, facts, assess, *, previous='', exa
     from .safety import validate_reply
     from .rule_execution import complete_verdict, verified_positive_reply
     from .review_context import context_current
+    from .lid_contact_guard import issues as lid_contact_issues
     for kind in ('exact', 'positive', 'equivalent'):
         grouped = kind == 'positive'
         key = context_key(review, product, rules, facts, praise_group=grouped, equivalent_group=kind=='equivalent')
@@ -91,7 +92,7 @@ def load_template(db, review, product, rules, facts, assess, *, previous='', exa
             answer, verdict = item.get('answer',''), item.get('verdict') or {}
             if exact_answer is not None and answer != exact_answer:
                 continue
-            if (verdict.get('library_quarantine') or text_issues(answer) or reusable_context_issues(review, answer) or fact_issues(answer, facts, product) or same_answer(answer, previous) or not complete_verdict(verdict)
+            if (verdict.get('library_quarantine') or lid_contact_issues(review,product,facts,answer) or text_issues(answer) or reusable_context_issues(review, answer) or fact_issues(answer, facts, product) or same_answer(answer, previous) or not complete_verdict(verdict)
                     or not context_current(review, answer, verdict) or not matches_review_tone(review, answer)):
                 continue
             try:
@@ -331,6 +332,9 @@ def remember_template(db, review, product, rules, facts, draft):
     from .editorial_trial import draft_trial
     if draft_trial(draft):
         return False
+    from .lid_contact_guard import issues as lid_contact_issues
+    if lid_contact_issues(review,product,facts,draft.text):
+        return False
     from .owner_reply_policy import saved_rule_quality
     from .rule_execution import complete_verdict, verified_positive_reply, verification_key
     from .review_context import context_current
@@ -404,7 +408,9 @@ def backfill_shared_replies(db, *, limit=250):
             continue
         rules = matching_owner_rules(db, product)
         facts = review_verified_facts(db, review, product, rules)
+        from .lid_contact_guard import issues as lid_contact_issues
         if (entry.context_key == context_key(review, product, rules, facts)
+                and not lid_contact_issues(review,product,facts,answer)
                 and saved_rule_quality(answer, rules, verdict, review=review)['passed']
                 and _index_shared_reply(db, review, product, rules, answer, verdict, verified_at=entry.verified_at)):
             indexed += 1

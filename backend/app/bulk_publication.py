@@ -268,8 +268,14 @@ def owner_review_reason(db, review, draft, rules):
         from .owner_reply_policy import review_contact_issues
         if review_contact_issues(draft.text, rules, review):
             return 'content_check'
-        if validate_reply(draft.text) != draft.text or owner_content_issues(review, db.get(Product, review.product_id), draft.text):
+        product=db.get(Product,review.product_id)
+        if validate_reply(draft.text) != draft.text or owner_content_issues(review,product,draft.text):
             return 'content_check'
+        from .lid_contact_guard import candidate_scope as lid_contact_scope,issues as lid_contact_issues
+        if lid_contact_scope(review):
+            from .services import review_verified_facts
+            if not product or lid_contact_issues(review,product,review_verified_facts(db,review,product,rules),draft.text):
+                return 'content_check'
     except ValueError:
         return 'content_check'
     previous = (draft.quality or {}).get('owner_rules') or {}

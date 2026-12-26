@@ -27,25 +27,65 @@ def test_opt_out_during_initial_checker_never_retains_machine_checked(monkeypatc
         assert d.quality['passed'] is False
         assert d.quality[trial.MARKER]['status']=='stale_or_disabled'
 
-def test_declined_choice_is_quarantined_preview_even_if_checker_passes(monkeypatch):
-    mock_generation(monkeypatch,[])
-    async def decline(*a,**kw): return '{"choice":"REVIEW"}'
+@pytest.mark.parametrize('case',['legacy_declined_generic','unmatched_compound'])
+def test_declined_legacy_choice_and_unapproved_preview_are_quarantined_even_if_checker_passes(monkeypatch,case):
+    from unittest.mock import AsyncMock
+    from app import review_action_cards as cards
+    choices=mock_generation(monkeypatch,[])
     async def checker(value,r,p,rules,facts,*a,**kw):return value,proof(r,p,rules,facts,value)
-    monkeypatch.setattr(services.ollama,'chat',decline)
     monkeypatch.setattr(services,'enforce_owner_rules',checker)
     with Session() as db:
-        p,r=populate(db)
+        if case=='legacy_declined_generic':
+            # This generic storage container can match the old editorial choice
+            # card, but not the exact owner-reviewed organizer B wording.
+            p,r=populate(db,PRAISE,5,'ozon')
+            p.name='Синтетический ящик';db.commit()
+            with trial.scope(db,r):
+                plan=cards.prepare(r,p,RULES,[])
+                assert plan and cards.owner_reviewed_b_plan(r,p,RULES,[]) is None
+                decline=AsyncMock(return_value='{"choice":"REVIEW"}')
+                assert asyncio.run(cards.choose(plan,decline,r,p,RULES,[]))==(None,'REVIEW')
+                decline.assert_awaited_once()
+            # The legacy helper actually declined; the runtime uses ordinary
+            # local preparation here, never a choice or owner-approved card.
+            writer=services.ollama.reply_variants
+            expected=None
+        else:
+            # A compound complaint does not match an exact B or legacy card.
+            # The ordinary writer is still allowed to prepare a test preview.
+            text='После раскрытия внутренний край цепляется за пальцы. Перегородки переставлять неудобно.'
+            expected='Здравствуйте! Сожалеем, что при использовании органайзера внутренний край цепляется за пальцы, а переставлять перегородки неудобно. Спасибо, что сообщили об этих замечаниях.\nС уважением, Магазин ТЕСТ.'
+            p,r=populate(db,text,2,'wb')
+            with trial.scope(db,r):
+                assert cards.prepare(r,p,RULES,[]) is None and cards.owner_reviewed_b_plan(r,p,RULES,[]) is None
+            writer=AsyncMock(return_value=[expected])
+            repair=AsyncMock(return_value=expected)
+            monkeypatch.setattr(services.ollama,'reply_variants',writer)
+            monkeypatch.setattr(services.ollama,'chat',repair)
+            assert services.assess_reply(r,p,expected,[])['passed'], services.assess_reply(r,p,expected,[])['issues']
         asyncio.run(services.generate_draft(db,r.id,skip_existing=True))
         d=db.scalar(select(Draft))
-        assert trial.draft_trial(d) and d.quality[trial.MARKER]['kind']=='preview'
+        if expected is None:
+            writer.assert_not_awaited()
+        else:
+            writer.assert_awaited_once()
+            assert d.text==expected
+            for call in repair.call_args_list:
+                schema=call.kwargs.get('schema') if 'schema' in call.kwargs else call.args[1] if len(call.args)>1 else None
+                assert not (isinstance(schema,dict) and 'choice' in schema.get('properties',{}))
+        assert not choices and trial.draft_trial(d) and d.quality[trial.MARKER]['kind']=='preview'
+        assert d.model.startswith('editorial-test-preview')
+        assert 'owner_reviewed_preview' not in d.quality[trial.MARKER]
+        assert d.quality['owner_rules']['passed'] is True
         assert d.quality['passed'] is False and not d.quality.get('delivery_evidence_key')
-        assert r.status=='manual_review'
-        assert not db.scalar(select(VerifiedReplyContext))
+        assert r.status=='manual_review' and not r.is_answered
+        assert not db.scalar(select(VerifiedReplyContext)) and not db.scalar(select(Publication))
         set_setting(db,'test_mode',False);set_setting(db,'editorial_action_cards_enabled',False);db.commit()
         services.edit_draft(db,d.id,d.text+' Хорошего дня.',d.revision,actor_id='owner',learn_preferences=False)
         db.refresh(d)
-        assert trial.draft_trial(d)
+        assert trial.draft_trial(d) and not d.quality.get('delivery_evidence_key')
         with pytest.raises(ValueError,match='Экспериментальный'):services.propose_publish(db,[r.id])
+        assert not db.scalar(select(Publication))
 
 @pytest.mark.parametrize('which',['marker-only','timing-only','model-only','corrupt-marker'])
 def test_all_provenance_forms_block_publication_and_library(which,monkeypatch):

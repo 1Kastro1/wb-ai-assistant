@@ -609,6 +609,8 @@ def assess_reply(review, product, reply, verified_facts=None):
     if verified_facts is not None:
         from .reply_text_integrity import fact_issues
         contradictions.extend(fact_issues(reply, verified_facts, product))
+        from .lid_contact_guard import issues as lid_contact_issues
+        contradictions.extend(lid_contact_issues(review,product,verified_facts,reply))
     from .review_editorial import editorial_issues,enabled as editorial_enabled
     if editorial_enabled():
         contradictions.extend(editorial_issues(review,product,reply,verified_facts if verified_facts is not None else getattr(product,'facts',[]) or []))
@@ -1795,8 +1797,12 @@ def propose_publish(db, review_ids):
             from .reply_policy import semantic_reply_issues
             from .reply_text_integrity import technical_claims, fact_issues
             semantic_issues = semantic_reply_issues(review, product, draft.text)
-            if technical_claims(draft.text):
-                semantic_issues.extend(fact_issues(draft.text, review_verified_facts(db, review, product, rules), product))
+            from .lid_contact_guard import candidate_scope as lid_contact_scope,issues as lid_contact_issues
+            claims=technical_claims(draft.text)
+            if claims or lid_contact_scope(review):
+                facts=review_verified_facts(db,review,product,rules)
+                if claims:semantic_issues.extend(fact_issues(draft.text,facts,product))
+                semantic_issues.extend(lid_contact_issues(review,product,facts,draft.text))
             if semantic_issues:
                 raise ValueError('Ответ не соответствует отзыву: ' + '; '.join(semantic_issues))
         if is_question:
@@ -1910,7 +1916,11 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
             if reason:
                 raise ValueError(reason)
         question = review.marketplace.endswith('_question')
-        product = db.get(Product, review.product_id)
+        from .lid_contact_guard import candidate_scope as lid_contact_scope
+        # The exact lid guard depends on current product facts. Lock the
+        # current product before selecting owner rules and computing them.
+        product=(db.scalar(select(Product).where(Product.id==review.product_id).with_for_update().execution_options(populate_existing=True))
+                 if not question and lid_contact_scope(review) else db.get(Product,review.product_id))
         if question:
             from .question_research import publication_issue as official_publication_issue
             if issue := official_publication_issue(review, product, draft):
@@ -1942,8 +1952,19 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
             from .bulk_publication import owner_content_issues
             content_check = owner_content_issues if owner_approval else semantic_reply_issues
             from .reply_text_integrity import technical_claims, fact_issues
-            if (content_check(review, product, draft.text) or (technical_claims(draft.text) and
-                    fact_issues(draft.text, review_verified_facts(db, review, product, rules), product))):
+            from .lid_contact_guard import candidate_scope as lid_contact_scope,issues as lid_contact_issues
+            lid_bad=[]
+            claims=technical_claims(draft.text)
+            if lid_contact_scope(review):
+                # Current product is already locked above, before selecting
+                # its current owner rules. Never trust an old draft proof or
+                # a bulk override for the fact-aware content check.
+                facts=review_verified_facts(db,review,product,rules)
+                lid_bad=lid_contact_issues(review,product,facts,draft.text)
+                if claims:lid_bad.extend(fact_issues(draft.text,facts,product))
+            elif claims:
+                lid_bad=fact_issues(draft.text,review_verified_facts(db,review,product,rules),product)
+            if content_check(review,product,draft.text) or lid_bad:
                 raise ValueError('Ответ не соответствует отзыву или подтверждённым характеристикам. Подготовьте ответ и подтверждение заново.')
         # Scheduled protected replies have passed the exact fixed-text gate
         # above under current owner authorization. Other actions keep acknowledgement.
