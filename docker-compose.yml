@@ -5,6 +5,7 @@ services:
     environment:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
       OLLAMA_SUPERVISOR_MODEL: ${OLLAMA_SUPERVISOR_MODEL:-}
+      WB_OLLAMA_PRIMARY_THREADS: ${WB_OLLAMA_PRIMARY_THREADS:-}
       DATABASE_URL: postgresql+psycopg://wb_assistant:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/wb_assistant
       WB_CONTAINER: "1"
       WB_BACKGROUND_ROLE: api
@@ -34,6 +35,7 @@ services:
     environment:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
       OLLAMA_SUPERVISOR_MODEL: ${OLLAMA_SUPERVISOR_MODEL:-}
+      WB_OLLAMA_PRIMARY_THREADS: ${WB_OLLAMA_PRIMARY_THREADS:-}
       DATABASE_URL: postgresql+psycopg://wb_assistant:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/wb_assistant
       WB_CONTAINER: "1"
       WB_BACKGROUND_ROLE: worker

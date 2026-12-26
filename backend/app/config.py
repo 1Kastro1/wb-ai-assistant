@@ -53,4 +53,16 @@ PUBLIC_ORIGIN = os.environ.get('WB_PUBLIC_ORIGIN', '').strip().rstrip('/')
 ORIGINS = [ORIGIN] + ([PUBLIC_ORIGIN] if PUBLIC_ORIGIN and PUBLIC_ORIGIN != ORIGIN else [])
 MODEL = os.environ.get('OLLAMA_MODEL', 'qwen2.5:3b')
 SUPERVISOR_MODEL = os.environ.get('OLLAMA_SUPERVISOR_MODEL', '').strip()
+
+def parse_primary_threads(value):
+    # Opt-in only. Blank preserves Ollama's installed runtime default.
+    value=value.strip()
+    if not value:
+        return None
+    if not value.isascii() or not value.isdecimal() or len(value)>3 or not 1<=int(value)<=256:
+        raise ValueError('WB_OLLAMA_PRIMARY_THREADS must be blank or an integer from 1 to 256')
+    return int(value)
+
+
+OLLAMA_PRIMARY_THREADS = parse_primary_threads(os.environ.get('WB_OLLAMA_PRIMARY_THREADS', ''))
 REAL_PUBLISH = os.environ.get('WB_ENABLE_REAL_PUBLISH') == 'I_EXPLICITLY_AUTHORIZE_REAL_PUBLISH'
