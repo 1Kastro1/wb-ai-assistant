@@ -1,4 +1,4 @@
-from .config import MODEL, SUPERVISOR_MODEL
+from .config import MODEL, SUPERVISOR_MODEL, OLLAMA_PRIMARY_THREADS
 from .db import Session, setting
 
 
@@ -19,6 +19,15 @@ class ModelRouter:
                     and 'cloud' not in SUPERVISOR_MODEL.casefold()
                     and SUPERVISOR_MODEL.split(':')[0].casefold() != MODEL.split(':')[0].casefold())
 
+    @staticmethod
+    def primary_options(context, predict):
+        options={'num_ctx':context,'num_predict':predict,'temperature':0.2}
+        if OLLAMA_PRIMARY_THREADS is not None:
+            # Load-time runner option: keep one identical value for draft,
+            # structured repair and complete owner-rule verification.
+            options['num_thread']=OLLAMA_PRIMARY_THREADS
+        return options
+
     def choose(self, task='STANDARD'):
         if task == 'REPLY_SUPERVISOR':
             if not self.supervisor_available():
@@ -30,10 +39,10 @@ class ModelRouter:
         if task=='OWNER_RULES':
             # Keep one runner size across the whole policy plan. Changing
             # windows between groups evicts the shared evidence prefix.
-            return {'model':MODEL,'options':{'num_ctx':self.PRIMARY_CONTEXT,'num_predict':512,'temperature':0.2}}
+            return {'model':MODEL,'options':self.primary_options(self.PRIMARY_CONTEXT,512)}
         with Session() as db:
             mode=setting(db,'performance_mode','normal')
         context,predict=self.PROFILES.get(mode,self.PROFILES['normal'])
         if task=='FAST':predict=min(predict,256)
-        return {'model':MODEL,'options':{'num_ctx':context,'num_predict':predict,'temperature':0.2}}
+        return {'model':MODEL,'options':self.primary_options(context,predict)}
 
