@@ -34,7 +34,7 @@ def next_job(db, kinds=None, *, account_ids=None):
         return None
     baseline, band, targeted = chosen
     if not targeted:
-        return baseline
+        return reserve_fresh_text_check(db, statement, baseline, current, due_at, account_ids) or baseline
     # Change only the identity of an ordinary targeted turn already selected
     # by the normal lane scheduler, never its position relative to other work.
     # A recent receipt receives one such turn per minute; a served job still
@@ -54,6 +54,49 @@ def next_job(db, kinds=None, *, account_ids=None):
                  if cooldown else recent)
     return db.scalar(statement.where(targeted_background(Job), ordering[0] == band, preferred)
                      .order_by(*ordering).limit(1)) or baseline
+
+
+# Only an ordinary model lane may lend a turn; never move past an already
+# selected synchronization, direct request, publication or complaint slice.
+def reserve_fresh_text_check(db, statement, baseline, current, due_at, account_ids):
+    state = baseline.result or {}
+    if baseline.kind not in ('drafts', 'review_minion'):
+        return None
+    if state.get('manual_check') or state.get('manual_requested') or state.get('manual_batch'):
+        return None
+    if baseline.kind == 'drafts' and (not state.get('scheduled') or not state.get('fresh_reviews')
+                                      or state.get('archive')):
+        return None
+    # Keep explicit direct work ahead of this additional fairness turn, even
+    # if another lane happened to win the existing baseline comparison.
+    direct_waiting = select(Job.id).where(Job.status == 'queued', Job.cancel_requested == False,
+        or_(Job.kind.in_(('single_draft','single_question_draft')),
+            and_(Job.result['retry_draft_id'].as_string().is_not(None),
+                 Job.result['manual_check'].as_boolean().is_(True))),
+        func.coalesce(Job.result['retry_at'].as_float(), 0) <= due_at)
+    if db.scalar(direct_waiting.limit(1)):
+        return None
+    served = Job.result['last_served_at'].as_string()
+    # The normal dispatcher records last_served_at when a slice finishes,
+    # including a completed job. A long model call cannot consume the next
+    # reserved turn immediately; all ordinary lanes retain that interval.
+    recently_served = select(Job.id).where(targeted_background(Job),
+        Job.cancel_requested == False, Job.status != 'cancelled',
+        served >= (current-timedelta(seconds=60)).isoformat())
+    if account_ids is not None:
+        recently_served = recently_served.where(Job.result['account_id'].as_string().in_(account_ids))
+    if db.scalar(recently_served.limit(1)):
+        return None
+    # Age the original queued request once. Partial groups can progress in
+    # subsequent turns without resetting their five-minute waiting period.
+    # This additional lane is limited to newly queued requests in the same
+    # existing seven-day receipt window. The ordinary old-target lane and its
+    # existing recent-receipt preference are deliberately left unchanged.
+    return db.scalar(statement.where(targeted_background(Job),
+        Job.created_at >= (current-timedelta(days=7)).isoformat(),
+        Job.created_at < (current-timedelta(minutes=5)).isoformat(),
+        recent_review_target(Job,current,due_at,fresh_text_proof=True))
+        .order_by(func.coalesce(served,Job.created_at),Job.priority,Job.created_at,Job.id).limit(1))
 
 
 def targeted_background(job):
@@ -76,7 +119,7 @@ def targeted_background(job):
             & state['context_guidance_repair'].as_boolean().is_not(True))
 
 
-def recent_review_target(job, current, due_at, *, recent=True, historical=False):
+def recent_review_target(job, current, due_at, *, recent=True, historical=False, fresh_text_proof=False):
     """Match one exact queued draft by PK; do not scan the review archive.
 
     Historical served timestamps still count if the draft has since been
@@ -116,6 +159,22 @@ def recent_review_target(job, current, due_at, *, recent=True, historical=False)
                 Publication.status != 'retryable').correlate(Review).exists(),
             ~select(GenerationClaim.review_id).where(GenerationClaim.review_id == Review.id,
                 GenerationClaim.expires_at >= due_at).correlate(Review).exists())
+    if fresh_text_proof:
+        proof = Draft.quality['owner_rules']
+        # Only the existing deferred verification of current textual reviews;
+        # no new selection of templates, repairs or experimental previews.
+        query = query.where(Review.marketplace.in_(('wb','ozon')), textual_review(),
+            func.coalesce(Review.sections['_context_pending'].as_string(), '') == '',
+            Draft.quality_pending == True, Draft.quality_technical == False,
+            proof['continuation'].as_boolean().is_(True),
+            proof['retryable'].as_boolean().is_(True),
+            proof['checked'].as_boolean().is_(False),
+            proof['passed'].as_boolean().is_(False),
+            Draft.quality['editorial_test_only'].as_string().is_(None),
+            ~Draft.model.contains('editorial-test'),
+            func.coalesce(Draft.quality['timing']['route_detail'].as_string(),'').notin_(
+                ('editorial_card_test','editorial_trial_preview','owner_reviewed_card_preview_v1')),
+            func.coalesce(Draft.quality['confirmed_repair']['status'].as_string(),'').notin_(('pending','blocked')))
     return query.correlate(job).exists()
 
 
