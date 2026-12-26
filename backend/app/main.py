@@ -820,12 +820,35 @@ def assistant_toggle(body: AssistantEnabled, auth: OWNER, db: DB):
     return {'enabled': body.enabled}
 
 
+@app.get('/settings/editorial-action-cards')
+def editorial_cards_status(auth: OWNER, db: DB):
+    from .editorial_trial import enabled_for
+    return {'enabled':enabled_for(db),'test_only':True,'publication_allowed':False}
+
+
+@app.patch('/settings/editorial-action-cards')
+def editorial_cards_toggle(body: AssistantEnabled, auth: OWNER, db: DB):
+    from .editorial_trial import locked_mode_values
+    test_mode,_=locked_mode_values(db)
+    if body.enabled and not test_mode:
+        db.rollback()
+        raise ValueError('Редакционные карточки доступны только в явно включённом тестовом режиме')
+    set_setting(db,'editorial_action_cards_enabled',body.enabled)
+    db.commit()
+    return editorial_cards_status(auth,db)
+
+
 @app.patch('/settings/modes')
 def modes(body: Modes, auth: OWNER, db: DB):
     if not body.test_mode and not REAL_PUBLISH:
         raise ValueError('Сначала отдельно разрешите реальную публикацию при запуске')
+    from .editorial_trial import locked_mode_values
+    previous_test_mode,_=locked_mode_values(db)
     set_setting(db, 'safe_mode', body.safe_mode)
     set_setting(db, 'test_mode', body.test_mode)
+    # Turning test mode back on is not fresh permission for the experiment.
+    if not body.test_mode or not previous_test_mode:
+        set_setting(db,'editorial_action_cards_enabled',False)
     db.commit()
     return {'ok': True}
 
@@ -3825,6 +3848,13 @@ def review_library_integrity(auth: OWNER, db: DB):
 def review_library_similarity(auth: OWNER, db: DB, kind: Literal['templates', 'rules'] = 'templates'):
     from .local_similarity import report
     return report(db, kind)
+
+
+@app.get('/review-library/editorial-templates')
+def editorial_template_catalog(auth: OWNER, db: DB):
+    from .review_action_cards import owner_approved_catalog
+    from .editorial_trial import enabled_for
+    return {'items':owner_approved_catalog(),'enabled':enabled_for(db),'test_only':True,'publication_allowed':False}
 
 
 @app.get('/review-library/templates')

@@ -609,6 +609,9 @@ def assess_reply(review, product, reply, verified_facts=None):
     if verified_facts is not None:
         from .reply_text_integrity import fact_issues
         contradictions.extend(fact_issues(reply, verified_facts, product))
+    from .review_editorial import editorial_issues,enabled as editorial_enabled
+    if editorial_enabled():
+        contradictions.extend(editorial_issues(review,product,reply,verified_facts if verified_facts is not None else getattr(product,'facts',[]) or []))
     if contradictions:
         issues.extend(contradictions)
         score = min(score, 70)
@@ -1099,7 +1102,8 @@ async def generate_draft(db, review_id, instruction='', *, fast_only=False, skip
                 or db.scalar(select(Draft.id).where(Draft.review_id == review_id))):
                 raise ReviewSkipped('У отзыва уже есть ответ или черновик')
         from .model_request_metrics import capture_requests
-        with capture_requests():
+        from .editorial_trial import scope
+        with capture_requests(),scope(db,db.get(Review,review_id)):
             return await _generate_draft(db, review_id, instruction, fast_only=fast_only, retry_outages=skip_existing,
                                          recovery=recovery, catalog_only=catalog_only)
     return await exclusive_generation(review_id, operation, sessionmaker(bind=db.get_bind(), expire_on_commit=False))
@@ -1127,6 +1131,11 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     web_seconds = model_seconds = 0.0
     fallback_reason = ''
     hybrid_text = None
+    from .review_editorial import enabled as editorial_enabled
+    from .editorial_trial import (claims as trial_claims,MARKER as TRIAL_MARKER,
+        marker as trial_marker,quarantine as trial_quarantine,full_card_proof)
+    card_plan=card_choice=card_text=None
+    experimental=editorial_enabled()
     if not setting(db, 'assistant_enabled', True):
         raise ValueError('Ассистент отключён владельцем')
     review = db.get(Review, review_id)
@@ -1253,6 +1262,27 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
             selection_note = 'Подобран проверенный пример похожей жалобы; для нового отзыва правила проверяются заново'
     web_search_failed = False
     model_outage = False
+    if (experimental and not fast_only and not initial_draft and not requested_instruction.strip()
+            and review.marketplace in ('wb','ozon') and review.risk=='NORMAL'
+            and not review.manual and not review.safety_critical and not specific_case and not forced_model):
+        from .review_action_cards import prepare as prepare_card,choose as choose_card
+        card_plan=prepare_card(review,product,memories,verified_facts)
+        if card_plan:
+            started=time.monotonic()
+            try:
+                card_text,card_choice=await skills.run_async('model_generation',choose_card,card_plan,ollama.chat,review,product,memories,verified_facts)
+            except Exception:
+                card_text=card_choice=None
+            finally:
+                model_seconds=time.monotonic()-started
+            if card_text is not None:
+                reply=card_text
+                forced_model=f'{MODEL} · editorial-test-card (выбор модели, текст по правилам)'
+                selection_note='Экспериментальная карточка: текст составлен по правилам, вариант выбран моделью. Требуется оценка владельца.'
+            else:
+                reply=formatted(safe_fallback_reply(review,product,generation_revision,verified_facts))
+                forced_model='editorial-test-preview (выбор карточки не подтверждён)'
+                selection_note='Модель не выбрала карточку; черновик только для просмотра владельцем.'
     if reply and 'короче' in instruction.lower():
         if specific_case:
             reply = specific_case['answer']
@@ -1293,6 +1323,13 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         from .review_prompt_facets import response_facets, complete_review_messages, complete_text_review
         facets = response_facets(review, analysis)
         require_complete = complete_text_review(review, analysis)
+        from .review_editorial import enabled as editorial_enabled
+        if require_complete and editorial_enabled():
+            from .review_editorial import seller_contact_step,relevant_instruction_records
+            if not relevant_instruction_records(review,product,facts):
+                contact=seller_contact_step(review)
+                if contact:
+                    facets={**facets,'owner_supported_seller_contact':contact['text']}
         # The complete message is already a top-level field. Do not send it
         # twice; retain every other analysis field and all verified evidence.
         analysis.pop('buyer_text', None)
@@ -1439,7 +1476,12 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     if web_search_failed:
         model += ' · без интернет-источников'
     initial_text = reply
-    if learned and reply == learned[0]:
+    if card_text is not None and reply==card_text:
+        reply,rule_quality=await skills.run_async('policy_checker',enforce_owner_rules,reply,review,product,memories,verified_facts,
+            lambda value:assess_reply(review,product,value,verified_facts),
+            check_only=True,require_review_context=True,force_full_rule_model=True,
+            group_limit=1,check_seconds=240)
+    elif learned and reply == learned[0]:
         rule_quality = learned[1]
     else:
         from .review_autonomy import active as autonomous_active
@@ -1478,10 +1520,11 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         model = 'safety-fallback-1.2'
     quality = attach_rule_quality(skills.run('quality_control', assess_reply, review, product, reply, verified_facts), rule_quality)
     from .confirmed_reply_repair import repair as repair_confirmed
-    reply, quality = await repair_confirmed(
-        review, product, reply, quality, memories, verified_facts,
-        lambda value: assess_reply(review, product, value, verified_facts),
-        protected=fast_only or review.risk != 'NORMAL' or review.safety_critical or review.manual)
+    if not experimental:
+        reply, quality = await repair_confirmed(
+            review, product, reply, quality, memories, verified_facts,
+            lambda value: assess_reply(review, product, value, verified_facts),
+            protected=fast_only or review.risk != 'NORMAL' or review.safety_critical or review.manual)
     if initial_draft and review.risk == 'NORMAL' and not specific_case and same_answer(formatted(reply), previous_text):
         # An unchanged fallback or verifier rewrite is not a new variant. Keep
         # the existing draft/revision/verdict instead of reporting fake success.
@@ -1495,12 +1538,23 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     if hybrid_text is not None and reply == hybrid_text:
         import hashlib
         quality['hybrid_generation'] = {'version': HYBRID_VERSION, 'model': MODEL, 'slots': len(hybrid_plan['schema']['required']), 'text_sha256': hashlib.sha256(reply.encode('utf-8')).hexdigest()}
+    is_trial=experimental or bool(initial_draft and trial_claims(initial_draft.quality,initial_draft.model))
+    if is_trial:
+        selected_card=bool(experimental and card_text is not None and reply==card_text and card_choice in ('A','B'))
+        trial=trial_marker(review,product,memories,verified_facts,reply,card_plan if selected_card else None,card_choice if selected_card else None)
+        passed=bool(selected_card and quality.get('passed') and full_card_proof(quality,review,product,memories,verified_facts,reply))
+        quality=trial_quarantine(quality,trial,status='machine_checked' if passed else 'review_required')
+        quality['passed']=passed
+        if not selected_card and card_plan:
+            selection_note='Экспериментальная карточка не была подтверждена; требуется оценка владельца.'
     quality['candidates_evaluated'] = candidates_evaluated
     quality['selection_note'] = selection_note
     quality['analysis_summary'] = f'Определена ситуация: {quality["intent_label"]}. Ответ проверен на безопасность, соответствие отзыву, полезность и повторы. Правил магазина в контексте: {len(memories)}.'
     quality['sources'] = [{'text': f.get('text', ''), 'source': f.get('source', ''), 'verification_status': 'VERIFIED'} for f in verified_facts]
     quality['policy_version'] = POLICY_VERSION
     quality['unverified_sources_count'] = len(web_sources)
+    if is_trial and 'editorial-test' not in model:
+        model='editorial-test-preview · '+model
     route = 'fallback' if model.startswith('safety-fallback') else 'model' if model.split(' · ')[0] == MODEL else 'rules'
     if not fast_only:
         from .reply_supervisor import observe
@@ -1515,34 +1569,62 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
                                       and quality.get('passed') is True)}
     if hybrid_text is not None:
         quality['timing']['route_detail'] = 'hybrid'
+    if is_trial:
+        quality['timing']['route_detail']='editorial_card_test' if quality[TRIAL_MARKER]['kind']=='card' else 'editorial_trial_preview'
     from .model_request_metrics import request_summary
     requests = request_summary()
     if requests is not None:
         quality['timing']['model_requests'] = requests
     # Generation may have awaited Ollama while another request published the review.
-    db.refresh(review)
-    if review.is_answered or review.status == 'publishing':
+    if is_trial:
+        db.rollback()
+        review=db.scalar(select(Review).where(Review.id==review_id).with_for_update().execution_options(populate_existing=True))
+    else:
+        db.refresh(review)
+    if not review or review.is_answered or review.status == 'publishing':
         raise ValueError('Отзыв изменился во время генерации')
     if (buyer_message(review), review.sections, review.rating, review.product_id) != expected_review_input:
         raise GenerationBusy('Данные отзыва обновлены синхронизацией; повторяем подготовку')
-    draft = db.scalar(select(Draft).where(Draft.review_id == review_id).execution_options(populate_existing=True))
+    draft_query=select(Draft).where(Draft.review_id==review_id).execution_options(populate_existing=True)
+    draft=db.scalar(draft_query.with_for_update() if is_trial else draft_query)
     if (draft.revision if draft else None) != expected_revision:
         raise ValueError('Черновик изменён во время генерации. Правки сохранены; повторите запрос при необходимости')
+    if is_trial and quality[TRIAL_MARKER]['kind']=='card':
+        from .editorial_trial import key as trial_key,paused as pause_trial,enabled_for as trial_enabled
+        product=db.scalar(select(Product).where(Product.id==review.product_id).with_for_update().execution_options(populate_existing=True))
+        if not product or not trial_enabled(db,locked=True):
+            quality=pause_trial(quality,quality[TRIAL_MARKER])
+        else:
+            fresh_rules=matching_owner_rules(db,product)
+            fresh_facts=review_verified_facts(db,review,product,fresh_rules)
+            if quality[TRIAL_MARKER]['input_key']!=trial_key(review,product,fresh_rules,fresh_facts,reply):
+                quality=pause_trial(quality,quality[TRIAL_MARKER])
     if draft:
         if recovery and matching_owner_rules(db, product) != memories:
             raise GenerationBusy('Правила изменились во время подготовки; повторяем проверку')
-        edit_draft(db, draft.id, reply, draft.revision, recovery=recovery, learn_preferences=not bool(recovery), commit=not isinstance(recovery, dict))
+        if is_trial:
+            # Current review/draft are locked above; do not invoke edit_draft,
+            # which begins a new transaction and might learn from this preview.
+            draft.edits=draft.edits+[{'old':draft.text,'new':reply,'diff':'\n'.join(difflib.ndiff(draft.text.splitlines(),reply.splitlines())),'at':now(),'by':'automation'}]
+            draft.text=reply
+            draft.revision+=1
+        else:
+            edit_draft(db, draft.id, reply, draft.revision, recovery=recovery, learn_preferences=not bool(recovery), commit=not isinstance(recovery, dict))
         draft.model = model
         draft.quality = quality
     else:
         draft = Draft(id=str(uuid4()), review_id=review_id, text=reply, original=reply, model=model, quality=quality)
         db.add(draft)
-    review.status = 'manual_review' if review.manual or not quality['passed'] or model.startswith('safety-fallback') else 'draft_ready'
+    review.status = 'manual_review' if is_trial or review.manual or not quality['passed'] or model.startswith('safety-fallback') else 'draft_ready'
     from .rule_retry import technical_check, enqueue
     from .generation_control import batch_context
     from .confirmed_reply_repair import repair_pending
     from .feedback_repair import findings
-    if repair_pending(quality) or (review.risk == 'NORMAL' and not review.manual and not review.safety_critical
+    if is_trial:
+        if quality[TRIAL_MARKER]['kind']=='card' and technical_check(quality):
+            db.flush()
+            enqueue(db,draft,review,targeted=True)
+    elif repair_pending(quality) or (review.risk == 'NORMAL' and not review.manual and not review.safety_critical
                                   and findings(quality, {'issues': quality.get('text_issues')})):
         db.flush()
         enqueue(db, draft, review, confirmed_repair=True)
@@ -1560,12 +1642,13 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         if not (cpu_pending and handoff_context(db, draft, review)) and (not interactive or not handoff(db, draft, review)):
             enqueue(db, draft, review, context.get('requested_by', ''), manual=interactive,
                     targeted=bool(quality['owner_rules'].get('continuation')))
-    if not requested_instruction.strip():
+    if not is_trial and not requested_instruction.strip():
         remember_template(db, review, product, memories, verified_facts, draft)
     record_outcome(db, review, draft)
     db.commit()
     from .scheduled_publication import handoff_verified_draft
-    handoff_verified_draft(db, review, draft)
+    if not is_trial:
+        handoff_verified_draft(db, review, draft)
     return public(draft)
 
 
@@ -1592,6 +1675,9 @@ def edit_draft(db, draft_id, value, revision, actor_id='', learn_preferences=Tru
         draft.updated_by = actor_id
     product = db.get(Product, review.product_id)
     generation_timing = (draft.quality or {}).get('timing')
+    from .editorial_trial import draft_trial,MARKER as TRIAL_MARKER,quarantine as trial_quarantine,paused as pause_trial
+    was_trial=draft_trial(draft)
+    saved_trial=(draft.quality or {}).get(TRIAL_MARKER)
     previous_hybrid = (draft.quality or {}).get('hybrid_generation')
     if value != old and previous_hybrid:
         from .review_hybrid import clear_changed_provenance
@@ -1614,12 +1700,14 @@ def edit_draft(db, draft_id, value, revision, actor_id='', learn_preferences=Tru
         draft.quality = {**draft.quality, 'hybrid_generation': previous_hybrid}
     draft.quality = attach_rule_quality(draft.quality, saved_rule_quality(
         value, rules, previous_rule_quality, changed=value != old, review=review))
-    if learn_preferences and actor_id:
+    if was_trial:
+        draft.quality=trial_quarantine(draft.quality,saved_trial) if value==old else pause_trial(draft.quality,saved_trial)
+    if learn_preferences and actor_id and not was_trial:
         learn_from_edit(db, draft, old, value, actor_id)
         if value.strip() != old.strip() and not review.marketplace.endswith('_question'):
             from .learned_reply_templates import owner_edit_candidate
             owner_edit_candidate(db, review, product, rules, facts, draft, actor_id)
-    review.status = 'manual_review' if review.manual or not draft.quality['passed'] else 'draft_ready'
+    review.status = 'manual_review' if was_trial or review.manual or not draft.quality['passed'] else 'draft_ready'
     if commit: db.commit()
     else: db.flush()
     return public(draft)
@@ -1645,6 +1733,9 @@ def propose_publish(db, review_ids):
         draft = db.scalar(select(Draft).where(Draft.review_id == rid))
         if not review or not draft or review.is_answered or review.status == 'publishing':
             raise ValueError('Для каждого выбранного отзыва нужен доступный черновик')
+        from .editorial_trial import draft_trial,BLOCKED as TRIAL_BLOCKED
+        if draft_trial(draft):
+            raise ValueError(TRIAL_BLOCKED)
         publication = publications.get(rid)
         if publication and not can_retry(db, publication, review):
             if len(ids) == 1:
@@ -1766,6 +1857,9 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
         draft = db.scalar(select(Draft).where(Draft.id == item['draft_id']).with_for_update().execution_options(populate_existing=True))
         if not review or not draft or draft.revision != item['revision'] or draft.text != item['text'] or review.is_answered or review.status == 'publishing':
             raise ValueError('Черновик или отзыв изменился; нужно новое подтверждение')
+        from .editorial_trial import draft_trial,BLOCKED as TRIAL_BLOCKED
+        if draft_trial(draft):
+            raise ValueError(TRIAL_BLOCKED)
         from .confirmed_reply_repair import BLOCKED, UNCHECKED, confirmed_issue, repair_unverified
         if confirmed_issue(review, draft.text):
             raise ValueError(BLOCKED)

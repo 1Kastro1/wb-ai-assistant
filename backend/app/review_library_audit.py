@@ -148,6 +148,9 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
             if not review:return {'status':'removed'}
             product=db.get(Product,review.product_id)
             draft=db.scalar(select(Draft).where(Draft.review_id==rid))
+            from .editorial_trial import draft_trial,BLOCKED as TRIAL_BLOCKED
+            if draft_trial(draft):
+                return {'status':'attention','issues':[TRIAL_BLOCKED]}
             was_published=published(review)
             if live_minion and (not draft or was_published or review.manual or review.safety_critical or review.risk != 'NORMAL'):
                 return {'status': 'attention', 'issues': ['Случай требует личной проверки']}
@@ -331,6 +334,7 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
             product=db.get(Product,review.product_id) if review else None
             draft=db.scalar(select(Draft).where(Draft.review_id==rid).with_for_update())
             if (not review or not product or db.get(Job,job_id).cancel_requested):return {'status':'retry','issues':['Проверка прервана']}
+            if draft_trial(draft):return {'status':'attention','issues':[TRIAL_BLOCKED]}
             current_answer=review.existing_answer if published(review) else draft.text if draft else ''
             current=(published(review),review.status,review.existing_answer,draft.id if draft else '',draft.revision if draft else 0,current_answer)
             fresh_rules=matching_owner_rules(db,product)

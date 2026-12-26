@@ -13,7 +13,8 @@ TERMINAL = ('completed', 'cancelled', 'failed', 'interrupted')
 
 def protected_draft(db, review, draft):
     from .draft_audit import manually_edited
-    return (not review or not draft or review.is_answered or review.marketplace != 'wb'
+    from .editorial_trial import draft_trial
+    return (not review or not draft or draft_trial(draft) or review.is_answered or review.marketplace != 'wb'
             or review.status in ('publishing', 'pending_confirmation', 'published')
             or manually_edited(draft)
             or bool(db.scalar(select(Publication.id).where(Publication.review_id == review.id))))

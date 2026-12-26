@@ -60,7 +60,8 @@ async def step(job_id, session_factory=Session, limit=100):
             draft = db.scalar(select(Draft).where(Draft.id == did).with_for_update())
             if db.scalar(select(GenerationClaim.review_id).where(GenerationClaim.review_id == rid, GenerationClaim.expires_at > time.time())):
                 job.status='queued'; db.commit(); return
-            eligible = (review and draft and not review.is_answered and review.status != 'publishing'
+            from .editorial_trial import draft_trial
+            eligible = (review and draft and not draft_trial(draft) and not review.is_answered and review.status != 'publishing'
                 and not manually_edited(draft) and review.risk == 'NORMAL' and not review.safety_critical
                 and not db.scalar(select(Publication.id).where(Publication.review_id == rid)))
             if eligible and (draft.quality or {}).get('context_guidance', {}).get('version') != VERSION:

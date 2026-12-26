@@ -159,3 +159,48 @@ def test_folder_sync_detects_corrupt_backup_without_touching_database(client,see
     assert 'повреждённая' in verified.json()['detail']
     with Session() as db:
         assert db.scalar(select(func.count()).select_from(Review))==4
+
+
+def test_local_restore_requires_fresh_editorial_opt_in(client,seeded):
+    from app.maintenance import backup,restore
+    from app.db import engine,set_setting,setting
+    from app.editorial_trial import enabled_for
+    from app.config import DATA
+    with Session() as db:
+        set_setting(db,'test_mode',True);set_setting(db,'editorial_action_cards_enabled',True)
+        set_setting(db,'unrelated_test_marker',{'retained':True});db.commit()
+    name=backup()
+    with sqlite3.connect(DATA/'backups'/name) as old:
+        assert old.execute("SELECT value FROM app_settings WHERE key='editorial_action_cards_enabled'").fetchone()[0]=='true'
+    with Session() as db:
+        set_setting(db,'editorial_action_cards_enabled',False);db.commit()
+    engine.dispose();restore(name)
+    with Session() as db:
+        assert setting(db,'test_mode',False) is True and setting(db,'safe_mode',False) is True
+        assert setting(db,'editorial_action_cards_enabled',True) is False and not enabled_for(db)
+        assert setting(db,'unrelated_test_marker')=={'retained':True}
+        assert db.scalar(select(func.count()).select_from(Review))==4
+
+
+def test_portable_restore_requires_fresh_editorial_opt_in(client,seeded,tmp_path):
+    from app.db import set_setting,setting
+    from app.editorial_trial import enabled_for
+    from app.maintenance import _decrypt_portable
+    with Session() as db:
+        set_setting(db,'test_mode',True);set_setting(db,'editorial_action_cards_enabled',True)
+        set_setting(db,'unrelated_test_marker',{'retained':True});db.commit()
+    exported=client.post('/portable/export',json={'password':PASSWORD})
+    assert exported.status_code==200
+    encrypted=tmp_path/'old.wbai';decrypted=tmp_path/'old.db';encrypted.write_bytes(exported.content)
+    _decrypt_portable(encrypted,decrypted,PASSWORD)
+    with sqlite3.connect(decrypted) as old:
+        assert old.execute("SELECT value FROM app_settings WHERE key='editorial_action_cards_enabled'").fetchone()[0]=='true'
+    with Session() as db:
+        set_setting(db,'editorial_action_cards_enabled',False);db.commit()
+    restored=client.post('/portable/restore',data={'password':PASSWORD},files={'file':('old.wbai',exported.content,'application/octet-stream')})
+    assert restored.status_code==200,restored.text
+    with Session() as db:
+        assert setting(db,'test_mode',False) is True and setting(db,'safe_mode',False) is True
+        assert setting(db,'editorial_action_cards_enabled',True) is False and not enabled_for(db)
+        assert setting(db,'unrelated_test_marker')=={'retained':True}
+        assert db.scalar(select(func.count()).select_from(Review))==4
