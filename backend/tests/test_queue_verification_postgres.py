@@ -296,6 +296,25 @@ class QueueVerificationPostgres(unittest.TestCase):
         finally:
             engine.dispose()
 
+    def test_saturated_fresh_text_proof_lane_postgres(self):
+        from test_fresh_text_proof_lane import assert_saturated_fresh_proof
+        engine = self.engine()
+        try:
+            with engine.connect() as connection:
+                transaction = connection.begin()
+                try:
+                    schema = 'fresh_proof_' + uuid4().hex
+                    connection.exec_driver_sql('CREATE SCHEMA ' + schema)
+                    connection.exec_driver_sql('SET LOCAL search_path TO ' + schema)
+                    connection.exec_driver_sql("SET LOCAL statement_timeout = '180s'")
+                    Base.metadata.create_all(connection, checkfirst=False)
+                    with sessionmaker(bind=connection, join_transaction_mode='create_savepoint')() as db:
+                        assert_saturated_fresh_proof(db, count=7006)
+                finally:
+                    transaction.rollback()
+        finally:
+            engine.dispose()
+
     def test_retirement_keeps_current_checks_and_explicit_requests(self):
         engine = self.engine()
         try:
