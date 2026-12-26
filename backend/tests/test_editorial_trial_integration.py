@@ -40,11 +40,9 @@ def populate(db,text=LID,rating=1,market='wb',test=True,flag=True):
 
 def mock_generation(monkeypatch, facts, *, partial=False):
     choices=[]
-    async def chat(messages,schema=None,**kw):
-        assert schema['properties']['choice']['enum']==['A','B','REVIEW']
-        choices.append(json.loads(messages[-1]['content']))
-        assert kw['task']=='FAST'
-        return '{"choice":"B"}'
+    async def chat(*args,**kwargs):
+        choices.append(True)
+        raise AssertionError('owner-reviewed B is deterministic; no choice model call')
     monkeypatch.setattr(services.ollama,'chat',chat)
     monkeypatch.setattr(services.ollama,'reply_variants',AsyncMock(side_effect=AssertionError('unexpected free-form generation')))
     monkeypatch.setattr(services,'matching_owner_rules',lambda *a,**kw:RULES)
@@ -67,13 +65,19 @@ def test_app_generation_exact_card_full_proof_is_preview_only(monkeypatch,text,r
         p,r=populate(db,text,rating,market)
         asyncio.run(services.generate_draft(db,r.id,skip_existing=True))
         d=db.scalar(select(Draft))
-        assert len(choices)==1 and trial.draft_trial(d)
+        assert not choices and trial.draft_trial(d)
         marker=d.quality[trial.MARKER]
         assert marker['kind']=='card' and marker['action_type']==action and marker['choice']=='B'
         assert marker['status']=='machine_checked' and d.quality['passed']
         assert trial.full_card_proof(d.quality,r,p,RULES,facts,d.text)
         assert not d.quality.get('delivery_evidence_key') and r.status=='manual_review' and not r.is_answered
-        assert 'выбор модели, текст по правилам' in d.model
+        assert d.model=='editorial-test-owner-reviewed-card-v1'
+        assert d.quality['timing']['route']=='rules'
+        source=marker['owner_reviewed_preview']
+        assert source['kind']=='owner_reviewed_card_preview_v1' and source['text_sha256']==hashlib.sha256(d.text.encode()).hexdigest()
+        assert source['catalog_id'] in {'closure-difficult-instruction-b','closure-difficult-seller-chat-b','organizer-storage-praise-b'}
+        with trial.scope(db,r):
+            assert trial.exact_card(db,d,r,p,RULES,facts)
         assert not db.scalar(select(VerifiedReplyContext)) and not db.scalar(select(Publication))
         from app.bulk_publication import exclusion_reason,owner_review_reason
         from app.review_autonomy import delivery_issue
@@ -197,3 +201,27 @@ def test_owner_setting_can_only_enable_explicit_test_mode(client,monkeypatch):
     assert client.get('/settings/editorial-action-cards').json()['enabled'] is False
     with Session() as db:
         assert setting(db,'editorial_action_cards_enabled',False) is False
+
+def test_owner_reviewed_b_rejects_generic_praise_and_marker_tamper(monkeypatch):
+    from app.review_action_cards import owner_reviewed_b_plan
+    from app import editorial_trial as trial
+    mock_generation(monkeypatch,[])
+    with Session() as db:
+        p,r=populate(db,PRAISE,5,'ozon')
+        with trial.scope(db,r):
+            assert owner_reviewed_b_plan(r,p,RULES,[])
+            p.name='Синтетический ящик'
+            assert owner_reviewed_b_plan(r,p,RULES,[]) is None
+            p.name='Синтетический органайзер'
+        db.commit()
+        asyncio.run(services.generate_draft(db,r.id,skip_existing=True))
+        d=db.scalar(select(Draft))
+        with trial.scope(db,r):
+            assert trial.exact_card(db,d,r,p,RULES,[])
+            q=dict(d.quality);m=dict(q[trial.MARKER]);m['choice']='A';q[trial.MARKER]=m;d.quality=q
+            assert not trial.exact_card(db,d,r,p,RULES,[])
+            m['choice']='B';m.pop('owner_reviewed_preview');q[trial.MARKER]=m;d.quality=q
+            assert not trial.exact_card(db,d,r,p,RULES,[])
+            assert trial.draft_trial(d)
+    # No production source metadata can be granted by this preview route.
+    assert 'live_canary_source_v1' not in d.quality

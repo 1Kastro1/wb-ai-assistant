@@ -174,6 +174,42 @@ def approved_variants(review,product,rules,facts):
                   getattr(review,'sections',None) or {},style,candidates])}
     return {'issue':issue,'action_type':action_type,'candidates':candidates,'scaffold':scaffold}
 
+OWNER_REVIEWED_PREVIEW='owner_reviewed_card_preview_v1'
+
+def owner_reviewed_b_plan(review,product,rules,facts):
+    """Select only the exact previously owner-reviewed B wording in TEST.
+
+    This is deterministic preparation, NOT a model-generated text or a live
+    source proof. The full current owner-rule checker remains mandatory and
+    editorial_trial permanently quarantines every saved candidate.
+    """
+    plan=approved_variants(review,product,rules,facts)
+    if not plan:
+        return None
+    ids={('closure_difficult','verified_instruction'):'closure-difficult-instruction-b',
+         ('closure_difficult','seller_clarification'):'closure-difficult-seller-chat-b',
+         ('separate_storage_easier_find','praise'):'organizer-storage-praise-b'}
+    catalog_id=ids.get((plan['issue'],plan['action_type']))
+    if not catalog_id:
+        return None
+    entry=next((x for x in owner_approved_catalog() if x['id']==catalog_id),None)
+    if not entry:
+        return None
+    style=context_constraints(rules,review)
+    try:
+        expected=validate_reply(style['greeting']+' '+entry['body']+'\n'+style['signature'])
+    except (ValueError,TypeError,KeyError):
+        return None
+    if plan['candidates'].get('B')!=expected:
+        return None  # generic B variant or additional wording is not approved
+    # Current scaffold binds exact review/product identity, all facts/rules
+    # and selected source records. Preserve it in the immutable preview marker.
+    def digest(value):
+        return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,default=str).encode()).hexdigest()
+    marker={'kind':OWNER_REVIEWED_PREVIEW,'catalog_id':catalog_id,'catalog_sha256':digest(entry),
+            'scaffold_sha256':digest(plan['scaffold']),'text_sha256':hashlib.sha256(expected.encode()).hexdigest()}
+    return {**plan,'owner_reviewed_preview':marker}
+
 def prepare(review,product,rules,facts):
     plan=approved_variants(review,product,rules,facts)
     if not plan:

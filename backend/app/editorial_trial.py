@@ -53,7 +53,7 @@ def scope(db,review=None):
 def claims(quality, model=''):
     q=quality or {}
     timing=q.get('timing') or {}
-    return (MARKER in q or isinstance(timing,dict) and timing.get('route_detail') in ('editorial_card_test','editorial_trial_preview')
+    return (MARKER in q or isinstance(timing,dict) and timing.get('route_detail') in ('editorial_card_test','editorial_trial_preview','owner_reviewed_card_preview_v1')
             or 'editorial-test' in (model or ''))
 
 
@@ -72,18 +72,27 @@ def marker(review,product,rules,facts,text,plan=None,choice=None):
            'input_key':key(review,product,rules,facts,text),'kind':'card' if plan else 'preview'}
     if plan:
         value.update(issue=plan['issue'],action_type=plan['action_type'],choice=choice)
+        if 'owner_reviewed_preview' in plan:
+            value['owner_reviewed_preview']=dict(plan['owner_reviewed_preview'])
     return value
 
 
 def exact_card(db,draft,review,product,rules,facts):
-    from .review_action_cards import approved_variants
+    from .review_action_cards import approved_variants,owner_reviewed_b_plan
     saved=(draft.quality or {}).get(MARKER)
     if not (enabled_for(db) and isinstance(saved,dict) and saved.get('version')==VERSION
             and saved.get('test_only') is True and saved.get('kind')=='card'
             and saved.get('text_sha256')==hashlib.sha256(draft.text.encode()).hexdigest()
             and saved.get('input_key')==key(review,product,rules,facts,draft.text)):
         return False
-    plan=approved_variants(review,product,rules,facts)
+    if ('owner_reviewed_preview' in saved or getattr(draft,'model','')=='editorial-test-owner-reviewed-card-v1'
+            or ((draft.quality or {}).get('timing') or {}).get('route_detail')=='owner_reviewed_card_preview_v1'):
+        plan=owner_reviewed_b_plan(review,product,rules,facts)
+        if (not plan or saved.get('choice')!='B'
+                or saved.get('owner_reviewed_preview')!=plan['owner_reviewed_preview']):
+            return False
+    else:
+        plan=approved_variants(review,product,rules,facts)
     return bool(plan and plan['issue']==saved.get('issue') and plan['action_type']==saved.get('action_type')
                 and saved.get('choice') in ('A','B') and plan['candidates'][saved['choice']]==draft.text)
 

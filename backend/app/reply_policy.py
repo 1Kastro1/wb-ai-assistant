@@ -478,6 +478,8 @@ def semantic_reply_issues(review, product, reply):
     issues.extend(explicit_concern_issues(review, analysis, reply))
     from .directional_review_guard import issues as directional_issues
     issues.extend(directional_issues(review, reply))
+    from .handle_polarity_guard import issues as handle_polarity_issues
+    issues.extend(handle_polarity_issues(review,reply))
     from .partition_review_concern import issues as partition_issues
     issues.extend(partition_issues(review, reply))
     if not matches_review_tone(review, reply, analysis):

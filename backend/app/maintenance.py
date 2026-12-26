@@ -179,6 +179,8 @@ def portable_restore(source_path, password):
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('test_mode','true')")
             # Restoring a historical backup is not consent to an experimental route.
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('editorial_action_cards_enabled','false')")
+            # A restored snapshot must never revive a live one-shot approval.
+            target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('live-canary-approval-v1',?)", ('{"status":"restore_blocked"}',))
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('safe_mode','true')")
             target.commit()
         _ensure_queue_tables()
@@ -234,6 +236,8 @@ def restore(name):
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('test_mode','true')")
             # Restoring a historical backup is not consent to an experimental route.
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('editorial_action_cards_enabled','false')")
+            # A restored snapshot must never revive a live one-shot approval.
+            target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('live-canary-approval-v1',?)", ('{"status":"restore_blocked"}',))
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('safe_mode','true')")
             target.commit()
 

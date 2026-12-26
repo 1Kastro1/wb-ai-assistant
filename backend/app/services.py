@@ -1135,6 +1135,7 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     from .editorial_trial import (claims as trial_claims,MARKER as TRIAL_MARKER,
         marker as trial_marker,quarantine as trial_quarantine,full_card_proof)
     card_plan=card_choice=card_text=None
+    repeated_invalid_stop=False
     experimental=editorial_enabled()
     if not setting(db, 'assistant_enabled', True):
         raise ValueError('Ассистент отключён владельцем')
@@ -1148,6 +1149,12 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     from .review_context import buyer_message
     expected_review_input = (buyer_message(review), review.sections, review.rating, review.product_id)
     initial_draft = db.scalar(select(Draft).where(Draft.review_id == review_id))
+    from . import live_canary as canary_gate
+    canary_before = None
+    canary_candidate_sha = None
+    if (canary_gate.enabled() and initial_draft is None and not experimental and not recovery
+            and not requested_instruction.strip() and not catalog_only and setting(db,'test_mode',False) is True):
+        canary_before = await canary_gate.attest()
     expected_revision = initial_draft.revision if initial_draft else None
     product = db.get(Product, review.product_id)
     skills = ReplySkills(db, 'review')
@@ -1265,24 +1272,15 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     if (experimental and not fast_only and not initial_draft and not requested_instruction.strip()
             and review.marketplace in ('wb','ozon') and review.risk=='NORMAL'
             and not review.manual and not review.safety_critical and not specific_case and not forced_model):
-        from .review_action_cards import prepare as prepare_card,choose as choose_card
-        card_plan=prepare_card(review,product,memories,verified_facts)
+        from .review_action_cards import owner_reviewed_b_plan
+        card_plan=owner_reviewed_b_plan(review,product,memories,verified_facts)
         if card_plan:
-            started=time.monotonic()
-            try:
-                card_text,card_choice=await skills.run_async('model_generation',choose_card,card_plan,ollama.chat,review,product,memories,verified_facts)
-            except Exception:
-                card_text=card_choice=None
-            finally:
-                model_seconds=time.monotonic()-started
-            if card_text is not None:
-                reply=card_text
-                forced_model=f'{MODEL} · editorial-test-card (выбор модели, текст по правилам)'
-                selection_note='Экспериментальная карточка: текст составлен по правилам, вариант выбран моделью. Требуется оценка владельца.'
-            else:
-                reply=formatted(safe_fallback_reply(review,product,generation_revision,verified_facts))
-                forced_model='editorial-test-preview (выбор карточки не подтверждён)'
-                selection_note='Модель не выбрала карточку; черновик только для просмотра владельцем.'
+            card_text=card_plan['candidates']['B']
+            card_choice='B'
+            reply=card_text
+            forced_model='editorial-test-owner-reviewed-card-v1'
+            selection_note='Предварительно утверждённый владельцем вариант B. Текст выбран по точной карточке без генерации; требуется текущая проверка правил и оценка владельца.'
+        # No exact owner-approved B: leave the ordinary generator unchanged.
     if reply and 'короче' in instruction.lower():
         if specific_case:
             reply = specific_case['answer']
@@ -1323,18 +1321,16 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         from .review_prompt_facets import response_facets, complete_review_messages, complete_text_review
         facets = response_facets(review, analysis)
         require_complete = complete_text_review(review, analysis)
-        from .review_editorial import enabled as editorial_enabled
-        if require_complete and editorial_enabled():
-            from .review_editorial import seller_contact_step,relevant_instruction_records
-            if not relevant_instruction_records(review,product,facts):
-                contact=seller_contact_step(review)
-                if contact:
-                    facets={**facets,'owner_supported_seller_contact':contact['text']}
+        from .review_freeform import writing_system,writing_facets,repair_messages,invalid_fingerprint
+        writer_system=generation_policy()
+        if require_complete:
+            writer_system=writing_system(writer_system,analysis)
+            facets=writing_facets(review,product,facts,facets)
         # The complete message is already a top-level field. Do not send it
         # twice; retain every other analysis field and all verified evidence.
         analysis.pop('buyer_text', None)
         style = context_constraints(memories, review)
-        messages = complete_review_messages(generation_policy(), {
+        messages = complete_review_messages(writer_system, {
             'buyer_message': message, 'internal_analysis': analysis,
             'detected_intent': intent, 'rating': review.rating, 'product': product.name,
             'required_style': {key: style[key] for key in ('greeting','greetings','signature')},
@@ -1401,12 +1397,16 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
                 hybrid_seed = None
             else:
                 model_unavailable = True
+        prior_invalid=None
         for attempt in range(attempts, attempt_limit):
             if model_unavailable:
                 break
+            candidate_received=False
+            candidate_invalid=False
             try:
                 last_candidate = seed_candidates[attempt] if attempt < len(seed_candidates) else await skills.run_async(
                     'model_generation', budget.run, lambda: ollama.chat(attempt_messages, timeout_seconds=seconds))
+                candidate_received=True
                 checked_candidate = validate_reply(mask_vin(last_candidate))
                 candidate_quality = assess_candidate(review, product, checked_candidate, [*comparison_texts, *passing_candidates], verified_facts)
                 repeated = bool(initial_draft and checked_candidate.strip() == initial_draft.text.strip())
@@ -1421,6 +1421,7 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
                     # variants only; a small valid repair must remain eligible.
                     passing_candidates.append(checked_candidate)
                 issues = list(candidate_quality['issues'])
+                candidate_invalid=bool(repeated or not candidate_quality['passed'])
                 if repeated:
                     issues.append('написать новый текст, заметно отличающийся от предыдущего черновика')
                 if len(passing_candidates) >= candidate_target and best_quality.get('passed'):
@@ -1441,7 +1442,20 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
                     fallback_reason = 'unavailable'
                     break
                 issues = [str(error) or 'ответ не прошёл проверку безопасности']
-            if attempt < attempt_limit - 1:
+                candidate_invalid=candidate_received
+            # Repeated invalid text plus an identical defect set proves this
+            # particular repair did not progress. Never count transport errors,
+            # passing alternatives or changed defects as duplicates.
+            focused=bool(require_complete and candidate_target==1 and not hybrid_plan)
+            current_invalid=invalid_fingerprint(last_candidate,issues) if focused and candidate_received and candidate_invalid else None
+            if current_invalid is not None and current_invalid==prior_invalid:
+                repeated_invalid_stop=True
+                fallback_reason='repeated_invalid'
+                break
+            prior_invalid=current_invalid
+            if attempt < attempt_limit - 1 and focused:
+                attempt_messages=repair_messages(messages,issues,MIN_DRAFT_QUALITY)
+            elif attempt < attempt_limit - 1:
                 attempt_messages = messages + [
                     {'role': 'assistant', 'content': last_candidate},
                     {'role': 'user', 'content': f'Напиши новый безопасный ответ с качеством не ниже {MIN_DRAFT_QUALITY}/100. Исправь замечания: ' + '; '.join(issues or ['сделать ответ конкретнее']) + '. Не используй запрещённые обещания; давай советы по применению только из verified_usage_instruction и verified_facts. Верни только ответ.'},
@@ -1459,6 +1473,8 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
             selection_note = 'Локальная модель не дала более качественный безопасный вариант; выбран контекстный ответ'
         else:
             reply = best_reply
+            if canary_before and not best_hybrid and best_quality.get('passed') is True:
+                canary_candidate_sha=canary_gate.digest(reply)
             if best_hybrid:
                 hybrid_text = reply
                 model = f'{MODEL} · {HYBRID_VERSION} (модель + правила оформления)'
@@ -1567,14 +1583,18 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     quality['timing'] = {'total_seconds': round(time.monotonic() - generation_started, 3), 'web_seconds': round(web_seconds, 3), 'model_seconds': round(model_seconds, 3), 'route': route, 'fallback_reason': (fallback_reason or 'quality') if route == 'fallback' else '',
         'initial_text_accepted': bool(initial_check_unchanged and reply == initial_text
                                       and quality.get('passed') is True)}
+    if repeated_invalid_stop:
+        quality['timing']['repeated_invalid_stop']=True
     if hybrid_text is not None:
         quality['timing']['route_detail'] = 'hybrid'
     if is_trial:
-        quality['timing']['route_detail']='editorial_card_test' if quality[TRIAL_MARKER]['kind']=='card' else 'editorial_trial_preview'
+        quality['timing']['route_detail']=('owner_reviewed_card_preview_v1' if quality[TRIAL_MARKER].get('owner_reviewed_preview')
+            else 'editorial_card_test' if quality[TRIAL_MARKER]['kind']=='card' else 'editorial_trial_preview')
     from .model_request_metrics import request_summary
     requests = request_summary()
     if requests is not None:
         quality['timing']['model_requests'] = requests
+    canary_after = await canary_gate.attest() if canary_before else None
     # Generation may have awaited Ollama while another request published the review.
     if is_trial:
         db.rollback()
@@ -1614,6 +1634,9 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         draft.quality = quality
     else:
         draft = Draft(id=str(uuid4()), review_id=review_id, text=reply, original=reply, model=model, quality=quality)
+        if canary_before and canary_after and not is_trial and setting(db,'test_mode',False) is True:
+            quality=canary_gate.stamp(quality,draft,review,model,canary_before,canary_after,canary_candidate_sha)
+            draft.quality=quality
         db.add(draft)
     review.status = 'manual_review' if is_trial or review.manual or not quality['passed'] or model.startswith('safety-fallback') else 'draft_ready'
     from .rule_retry import technical_check, enqueue
@@ -1804,7 +1827,10 @@ def propose_publish(db, review_ids):
     return public(action)
 
 
-async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_approval=None, scheduled_job_id=None):
+async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_approval=None, scheduled_job_id=None, live_canary=False):
+    from . import live_canary as canary_gate
+    canary_config = await canary_gate.attest() if live_canary else None
+    canary_state = None
     # Reserve the action and unique per-review publication slots atomically.
     db.rollback()
     db.execute(sql_text('BEGIN IMMEDIATE' if IS_SQLITE else 'BEGIN'))
@@ -1825,6 +1851,8 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
     if not durable_suggestion and datetime.now(timezone.utc) - datetime.fromisoformat(action.created_at) > timedelta(minutes=30):
         raise ValueError('Подтверждение устарело. Создайте новое действие')
     if action.kind == 'memory':
+        if live_canary:
+            raise ValueError(canary_gate.DENIED)
         from .rule_duplicates import rule_write
         with rule_write(db, begin=False):
             from .rule_duplicates import require_unique
@@ -1841,6 +1869,11 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
     if setting(db, 'safe_mode', False):
         raise ValueError('SAFE MODE блокирует публикацию')
     test = setting(db, 'test_mode', True)
+    if live_canary:
+        canary_state=canary_gate.begin_confirm(db,actor_id,action,canary_config,scheduled_job_id,bulk_approval)
+        test=False  # exact one-shot canary only; global test_mode is never changed
+    elif action.payload.get('live_canary') or (canary_gate.enabled() and not test):
+        raise ValueError(canary_gate.DENIED)
     if action.payload['test_mode'] != test:
         raise ValueError('Режим изменён после подготовки действия. Подготовьте новое подтверждение')
     if not test and not REAL_PUBLISH:
@@ -1921,17 +1954,19 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
         if not test:
             from .publication_reconciliation import can_retry, prepare_attempt
             publication = db.scalar(select(Publication).where(Publication.review_id == review.id).with_for_update())
-            if publication and not can_retry(db, publication, review):
+            if publication and (live_canary or not can_retry(db, publication, review)):
                 raise ValueError('Для ответа уже выполнялась публикация. Сначала проверьте его в маркетплейсе')
             if publication:
                 publication.action_id, publication.status = action.id, 'in_flight'
                 publication.scheduled_job_id = scheduled_job_id or ''
             else:
                 publication = Publication(id=str(uuid4()), review_id=review.id, action_id=action.id, status='in_flight', scheduled_job_id=scheduled_job_id or '')
+                if live_canary:
+                    canary_gate.consume(db,canary_state,review,draft,canary_config,publication)
                 db.add(publication)
             proof = (draft.quality or {}).get('owner_rules') or {}
-            approved_at = proof.get('checked_at') if scheduled_config is not None else None
-            prepare_attempt(db, publication, review, item, verified_at=approved_at)
+            approved_at = proof.get('checked_at') if scheduled_config is not None or live_canary else None
+            prepare_attempt(db, publication, review, item, verified_at=approved_at, live_canary=live_canary)
             review.status = 'publishing'
     action.status = 'executing'
     db.commit()
@@ -1949,8 +1984,26 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
                 store = db.get(StoreProfile, review.wb_account_id)
                 provider = provider_for(store) if store else None
                 if not provider: raise ValueError('Провайдер магазина не поддерживается')
-                evidence = await provider.publish(db, review, item['text'])
-                status = record_outcome(db, job, review, evidence)
+                if live_canary:
+                    from .publication_errors import PublicationError
+                    try:
+                        await canary_gate.remote_preflight(db,review)
+                        if await canary_gate.attest()!=canary_config:
+                            raise ValueError(canary_gate.DENIED)
+                    except ValueError:
+                        raise PublicationError('Проверка выбранного отзыва перед пробной отправкой не пройдена.',outcome='not_sent',retryable=False) from None
+                    with canary_gate.egress_scope(action.id,job.id):
+                        evidence = await provider.publish(db, review, item['text'])
+                else:
+                    evidence = await provider.publish(db, review, item['text'])
+                if live_canary and not canary_gate.write_used(db,action.id,job.id):
+                    # WB can discover another answer during its second read.
+                    # Never count an existing provider answer as our canary.
+                    from .publication_errors import PublicationError
+                    record_outcome(db,job,review,error=PublicationError('Пробная отправка не выполнялась.',outcome='not_sent',retryable=False))
+                    status='no_write_already_present' if isinstance(evidence,dict) and evidence.get('state')=='published' else 'no_write_not_confirmed'
+                else:
+                    status = record_outcome(db, job, review, evidence)
                 results.append({'review_id': review.id, 'status': status})
             except ValueError as error:
                 publication_error = error
@@ -1965,7 +2018,7 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
                                            review.wb_account_id, status, publication_error)
         db.commit()
     action.status = 'completed' if all(x['status'] in ('SIMULATED', 'published') for x in results) else 'needs_review'
-    action.result = {'items': results, 'test_mode': test, 'confirmed_by': actor_id, 'confirmed_at': now()}
+    action.result = {'items': results, 'test_mode': test, 'confirmed_by': actor_id, 'confirmed_at': now(), **({'live_canary':True} if live_canary else {})}
     db.commit()
     return public(action)
 

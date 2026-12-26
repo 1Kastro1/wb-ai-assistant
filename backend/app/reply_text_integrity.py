@@ -12,10 +12,13 @@ INTERNAL_FIELDS = re.compile(
     r'buyer_message|internal_analysis|detected_intent|previous_draft|previous_quality_issues|'
     r'owner_edit_instruction|required_response_facets|acknowledge_each_reported_issue|'
     r'conditional_procedure|mixed_praise|content_issues|previous_answer|owner_style_profile|'
+    r'direct_instruction_records|owner_supported_seller_contact|'
     r'primary_complaint|buyer_asks_about_money|review_context_proof|template_source|verified_at)'
     r'(?![\w-])', re.I)
 INTERNAL_FIELD_ISSUE = 'не раскрывать служебные поля приложения в ответе покупателю'
 LANGUAGE = (
+    (r'\bподготов(?:ьте|ь)\s+(?:самостоятельн\w*|безопасн\w*|нов\w*)\s+ответ\s+(?:строго\s+)?по\s+(?:актуальн\w*|текущ\w*)\s+правил\w*\s+магазин\w*', 'не повторять служебную инструкцию владельца вместо ответа покупателю'),
+    (r'\b(?:напишите|уточните|сообщите|обратитесь)[^.!?]{0,40},\s*please\b', 'не вставлять английские обращения в русский ответ'),
     (r'\bваша\s+нежная\s+текстура\b', 'ошибка согласования: свойство товара приписано покупателю'),
     (r'\b(?:о|за)\s+вкус\w*\s+ароматизатор\w*', 'говорить об аромате, а не о вкусе ароматизатора'),
     (r'\b(?:проверить|проверьте)\s+совместимость\s+с\s+другим\s+составом\b', 'не предлагать неподтверждённое смешивание или совместимость химических составов'),
