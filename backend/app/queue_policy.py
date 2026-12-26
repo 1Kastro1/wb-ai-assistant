@@ -92,10 +92,15 @@ def reserve_fresh_text_check(db, statement, baseline, current, due_at, account_i
     # This additional lane is limited to newly queued requests in the same
     # existing seven-day receipt window. The ordinary old-target lane and its
     # existing recent-receipt preference are deliberately left unchanged.
-    return db.scalar(statement.where(targeted_background(Job),
+    candidates = statement.where(targeted_background(Job),
         Job.created_at >= (current-timedelta(days=7)).isoformat(),
-        Job.created_at < (current-timedelta(minutes=5)).isoformat(),
-        recent_review_target(Job,current,due_at,fresh_text_proof=True))
+        Job.created_at < (current-timedelta(minutes=5)).isoformat())
+    # The cheap jobs-only existence test shares the exact queued, due, scope,
+    # age and target predicates with the full selection. If no such job exists,
+    # there is no reason to join any saved review/draft data.
+    if not db.scalar(candidates.with_only_columns(Job.id).limit(1)):
+        return None
+    return db.scalar(candidates.where(recent_review_target(Job,current,due_at,fresh_text_proof=True))
         .order_by(func.coalesce(served,Job.created_at),Job.priority,Job.created_at,Job.id).limit(1))
 
 
