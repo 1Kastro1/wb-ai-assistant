@@ -108,6 +108,8 @@ def test_oversized_hints_omit_only_hints_preserving_original_message():
 
 @pytest.mark.parametrize("autonomous", [False, True])
 def test_generation_and_durable_repair_use_same_hint_payload(monkeypatch, autonomous):
+    # Exercise the unchanged full-policy path independently of optional test-only hybrid.
+    monkeypatch.setattr('app.review_hybrid.prepare', lambda *args: None)
     seen = []
     control = ('Здравствуйте! Спасибо за отзыв. Нам жаль, что товар не подошёл по размеру, коробка помята и одной '
                'детали не хватает. Если заказ ещё не получен, можно оформить отказ в ПВЗ до получения. '

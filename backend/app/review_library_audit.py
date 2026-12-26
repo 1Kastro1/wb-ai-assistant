@@ -419,7 +419,11 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
                 quality['automatic_repair']={**replacement[1]['automatic_repair'],
                     'previous_issues':defects,'historical_reference':was_published}
             if not was_published and draft:
-                draft.quality={**(draft.quality or {}),**quality}
+                updated_quality={**(draft.quality or {}),**quality}
+                if replacement:
+                    from .review_hybrid import clear_changed_provenance
+                    updated_quality=clear_changed_provenance(draft,updated_quality,draft.model)
+                draft.quality=updated_quality
                 review.status='manual_review' if review.manual or not quality['passed'] else 'draft_ready'
             tid=''
             if (quality['passed'] and not quality.get('text_issues') and verdict.get('checked') is True

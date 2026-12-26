@@ -79,6 +79,8 @@ async def repair_step(job_id, session_factory=Session, limit=25):
                     draft.text, draft.revision = candidate, draft.revision + 1
                     if local:
                         draft.model = 'positive-local-2.1'
+                    from .review_hybrid import clear_changed_provenance
+                    quality = clear_changed_provenance(draft,quality,'positive-local-2.1' if local else 'automatic-rules-repair-1.0')
                 quality['repair_audit'] = {'version': VERSION, 'at': now(), 'manual_preserved': protected, 'changed': changed}
                 draft.quality = quality
                 review.status = 'manual_review' if review.manual or not quality['passed'] else 'draft_ready'
@@ -367,6 +369,9 @@ async def _recheck_one(job_id, session_factory=Session):
                         and saved_rule_quality(answer, rules, proof, review=review).get('passed') is True):
                     record_evidence(quality, review, product, rules, facts, answer)
             quality['repair_audit'] = {**(draft.quality or {}).get('repair_audit', {}), 'rules_rechecked_at': now()}
+            if answer != expected[1]:
+                from .review_hybrid import clear_changed_provenance
+                quality = clear_changed_provenance(draft,quality,'automatic-rules-repair-1.0')
             draft.quality = quality
             review.status = 'manual_review' if review.manual or not quality['passed'] else 'draft_ready'
             if not question and quality['passed']:
