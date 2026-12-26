@@ -1,4 +1,5 @@
 import asyncio
+import pytest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from app.auto_review_repair import repair
@@ -38,41 +39,43 @@ def test_local_template_probe_never_starts_generation(monkeypatch):
     assert model.await_count==0
 
 
-def test_candidate_context_is_bounded_but_all_rules_and_facts_reach_verifier(monkeypatch):
-    import json
-    from app.model_context import request_tokens
+@pytest.mark.parametrize('oversized', ['rule','fact'])
+def test_oversized_indivisible_candidate_context_never_generates_or_claims_proof(monkeypatch, oversized):
+    from app.review_prompt_facets import ReviewContextTooLarge
+    from app.rule_retry import verification_failure
     review, product = sample()
-    rules = ['Если есть замечание: ' + 'Проверяй сведения. ' * 1000 for _ in range(6)]
-    facts = [{'text': 'Подтверждённый факт. ' * 1000, 'source': 'card'} for _ in range(6)]
+    rules = ['Если есть замечание: ' + 'Проверяй сведения. ' * 1000 for _ in range(6)] if oversized=='rule' else ['Учитывай подтверждённые сведения.']
+    facts = [{'text': 'Подтверждённый факт. ' * 1000, 'source': 'card'} for _ in range(6)] if oversized=='fact' else [{'text':'Проверенная комплектация по карточке.', 'source':'card'}]
     monkeypatch.setattr('app.rule_execution.positive_template', lambda *a,**k: None)
     monkeypatch.setattr('app.rule_execution.untried_template', lambda *a,**k: None)
     monkeypatch.setattr('app.review_cases.specific_review_case', lambda *a,**k: None)
     monkeypatch.setattr('app.safety.safe_fallback_reply', lambda *a,**k: 'Общий ответ')
-    async def generate(messages, count):
-        assert count == 1 and request_tokens(messages, predict=768) < 6000
-        payload = json.loads(messages[-1]['content'])
-        assert payload['buyer_message'] == review.text
-        assert all(rule in rules for rule in payload['owner_rules'])
-        return ['Кандидат ответа']
-    monkeypatch.setattr('app.integrations.ollama.reply_variants', generate)
-    async def verify(answer, row, item, all_rules, all_facts, assess, **kwargs):
-        assert all_rules == rules and all_facts == facts
-        return answer, {'passed': False, 'checked': False, 'issues': ['Не проверено']}
-    monkeypatch.setattr('app.owner_reply_policy.enforce_owner_rules', verify)
-    _, quality = asyncio.run(repair(review, product, rules, facts,
-        lambda text: {'passed': text == 'Кандидат ответа', 'issues': []}))
-    assert not quality['passed']
+    model = AsyncMock(side_effect=AssertionError('Oversized incomplete input must not reach model'))
+    checker = AsyncMock(side_effect=AssertionError('No candidate or verification proof exists'))
+    monkeypatch.setattr('app.integrations.ollama.reply_variants', model)
+    monkeypatch.setattr('app.owner_reply_policy.enforce_owner_rules', checker)
+    with pytest.raises(ReviewContextTooLarge) as error:
+        asyncio.run(repair(review, product, rules, facts,
+            lambda text: {'passed': text == 'Кандидат ответа', 'issues': []}))
+    model.assert_not_awaited()
+    checker.assert_not_awaited()
+    failure = verification_failure(error.value)
+    assert failure['failure_code']=='context_limit' and not failure['retryable']
+    assert 'Полный контекст правил магазина и фактов' in failure['reason']
 
 
-def test_live_repair_focuses_candidate_but_keeps_full_verification_and_original_deadline(monkeypatch):
+@pytest.mark.parametrize('textual',[True,False])
+def test_live_repair_keeps_full_textual_policy_or_legacy_nontext_compaction_and_verification(monkeypatch,textual):
     import json
     from app import model_context
     from app.auto_review_repair import repair_generation_seconds
 
     review, product = sample()
-    # Keep several individually fitting rules so this test exercises actual
-    # compaction, even as the fixed complaint instructions grow. Oversized
-    # individual rules are covered separately by the context-budget tests.
+    # For unresolved review text keep every whole applicable rule. The
+    # legacy no-text candidate still exercises compaction; proof always sees
+    # the complete original input. Oversized records fail closed above.
+    if not textual:
+        review.text = ''
     rules = ['Условие ' + str(i) + ': ' + 'Учитывай подтверждённые сведения. ' * 8
              for i in range(8)]
     facts = [{'text': 'Проверенная комплектация по карточке.', 'source': 'card'}]
@@ -93,8 +96,16 @@ def test_live_repair_focuses_candidate_but_keeps_full_verification_and_original_
         assert after['buyer_message'] == review.text
         assert after['verified_facts'] == before['verified_facts'] == facts
         assert after['required_style'] == before['required_style']
-        assert len(after['owner_rules']) < len(before['owner_rules'])
-        assert timeout_seconds == repair_generation_seconds(prepared[0], 150)
+        if textual:
+            assert after['owner_rules'] == before['owner_rules'] == rules
+            assert after['required_response_facets']
+            assert timeout_seconds == repair_generation_seconds(messages, 150)
+        else:
+            assert len(after['owner_rules']) < len(before['owner_rules'])
+            assert all(rule in rules for rule in after['owner_rules'])
+            assert timeout_seconds == repair_generation_seconds(prepared[0], 150)
+        assert 240 <= timeout_seconds <= 480
+        assert model_context.request_tokens(messages,predict=768) <= model_context.MAX_CONTEXT-1024
         assert count == 1
         return ['Извините, что распылитель не работает.']
     model = AsyncMock(side_effect=generate)

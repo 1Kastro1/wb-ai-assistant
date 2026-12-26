@@ -81,7 +81,8 @@ async def step(job_id, session_factory=Session, limit=100):
                             'verification_status':'VERIFIED'} for f in facts if f.get('verification_status')=='VERIFIED']
                         draft.text, draft.revision = answer, draft.revision + 1
                         draft.edits = [*(draft.edits or []), {'old': old, 'new': answer, 'by': 'automation', 'at': now(), 'reason': VERSION}]
-                        draft.quality = quality; draft.model = 'context-guidance-1.0'
+                        from .review_hybrid import clear_changed_provenance
+                        draft.quality = clear_changed_provenance(draft,quality,'context-guidance-1.0'); draft.model = 'context-guidance-1.0'
                         review.status = 'manual_review'  # Low ratings still need personal review.
                         state['changed'] += 1
                         enqueue_check(db, draft, review, state['requested_by'])

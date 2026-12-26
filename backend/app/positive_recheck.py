@@ -92,7 +92,11 @@ async def step(job_id, session_factory=Session, limit=500):
                                 draft.edits = [*(draft.edits or []), {'old': old, 'new': answer, 'at': now(), 'by': 'automation', 'reason': VERSION}]
                                 draft.text, draft.revision = answer, draft.revision + 1
                             quality = {k: v for k, v in (draft.quality or {}).items() if k not in ('text_issues', 'owner_rules')}
-                            draft.quality = attach_rule_quality({**quality, **base}, verdict)
+                            updated_quality = attach_rule_quality({**quality, **base}, verdict)
+                            if changed:
+                                from .review_hybrid import clear_changed_provenance
+                                updated_quality = clear_changed_provenance(draft,updated_quality,'positive-recheck-1.0')
+                            draft.quality = updated_quality
                             review.status = 'draft_ready'
                             from .learned_reply_templates import remember_template
                             remember_template(db, review, product, rules, facts, draft)

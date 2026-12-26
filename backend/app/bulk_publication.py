@@ -259,6 +259,9 @@ def owner_review_reason(db, review, draft, rules):
     if review.marketplace == 'yandex' and len(draft.text) > 4096:
         return 'content_check'
     try:
+        from .owner_reply_policy import review_contact_issues
+        if review_contact_issues(draft.text, rules, review):
+            return 'content_check'
         if validate_reply(draft.text) != draft.text or owner_content_issues(review, db.get(Product, review.product_id), draft.text):
             return 'content_check'
     except ValueError:

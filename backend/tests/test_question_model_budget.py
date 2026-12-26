@@ -12,7 +12,7 @@ def test_single_question_variant_uses_bounded_structured_output(client, monkeypa
         assert body['options']['num_predict'] <= 256
         assert body['format']['properties']['variants']['maxItems'] == 1
         assert body['think'] is False
-        return {'message': {'content': '{"variants":["Здравствуйте! Корпус этого контейнера изготовлен из полипропилена, как указано в характеристиках товара."]}'}}
+        return {'done': True, 'done_reason': 'stop', 'message': {'content': '{"variants":["Здравствуйте! Корпус этого контейнера изготовлен из полипропилена, как указано в характеристиках товара."]}'}}
     monkeypatch.setattr(guard, 'request', request)
     assert asyncio.run(OllamaProvider().reply_variants([{'role':'user','content':'Из чего корпус?'}], 1)) == ['Здравствуйте! Корпус этого контейнера изготовлен из полипропилена, как указано в характеристиках товара.']
 

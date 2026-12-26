@@ -2,7 +2,7 @@ from .vehicle_identifiers import mask_frames
 import re
 from .review_cases import specific_review_case
 from .product_guidance import product_usage_reply, is_cleaner, positive_review_reply
-from .reply_policy import analyze_customer_message, contextual_complaint_reply, official_support_reply, strip_other_product_comparisons, faded_scent, subtle_scent_complaint, yellow_light_complaint, weak_cleaning_result, authenticity_concern, quantity_shortage, opened_packaging
+from .reply_policy import analyze_customer_message, contextual_complaint_reply, official_support_reply, strip_other_product_comparisons, faded_scent, subtle_scent_complaint, yellow_light_complaint, weak_cleaning_result, authenticity_concern, quantity_shortage, opened_packaging, weak_scent_positive_preference
 
 VIN = re.compile(r'\b[A-HJ-NPR-Z0-9]{17}\b', re.I)
 HIGH = ('хуже тормоз', 'плохо тормоз', 'ухудшен', 'провалива', 'дым', 'перегрев', 'заклини', 'утеч', 'скрежет', 'сильн', 'не тормоз', 'отказ тормоз')
@@ -35,7 +35,7 @@ def review_intent(text):
         return 'NO_RESULT'
     if 'ODOR_COMPLAINT' in analyze_customer_message(text)['complaints']:
         return 'ODOR_COMPLAINT'
-    if faded_scent(text) or subtle_scent_complaint(text) or _contains_any(value, ('запаха почти нет', 'слабый запах', 'слабый аромат', 'слабо пахнет', 'пахнет слабо', 'не пахнет', 'аромат не чувств', 'запах не чувств', 'почти не пах', 'еле пах', 'нет запаха')):
+    if not weak_scent_positive_preference(text) and (faded_scent(text) or subtle_scent_complaint(text) or _contains_any(value, ('запаха почти нет', 'слабый запах', 'слабый аромат', 'слабо пахнет', 'пахнет слабо', 'не пахнет', 'аромат не чувств', 'запах не чувств', 'почти не пах', 'еле пах', 'нет запаха'))):
         return 'WEAK_SCENT'
     if _contains_any(value, ('не соответствует описанию', 'не как на фото', 'отличается от описания', 'характеристики не совпадают')):
         return 'DESCRIPTION_MISMATCH'

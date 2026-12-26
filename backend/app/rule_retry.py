@@ -43,6 +43,10 @@ def verification_failure(error):
     import httpx
     from .batch_processing import transient
     message = str(error)
+    from .review_prompt_facets import ReviewContextTooLarge
+    if isinstance(error, ReviewContextTooLarge):
+        return {'retryable': False, 'failure_code': 'context_limit',
+                'reason': message}
     if message.startswith(('Правила слишком длинные', 'Контекст модели переполнен')):
         return {'retryable': False, 'failure_code': 'context_limit',
                 'reason': 'объём правил превышает контекст модели; сократите повторы или область применения'}
@@ -51,7 +55,8 @@ def verification_failure(error):
         return {'retryable': False, 'failure_code': 'service_configuration',
                 'reason': 'сервис проверки отклонил запрос; проверьте настройки модели и доступ'}
     if isinstance(error, json.JSONDecodeError) or message.startswith((
-            'Некорректный результат проверки правил', 'Проверка не указала нарушенное правило')):
+            'Некорректный результат проверки правил', 'Проверка не указала нарушенное правило',
+            'Некорректный ответ модели: генерация не завершена')):
         return {'retryable': True, 'failure_code': 'invalid_model_response',
                 'reason': 'модель вернула некорректную проверку'}
     from .auto_review_repair import RepairGenerationTimeout

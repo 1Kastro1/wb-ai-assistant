@@ -15,6 +15,7 @@ def record_outcome(db, review, draft):
     if context:
         record_usage(db,context['job_id'],review.id,
             'template' if (draft.model or '').startswith(('verified-template','learned-candidate')) else
+            'hybrid' if (draft.quality or {}).get('timing',{}).get('route_detail')=='hybrid' else
             'model' if (draft.quality or {}).get('timing',{}).get('route')=='model' else 'local',
             updated=(draft.revision or 1)>1)
         db.merge(GenerationOutcome(job_id=context['job_id'], review_id=review.id,

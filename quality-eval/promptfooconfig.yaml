@@ -6,6 +6,9 @@ providers:
   - id: file://provider.py
     label: Local deterministic application checks
 defaultTest:
+  # Rules, facts and expected diagnostics are indivisible arrays of one case.
+  options:
+    disableVarExpansion: true
   assert:
     - type: equals
       value: '{{expected}}'

@@ -7,7 +7,7 @@ from math import isfinite
 logger = logging.getLogger(__name__)
 PHASES = {'OWNER_RULES': 'owner_rules', 'REPLY_SUPERVISOR': 'supervisor',
           'FAST': 'structured', 'STANDARD': 'generation', 'REPLY_CANDIDATE': 'reply_candidate'}
-OUTCOMES = {'response', 'context_limit', 'cancelled', 'timeout', 'request_error'}
+OUTCOMES = {'response', 'context_limit', 'cancelled', 'timeout', 'request_error', 'invalid_model_response'}
 REASONS = {'stop', 'length', 'load', 'unload'}
 
 

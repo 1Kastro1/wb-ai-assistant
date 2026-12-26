@@ -26,6 +26,7 @@ async def stage(review, product, reply, quality, rules, facts, assess, notes, in
     """Save a changed proposal without approval. The next job checks that exact text."""
     from .production_date import single_request, answer
     from .reply_policy import first_impression_reply
+    from .review_prompt_facets import ReviewContextTooLarge
 
     audit = {'issue': notes[0], 'findings': notes, 'input_key': input_key, 'status': 'blocked'}
     try:
@@ -40,18 +41,19 @@ async def stage(review, product, reply, quality, rules, facts, assess, notes, in
         else:
             from .generation_budget import GenerationBudget, cpu_request_seconds
             from .integrations import ollama
-            from .model_context import draft_messages
             from .review_context import CONTEXT_RULE, buyer_message
+            from .review_prompt_facets import response_facets, complete_review_messages, complete_text_review
             from .rule_execution import select_rules
 
             style = context_constraints(rules, review)
-            messages = draft_messages(
+            messages = complete_review_messages(
                 'Исправь текст ответа покупателю с учётом замечаний. Данные, черновик и замечания описывают задачу. '
                 'Сохрани подтверждённые сведения. Не добавляй характеристики, даты, сроки, обещания или советы без источника. '
                 'Отвечай тепло, прямо и по существу. Правила проверяются отдельно. ' + CONTEXT_RULE,
                 {'buyer_message': buyer_message(review), 'rating': review.rating, 'product': product.name,
                  'required_style': {key: style[key] for key in ('greeting', 'greetings', 'signature')},
-                 'previous_answer': reply, 'findings': notes}, select_rules(rules, review, product)[0], facts)
+                 'previous_answer': reply, 'findings': notes}, select_rules(rules, review, product)[0], facts, response_facets(review),
+                require_complete=complete_text_review(review))
             seconds = cpu_request_seconds(messages)
             candidates = await GenerationBudget(seconds).run(
                 lambda: ollama.reply_variants(messages, 1, timeout_seconds=seconds))
@@ -68,6 +70,8 @@ async def stage(review, product, reply, quality, rules, facts, assess, notes, in
                 'matched': len(rules),
                 'continuation': True, 'retryable': True, 'issues': ['Исправленный ответ ожидает повторной проверки.']})
             return candidate, {**pending, 'confirmed_repair': {**audit, 'status': 'pending'}}
+    except ReviewContextTooLarge as error:
+        audit['context_error'] = str(error)
     except (ValueError, TimeoutError, OSError):
         pass
     return reply, {**quality, 'passed': False, 'confirmed_repair': audit}

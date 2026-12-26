@@ -1105,12 +1105,28 @@ async def generate_draft(db, review_id, instruction='', *, fast_only=False, skip
     return await exclusive_generation(review_id, operation, sessionmaker(bind=db.get_bind(), expire_on_commit=False))
 
 
+def _automatic_review_batch(db, review):
+    from .generation_control import batch_context
+    batch = batch_context.get()
+    if batch is None:
+        return True
+    if not isinstance(batch, dict) or batch.get('interactive') or not isinstance(batch.get('job_id'), str):
+        return False
+    job = db.get(Job, batch['job_id'], populate_existing=True)
+    state = job.result if job and isinstance(job.result, dict) else {}
+    return bool(job and job.kind == 'drafts' and job.status == 'running'
+                and not job.cancel_requested and state.get('account_id') == review.wb_account_id
+                and state.get('scheduled') is True
+                and not (state.get('manual_requested') or state.get('manual_batch')))
+
+
 async def _generate_draft(db, review_id, instruction='', *, fast_only=False, retry_outages=False, recovery=False, catalog_only=False):
     from .skill_engine import ReplySkills
     generation_started = time.monotonic()
     requested_instruction = instruction
     web_seconds = model_seconds = 0.0
     fallback_reason = ''
+    hybrid_text = None
     if not setting(db, 'assistant_enabled', True):
         raise ValueError('Ассистент отключён владельцем')
     review = db.get(Review, review_id)
@@ -1270,29 +1286,35 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
             except (ValueError, TimeoutError):
                 web_sources = []
                 web_search_failed = True
-        from .model_context import draft_messages
         from .reply_policy import generation_policy
         from .owner_reply_policy import context_constraints
         message = buyer_message(review)
         analysis = analyze_customer_message(message, review.rating)
+        from .review_prompt_facets import response_facets, complete_review_messages, complete_text_review
+        facets = response_facets(review, analysis)
+        require_complete = complete_text_review(review, analysis)
         # The complete message is already a top-level field. Do not send it
         # twice; retain every other analysis field and all verified evidence.
         analysis.pop('buyer_text', None)
         style = context_constraints(memories, review)
-        messages = draft_messages(generation_policy(), {
+        messages = complete_review_messages(generation_policy(), {
             'buyer_message': message, 'internal_analysis': analysis,
             'detected_intent': intent, 'rating': review.rating, 'product': product.name,
             'required_style': {key: style[key] for key in ('greeting','greetings','signature')},
             'previous_draft': initial_draft.text if initial_draft else '',
             'previous_quality_issues': (previous_quality or {}).get('issues', []),
-            'owner_edit_instruction': instruction}, context_memories, facts)
+            'owner_edit_instruction': instruction}, context_memories, facts, facets, require_complete=require_complete)
         best_reply, best_quality = None, {'score': -1, 'issues': []}
-        valid_candidates = []
+        reviewed_candidates = []
+        passing_candidates = []
         attempt_messages = messages
         last_candidate = ''
         model_unavailable = False
+        hybrid_plan = None
+        hybrid_seed = None
+        best_hybrid = False
         seconds = cpu_request_seconds(messages)
-        if retry_outages and not requested_instruction.strip():
+        if not require_complete and retry_outages and not requested_instruction.strip():
             from .review_autonomy import active as autonomous_active
             if autonomous_active(db, review.marketplace):
                 from .model_context import compact_review_candidate
@@ -1303,34 +1325,68 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         # One usable answer is enough. Additional drafts are an explicit owner
         # request, not a prerequisite for every ordinary review.
         candidate_target = MIN_AI_CANDIDATES if re.search(r'(?:три|3)\s+(?:разн\w*\s+)?(?:ответ|вариант)', requested_instruction, re.I) else 1
+        from .review_hybrid import VERSION as HYBRID_VERSION, prepare as prepare_hybrid, render as render_hybrid
+        from .review_autonomy import active as autonomous_active
+        # First testing lane only: no employee edit, protected/unknown review,
+        # manual batch or live publication mode can activate this new route.
+        if (retry_outages and not requested_instruction.strip() and initial_draft is None
+                and candidate_target == 1 and setting(db, 'test_mode', True) is True
+                and autonomous_active(db, review.marketplace) and _automatic_review_batch(db, review)):
+            hybrid_plan = prepare_hybrid(review, product, context_memories, facts, style)
+        attempts = 0
+        attempt_limit = min(MAX_GENERATION_ATTEMPTS, 2) if hybrid_plan else MAX_GENERATION_ATTEMPTS
+        seed_candidates = []
         try:
-            seed_candidates = await skills.run_async('model_generation', budget.run,
-                lambda: ollama.reply_variants(messages, candidate_target, timeout_seconds=seconds))
+            if hybrid_plan:
+                # Structured FAST uses the existing provider completion gate.
+                # Parse its JSON ourselves to reject duplicate keys as well.
+                hybrid_seconds = min(seconds, cpu_request_seconds(hybrid_plan['messages'], hybrid_plan['schema']))
+                raw = await skills.run_async('model_generation', budget.run,
+                    lambda: ollama.chat(hybrid_plan['messages'], hybrid_plan['schema'], task='FAST', timeout_seconds=hybrid_seconds))
+                hybrid_seed = render_hybrid(raw, hybrid_plan)
+                from .owner_reply_policy import local_issues
+                if local_issues(hybrid_seed, memories, review):
+                    raise ValueError('Составленный ответ не соответствует локальным правилам магазина')
+                seed_candidates = [hybrid_seed]
+            else:
+                seed_candidates = await skills.run_async('model_generation', budget.run,
+                    lambda: ollama.reply_variants(messages, candidate_target, timeout_seconds=seconds))
         except Exception as error:
             from .batch_processing import transient
             model_outage = transient(error)
             fallback_reason = 'timeout' if isinstance(error, TimeoutError) else 'unavailable'
-            # A connection failure should immediately use the safe local path instead
-            # of holding the browser open for several identical network retries.
-            seed_candidates = []
-            model_unavailable = True
-        for attempt in range(MAX_GENERATION_ATTEMPTS):
+            # A structurally rejected hybrid attempt spends one attempt and
+            # can try the old path once, within the original wall deadline.
+            # Connection/technical failures retain the normal safe fallback.
+            if hybrid_plan and isinstance(error, ValueError) and not model_outage:
+                attempts = 1
+                fallback_reason = 'quality'
+                hybrid_seed = None
+            else:
+                model_unavailable = True
+        for attempt in range(attempts, attempt_limit):
             if model_unavailable:
                 break
             try:
                 last_candidate = seed_candidates[attempt] if attempt < len(seed_candidates) else await skills.run_async(
                     'model_generation', budget.run, lambda: ollama.chat(attempt_messages, timeout_seconds=seconds))
                 checked_candidate = validate_reply(mask_vin(last_candidate))
-                candidate_quality = assess_candidate(review, product, checked_candidate, [*comparison_texts, *valid_candidates], verified_facts)
+                candidate_quality = assess_candidate(review, product, checked_candidate, [*comparison_texts, *passing_candidates], verified_facts)
                 repeated = bool(initial_draft and checked_candidate.strip() == initial_draft.text.strip())
                 if not repeated and (bool(candidate_quality['passed']), candidate_quality['score']) >= (bool(best_quality.get('passed')), best_quality['score']):
                     best_reply, best_quality = checked_candidate, candidate_quality
-                if not repeated and candidate_quality.get('similarity', 0) < 0.86:
-                    valid_candidates.append(checked_candidate)
+                    best_hybrid = bool(hybrid_seed is not None and attempt == 0 and checked_candidate == hybrid_seed)
+                if not repeated and candidate_quality.get('similarity', 0) < 0.86 and checked_candidate not in reviewed_candidates:
+                    reviewed_candidates.append(checked_candidate)
+                if not repeated and candidate_quality['passed']:
+                    # Rejected text is a repair target, not a diversity reference.
+                    # Compare later candidates with saved answers and passing
+                    # variants only; a small valid repair must remain eligible.
+                    passing_candidates.append(checked_candidate)
                 issues = list(candidate_quality['issues'])
                 if repeated:
                     issues.append('написать новый текст, заметно отличающийся от предыдущего черновика')
-                if len(valid_candidates) >= candidate_target and best_quality.get('passed'):
+                if len(passing_candidates) >= candidate_target and best_quality.get('passed'):
                     break
                 if candidate_target > 1 and candidate_quality['passed']:
                     issues.append('создать ещё один самостоятельный вариант, чтобы выбрать лучший')
@@ -1348,23 +1404,29 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
                     fallback_reason = 'unavailable'
                     break
                 issues = [str(error) or 'ответ не прошёл проверку безопасности']
-            if attempt < MAX_GENERATION_ATTEMPTS - 1:
+            if attempt < attempt_limit - 1:
                 attempt_messages = messages + [
                     {'role': 'assistant', 'content': last_candidate},
                     {'role': 'user', 'content': f'Напиши новый безопасный ответ с качеством не ниже {MIN_DRAFT_QUALITY}/100. Исправь замечания: ' + '; '.join(issues or ['сделать ответ конкретнее']) + '. Не используй запрещённые обещания; давай советы по применению только из verified_usage_instruction и verified_facts. Верни только ответ.'},
                 ]
         model_seconds = time.monotonic() - model_started
         fallbacks = [formatted(safe_fallback_reply(review, product, generation_revision + offset, verified_facts)) for offset in range(3)]
-        fallback = max(fresh_reply_variants(fallbacks, previous_text),
-            key=lambda value: assess_reply(review, product, value, verified_facts)['score'])
-        fallback_quality = assess_reply(review, product, fallback, verified_facts)
-        candidates_evaluated = len(valid_candidates)
-        if best_reply is None or fallback_quality['score'] > best_quality['score']:
+        fallback, fallback_quality = max(
+            ((value, assess_reply(review, product, value, verified_facts))
+             for value in fresh_reply_variants(fallbacks, previous_text)),
+            key=lambda item: (bool(item[1].get('passed')), item[1]['score']))
+        candidates_evaluated = len(reviewed_candidates)
+        if best_reply is None or (bool(fallback_quality.get('passed')), fallback_quality['score']) > (
+                bool(best_quality.get('passed')), best_quality['score']):
             reply, model = fallback, 'safety-fallback-1.2'
             selection_note = 'Локальная модель не дала более качественный безопасный вариант; выбран контекстный ответ'
         else:
             reply = best_reply
-            selection_note = f'Выбран лучший из {max(1, len(valid_candidates))} безопасных вариантов'
+            if best_hybrid:
+                hybrid_text = reply
+                model = f'{MODEL} · {HYBRID_VERSION} (модель + правила оформления)'
+            selection_note = ('Модель заполнила конкретные замечания; оформление добавлено по правилам' if best_hybrid else f'Выбран лучший из {max(1, len(passing_candidates))} безопасных вариантов'
+                              if best_quality.get('passed') else 'Сохранён вариант, требующий проверки')
         if initial_draft and reply.strip() == initial_draft.text.strip() and not review.text.strip() and review.rating >= 4:
             reply = positive_rating_reply(product, initial_draft.revision + 1)
     try:
@@ -1385,23 +1447,10 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         # required at delivery, even with no semantic owner rules. Preserve the
         # existing deterministic/protected routes and normal deferral on long
         # checks; never turn a context-free local pass into publication evidence.
-        from .generation_control import batch_context
-        batch = batch_context.get()
-        # skip_existing alone is not evidence that an explicit batch was
-        # scheduled automatically. Require the active persisted store job;
-        # direct background callers without a batch retain their old route.
-        automatic_batch = batch is None
-        if isinstance(batch, dict) and not batch.get('interactive') and isinstance(batch.get('job_id'), str):
-            job = db.get(Job, batch['job_id'], populate_existing=True)
-            state = job.result if job and isinstance(job.result, dict) else {}
-            automatic_batch = bool(job and job.kind == 'drafts' and job.status == 'running'
-                and not job.cancel_requested and state.get('account_id') == review.wb_account_id
-                and state.get('scheduled') is True
-                and not (state.get('manual_requested') or state.get('manual_batch')))
-        automatic_context_required = bool(retry_outages and automatic_batch
+        automatic_context_required = bool(retry_outages and _automatic_review_batch(db, review)
             and not (review.manual or review.safety_critical or review.risk != 'NORMAL')
             and autonomous_active(db, review.marketplace))
-        full_context_required = bool(edited or shared or automatic_context_required)
+        full_context_required = bool(edited or shared or automatic_context_required or hybrid_text is not None)
         automatic_context_producer = bool(automatic_context_required
             and not (edited or shared or initial_draft or requested_instruction.strip()))
         reply, rule_quality = await skills.run_async('policy_checker', enforce_owner_rules,
@@ -1409,7 +1458,8 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
             lambda value: assess_reply(review, product, value, verified_facts),
             protected=review.risk != 'NORMAL', allow_fast_positive=bool(local_positive), instruction=requested_instruction,
             local_only=fast_only, defer_semantic=model_outage, background_heavy=True,
-            require_review_context=full_context_required, defer_cpu_context=automatic_context_producer)
+            require_review_context=full_context_required, defer_cpu_context=automatic_context_producer,
+            **({'check_only': True} if hybrid_text is not None else {}))
     # A reply already exists. Preserve it as an explicitly unverified manual
     # draft when the rule checker fails, instead of discarding it and spending
     # several full checker deadlines on the same review. Publication still
@@ -1436,6 +1486,15 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         # An unchanged fallback or verifier rewrite is not a new variant. Keep
         # the existing draft/revision/verdict instead of reporting fake success.
         raise ValueError('Новый вариант не получен: предыдущий текст сохранён. Попробуйте задать, что изменить в ответе.')
+    if hybrid_text is not None and reply != hybrid_text:
+        # Never attribute later rule/repair text to the exact model slots.
+        hybrid_text = None
+        selection_note = 'Текст изменён после первоначальной подготовки; проверяется текущая версия'
+        if 'hybrid-review-' in model:
+            model = 'automatic-rules-repair-1.0'
+    if hybrid_text is not None and reply == hybrid_text:
+        import hashlib
+        quality['hybrid_generation'] = {'version': HYBRID_VERSION, 'model': MODEL, 'slots': len(hybrid_plan['schema']['required']), 'text_sha256': hashlib.sha256(reply.encode('utf-8')).hexdigest()}
     quality['candidates_evaluated'] = candidates_evaluated
     quality['selection_note'] = selection_note
     quality['analysis_summary'] = f'Определена ситуация: {quality["intent_label"]}. Ответ проверен на безопасность, соответствие отзыву, полезность и повторы. Правил магазина в контексте: {len(memories)}.'
@@ -1447,11 +1506,15 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         from .reply_supervisor import observe
         await observe(skills, review, reply, verified_facts, quality)
     skills.save(quality, model, route)
+    if hybrid_text is not None and isinstance(quality.get('skill_engine'), dict):
+        quality['skill_engine']['route_detail'] = 'hybrid'
     from .review_autonomy import record_evidence
     record_evidence(quality, review, product, memories, verified_facts, reply)
     quality['timing'] = {'total_seconds': round(time.monotonic() - generation_started, 3), 'web_seconds': round(web_seconds, 3), 'model_seconds': round(model_seconds, 3), 'route': route, 'fallback_reason': (fallback_reason or 'quality') if route == 'fallback' else '',
         'initial_text_accepted': bool(initial_check_unchanged and reply == initial_text
                                       and quality.get('passed') is True)}
+    if hybrid_text is not None:
+        quality['timing']['route_detail'] = 'hybrid'
     from .model_request_metrics import request_summary
     requests = request_summary()
     if requests is not None:
@@ -1529,6 +1592,11 @@ def edit_draft(db, draft_id, value, revision, actor_id='', learn_preferences=Tru
         draft.updated_by = actor_id
     product = db.get(Product, review.product_id)
     generation_timing = (draft.quality or {}).get('timing')
+    previous_hybrid = (draft.quality or {}).get('hybrid_generation')
+    if value != old and previous_hybrid:
+        from .review_hybrid import clear_changed_provenance
+        cleaned_provenance = clear_changed_provenance(draft, draft.quality, 'owner-edited' if actor_id else 'automatic-rules-repair-1.0')
+        generation_timing = cleaned_provenance.get('timing')
     previous_rule_quality = (draft.quality or {}).get('owner_rules')
     from .simple_question_templates import METHOD as QUESTION_TEMPLATE
     if value != old and (previous_rule_quality or {}).get('verification_method') == QUESTION_TEMPLATE:
@@ -1542,6 +1610,8 @@ def edit_draft(db, draft_id, value, revision, actor_id='', learn_preferences=Tru
         draft.quality = assess_reply(review, product, value, facts)
     if generation_timing:
         draft.quality = {**draft.quality, 'timing': generation_timing}
+    if previous_hybrid and value == old:
+        draft.quality = {**draft.quality, 'hybrid_generation': previous_hybrid}
     draft.quality = attach_rule_quality(draft.quality, saved_rule_quality(
         value, rules, previous_rule_quality, changed=value != old, review=review))
     if learn_preferences and actor_id:
@@ -1725,6 +1795,9 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
         if question and (date_issue := publication_issue(db, review, product, draft.text)):
             raise ValueError(date_issue)
         rules = matching_owner_rules(db, product, for_questions=question)
+        from .owner_reply_policy import review_contact_issues
+        if review_contact_issues(draft.text, rules, review):
+            raise ValueError('Ответ содержит контактные данные покупателя; подготовьте исправленный текст')
         from .simple_question_templates import STALE, stale_question_template
         if question and stale_question_template(db, review, draft, product, rules):
             raise ValueError(STALE)
