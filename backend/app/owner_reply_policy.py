@@ -208,6 +208,11 @@ def review_contact_issues(reply, rules, review=None):
 def local_issues(reply, rules, review=None):
     config = context_constraints(rules, review)
     issues = review_contact_issues(reply, rules, review)
+    from .directional_review_guard import issues as directional_issues
+    issues.extend(directional_issues(review, reply))
+    # Recheck the narrow receipt assertion even for an old saved verdict.
+    from .review_fact_modality import issues as receipt_modality_issues
+    issues.extend(receipt_modality_issues(review,reply))
     from .reply_identity import normalize_reply_opening
     if review is not None and normalize_reply_opening(reply, review) != reply:
         issues.append('Не использовать неподтверждённое имя покупателя')
@@ -231,6 +236,8 @@ def local_issues(reply, rules, review=None):
         analysis = analyze_customer_message(review.text, getattr(review, 'rating', None))
         for topic in missing_complaints(analysis, reply):
             issues.append('Не учтено замечание покупателя: ' + COMPLAINT_LABELS.get(topic, topic))
+    from .partition_review_concern import issues as partition_issues
+    issues.extend(partition_issues(review,reply))
     return issues
 
 
@@ -264,6 +271,13 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
         result.update(passed=False, issues=['Правило конфликтует с проверкой ответа: ' + str(error)])
         return validate_reply(mask_vin(reply)), result
     result['issues'] = local_issues(adjusted, rules, review)
+    # In check-only mode an explicit reversed acknowledgment cannot be repaired.
+    # Do not ask the model to certify an already established local contradiction.
+    from .directional_review_guard import ISSUE as DIRECTIONAL_MISMATCH
+    if check_only and DIRECTIONAL_MISMATCH in result['issues']:
+        result.update(passed=False,violations=list(result['issues']),verification_method='local_constraints',
+                      verification_seconds=round(monotonic()-check_started,4))
+        return adjusted,result
     context_rules, skipped = select_rules(rules, review, product)
     result.update(context_rules=len(context_rules), skipped_rules=skipped, cache_hit=False)
     semantic = semantic_rules(context_rules)

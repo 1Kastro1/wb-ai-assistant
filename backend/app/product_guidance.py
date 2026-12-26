@@ -78,6 +78,9 @@ def positive_detail(text):
 
 def positive_review_reply(review, product, revision=0):
     from .reply_policy import analyze_customer_message, first_impression_reply
+    from .review_context import buyer_message
+    from .partition_review_concern import extract as partition_observation
+    if partition_observation(buyer_message(review))[0]:return None
     if concise := first_impression_reply(review, revision):
         return concise
     analysis = analyze_customer_message(review.text, review.rating)
@@ -176,6 +179,9 @@ def fusso_instruction(product):
 
 def product_usage_reply(review, product, facts, revision=0):
     from .reply_policy import analyze_customer_message, faded_scent, yellow_light_complaint
+    from .review_context import buyer_message
+    from .partition_review_concern import extract as partition_observation
+    if partition_observation(buyer_message(review))[0]:return None
     from .review_editorial import enabled as editorial_enabled
     analysis = analyze_customer_message(review.text, review.rating)
     if getattr(review, 'risk', 'NORMAL') != 'NORMAL' or analysis['buyer_asks_about_money']:

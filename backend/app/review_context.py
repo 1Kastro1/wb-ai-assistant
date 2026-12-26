@@ -76,7 +76,18 @@ def context_proof(review, answer):
 
 
 def context_current(review, answer, verdict):
+    # Invalidate an existing exact proof only for this known semantic reversal.
+    # No global version bump or unrelated recheck flood.
+    from .directional_review_guard import issues as directional_issues
+    if directional_issues(review, answer):
+        return False
     verdict = verdict or {}
+    # Do not reuse a previous generic positive verdict which omitted this
+    # now explicitly recognized defect. Other current proof keys remain intact.
+    from .partition_review_concern import issues as partition_issues
+    if partition_issues(review,answer):return False
+    from .review_fact_modality import issues as receipt_modality_issues
+    if receipt_modality_issues(review,answer):return False
     proof = verdict.get('review_context_proof')
     if not proof:
         return not needs_context_check(review)

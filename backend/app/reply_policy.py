@@ -360,6 +360,10 @@ def analyze_customer_message(text, rating=None):
     if packaging_artwork_mismatch(text) and 'DESCRIPTION_MISMATCH' not in complaints:complaints.append('DESCRIPTION_MISMATCH')
     positive = any(not re.search(r'(?<!\w)не\s*$', value[:match.start()]) for match in re.finditer(r'\b(?:понравил\w*|отличн\w*|рекомендую|хорош\w*|вкусн\w*|приятн\w*|ненавязчив\w*)', value))
     positive = positive or ('convenience' in explicit and bool(complaints))
+    from .partition_review_concern import extract as partition_observation
+    jam,storage_praise=partition_observation(text)
+    if jam and 'QUALITY_ISSUE' not in complaints: complaints.append('QUALITY_ISSUE')
+    positive = positive or (jam and storage_praise)
     negative = bool(complaints) or (rating is not None and rating <= 3) or any(x in value for x in ('разочар', 'недовол')) or bool(re.search(r'(?<!\w)не\s+понрав', value))
     question = buyer_question(text)
     financial = bool(re.search(r'(?:верн|возврат)\w*[^.!?]{0,35}(?:деньг|оплат|стоим|средств)|компенсац|возмещ\w*\s+(?:расход|стоим)', value)) or ('деньг' in value and any(x in value for x in ('возврат', 'выплат', 'верн')))
@@ -419,9 +423,11 @@ def acknowledges_missing_cartridge(value, analysis):
 
 def missing_complaints(analysis, reply):
     value = reply.lower().replace('ё', 'е')
+    from .partition_review_concern import acknowledges as acknowledges_partition_jam
     return [kind for kind in analysis['complaints'] if not any(x in value for x in TOPIC_WORDS[kind])
             and not (kind == 'NO_RESULT' and acknowledges_no_result(value))
-            and not (kind == 'MISSING_PARTS' and acknowledges_missing_cartridge(value, analysis))]
+            and not (kind == 'MISSING_PARTS' and acknowledges_missing_cartridge(value, analysis))
+            and not (kind == 'QUALITY_ISSUE' and acknowledges_partition_jam(analysis.get('buyer_text',''),reply))]
 
 
 # Deliberately narrow: only an explicit total for sticks in the same product's
@@ -470,6 +476,10 @@ def semantic_reply_issues(review, product, reply):
     issues = conversational_issues(reply) + text_issues(reply)
     from .explicit_review_concerns import issues as explicit_concern_issues
     issues.extend(explicit_concern_issues(review, analysis, reply))
+    from .directional_review_guard import issues as directional_issues
+    issues.extend(directional_issues(review, reply))
+    from .partition_review_concern import issues as partition_issues
+    issues.extend(partition_issues(review, reply))
     if not matches_review_tone(review, reply, analysis):
         issues.append(NEGATIVE_RATING_MISMATCH if not message.strip() and review.rating>=4 and RATING_NEGATIVE.search(reply) else POSITIVE_MISMATCH)
     details = review_details(message)
@@ -611,6 +621,8 @@ def semantic_reply_issues(review, product, reply):
         issues.append('объяснить отличие защитного покрытия Fusso от удаления царапин полировкой')
     if analysis.get('resolved') and re.search(r'одобрил\w*\s+возврат', buyer) and not re.search(r'одобр|решен|решён|вопрос.*реш', text):
         issues.append('учесть уже одобренный возврат')
+    from .review_fact_modality import issues as receipt_modality_issues
+    issues.extend(receipt_modality_issues(review,reply))
     return issues
 
 
