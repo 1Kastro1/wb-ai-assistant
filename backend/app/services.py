@@ -1148,6 +1148,12 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     from .review_context import buyer_message
     expected_review_input = (buyer_message(review), review.sections, review.rating, review.product_id)
     initial_draft = db.scalar(select(Draft).where(Draft.review_id == review_id))
+    from . import live_canary as canary_gate
+    canary_before = None
+    canary_candidate_sha = None
+    if (canary_gate.enabled() and initial_draft is None and not experimental and not recovery
+            and not requested_instruction.strip() and not catalog_only and setting(db,'test_mode',False) is True):
+        canary_before = await canary_gate.attest()
     expected_revision = initial_draft.revision if initial_draft else None
     product = db.get(Product, review.product_id)
     skills = ReplySkills(db, 'review')
@@ -1459,6 +1465,8 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
             selection_note = 'Локальная модель не дала более качественный безопасный вариант; выбран контекстный ответ'
         else:
             reply = best_reply
+            if canary_before and not best_hybrid and best_quality.get('passed') is True:
+                canary_candidate_sha=canary_gate.digest(reply)
             if best_hybrid:
                 hybrid_text = reply
                 model = f'{MODEL} · {HYBRID_VERSION} (модель + правила оформления)'
@@ -1575,6 +1583,7 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     requests = request_summary()
     if requests is not None:
         quality['timing']['model_requests'] = requests
+    canary_after = await canary_gate.attest() if canary_before else None
     # Generation may have awaited Ollama while another request published the review.
     if is_trial:
         db.rollback()
@@ -1614,6 +1623,9 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         draft.quality = quality
     else:
         draft = Draft(id=str(uuid4()), review_id=review_id, text=reply, original=reply, model=model, quality=quality)
+        if canary_before and canary_after and not is_trial and setting(db,'test_mode',False) is True:
+            quality=canary_gate.stamp(quality,draft,review,model,canary_before,canary_after,canary_candidate_sha)
+            draft.quality=quality
         db.add(draft)
     review.status = 'manual_review' if is_trial or review.manual or not quality['passed'] or model.startswith('safety-fallback') else 'draft_ready'
     from .rule_retry import technical_check, enqueue
@@ -1804,7 +1816,10 @@ def propose_publish(db, review_ids):
     return public(action)
 
 
-async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_approval=None, scheduled_job_id=None):
+async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_approval=None, scheduled_job_id=None, live_canary=False):
+    from . import live_canary as canary_gate
+    canary_config = await canary_gate.attest() if live_canary else None
+    canary_state = None
     # Reserve the action and unique per-review publication slots atomically.
     db.rollback()
     db.execute(sql_text('BEGIN IMMEDIATE' if IS_SQLITE else 'BEGIN'))
@@ -1825,6 +1840,8 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
     if not durable_suggestion and datetime.now(timezone.utc) - datetime.fromisoformat(action.created_at) > timedelta(minutes=30):
         raise ValueError('Подтверждение устарело. Создайте новое действие')
     if action.kind == 'memory':
+        if live_canary:
+            raise ValueError(canary_gate.DENIED)
         from .rule_duplicates import rule_write
         with rule_write(db, begin=False):
             from .rule_duplicates import require_unique
@@ -1841,6 +1858,11 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
     if setting(db, 'safe_mode', False):
         raise ValueError('SAFE MODE блокирует публикацию')
     test = setting(db, 'test_mode', True)
+    if live_canary:
+        canary_state=canary_gate.begin_confirm(db,actor_id,action,canary_config,scheduled_job_id,bulk_approval)
+        test=False  # exact one-shot canary only; global test_mode is never changed
+    elif action.payload.get('live_canary') or (canary_gate.enabled() and not test):
+        raise ValueError(canary_gate.DENIED)
     if action.payload['test_mode'] != test:
         raise ValueError('Режим изменён после подготовки действия. Подготовьте новое подтверждение')
     if not test and not REAL_PUBLISH:
@@ -1921,17 +1943,19 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
         if not test:
             from .publication_reconciliation import can_retry, prepare_attempt
             publication = db.scalar(select(Publication).where(Publication.review_id == review.id).with_for_update())
-            if publication and not can_retry(db, publication, review):
+            if publication and (live_canary or not can_retry(db, publication, review)):
                 raise ValueError('Для ответа уже выполнялась публикация. Сначала проверьте его в маркетплейсе')
             if publication:
                 publication.action_id, publication.status = action.id, 'in_flight'
                 publication.scheduled_job_id = scheduled_job_id or ''
             else:
                 publication = Publication(id=str(uuid4()), review_id=review.id, action_id=action.id, status='in_flight', scheduled_job_id=scheduled_job_id or '')
+                if live_canary:
+                    canary_gate.consume(db,canary_state,review,draft,canary_config,publication)
                 db.add(publication)
             proof = (draft.quality or {}).get('owner_rules') or {}
-            approved_at = proof.get('checked_at') if scheduled_config is not None else None
-            prepare_attempt(db, publication, review, item, verified_at=approved_at)
+            approved_at = proof.get('checked_at') if scheduled_config is not None or live_canary else None
+            prepare_attempt(db, publication, review, item, verified_at=approved_at, live_canary=live_canary)
             review.status = 'publishing'
     action.status = 'executing'
     db.commit()
@@ -1949,8 +1973,26 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
                 store = db.get(StoreProfile, review.wb_account_id)
                 provider = provider_for(store) if store else None
                 if not provider: raise ValueError('Провайдер магазина не поддерживается')
-                evidence = await provider.publish(db, review, item['text'])
-                status = record_outcome(db, job, review, evidence)
+                if live_canary:
+                    from .publication_errors import PublicationError
+                    try:
+                        await canary_gate.remote_preflight(db,review)
+                        if await canary_gate.attest()!=canary_config:
+                            raise ValueError(canary_gate.DENIED)
+                    except ValueError:
+                        raise PublicationError('Проверка выбранного отзыва перед пробной отправкой не пройдена.',outcome='not_sent',retryable=False) from None
+                    with canary_gate.egress_scope(action.id,job.id):
+                        evidence = await provider.publish(db, review, item['text'])
+                else:
+                    evidence = await provider.publish(db, review, item['text'])
+                if live_canary and not canary_gate.write_used(db,action.id,job.id):
+                    # WB can discover another answer during its second read.
+                    # Never count an existing provider answer as our canary.
+                    from .publication_errors import PublicationError
+                    record_outcome(db,job,review,error=PublicationError('Пробная отправка не выполнялась.',outcome='not_sent',retryable=False))
+                    status='no_write_already_present' if isinstance(evidence,dict) and evidence.get('state')=='published' else 'no_write_not_confirmed'
+                else:
+                    status = record_outcome(db, job, review, evidence)
                 results.append({'review_id': review.id, 'status': status})
             except ValueError as error:
                 publication_error = error
@@ -1965,7 +2007,7 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
                                            review.wb_account_id, status, publication_error)
         db.commit()
     action.status = 'completed' if all(x['status'] in ('SIMULATED', 'published') for x in results) else 'needs_review'
-    action.result = {'items': results, 'test_mode': test, 'confirmed_by': actor_id, 'confirmed_at': now()}
+    action.result = {'items': results, 'test_mode': test, 'confirmed_by': actor_id, 'confirmed_at': now(), **({'live_canary':True} if live_canary else {})}
     db.commit()
     return public(action)
 
