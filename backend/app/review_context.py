@@ -88,6 +88,8 @@ def context_current(review, answer, verdict):
     if partition_issues(review,answer):return False
     from .review_fact_modality import issues as receipt_modality_issues
     if receipt_modality_issues(review,answer):return False
+    from .handle_polarity_guard import issues as handle_polarity_issues
+    if handle_polarity_issues(review,answer):return False
     proof = verdict.get('review_context_proof')
     if not proof:
         return not needs_context_check(review)

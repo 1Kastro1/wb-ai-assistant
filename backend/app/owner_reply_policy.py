@@ -210,6 +210,8 @@ def local_issues(reply, rules, review=None):
     issues = review_contact_issues(reply, rules, review)
     from .directional_review_guard import issues as directional_issues
     issues.extend(directional_issues(review, reply))
+    from .handle_polarity_guard import issues as handle_polarity_issues
+    issues.extend(handle_polarity_issues(review,reply))
     # Recheck the narrow receipt assertion even for an old saved verdict.
     from .review_fact_modality import issues as receipt_modality_issues
     issues.extend(receipt_modality_issues(review,reply))
@@ -271,10 +273,17 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
         result.update(passed=False, issues=['Правило конфликтует с проверкой ответа: ' + str(error)])
         return validate_reply(mask_vin(reply)), result
     result['issues'] = local_issues(adjusted, rules, review)
+    from .lid_contact_guard import issues as lid_contact_issues
+    if defects:=lid_contact_issues(review,product,facts,adjusted):
+        result['issues']=list(dict.fromkeys([*result['issues'],*defects]))
+        result.update(passed=False,violations=list(result['issues']),verification_method='local_constraints',
+                      verification_seconds=round(monotonic()-check_started,4))
+        return adjusted,result
     # In check-only mode an explicit reversed acknowledgment cannot be repaired.
     # Do not ask the model to certify an already established local contradiction.
     from .directional_review_guard import ISSUE as DIRECTIONAL_MISMATCH
-    if check_only and DIRECTIONAL_MISMATCH in result['issues']:
+    from .handle_polarity_guard import ISSUE as HANDLE_POLARITY_MISMATCH
+    if check_only and any(issue in result['issues'] for issue in (DIRECTIONAL_MISMATCH,HANDLE_POLARITY_MISMATCH)):
         result.update(passed=False,violations=list(result['issues']),verification_method='local_constraints',
                       verification_seconds=round(monotonic()-check_started,4))
         return adjusted,result

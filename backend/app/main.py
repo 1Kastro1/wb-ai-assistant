@@ -838,8 +838,43 @@ def editorial_cards_toggle(body: AssistantEnabled, auth: OWNER, db: DB):
     return editorial_cards_status(auth,db)
 
 
+class LiveCanaryArm(Payload):
+    review_id: str = Field(min_length=1,max_length=200)
+    draft_id: str = Field(min_length=1,max_length=100)
+    revision: int = Field(ge=1)
+    text_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+class LiveCanaryReadback(Payload):
+    action_id: str = Field(min_length=1,max_length=100)
+    provider_readback_verified: bool
+
+@app.post('/settings/live-canary/arm')
+async def live_canary_arm(body: LiveCanaryArm, auth: OWNER, db: DB, request: Request):
+    from . import live_canary
+    cfg=await live_canary.attest()
+    result=live_canary.arm(db,auth['user_id'],body.review_id,body.draft_id,body.revision,body.text_sha256,cfg)
+    request.state.activity_details={'event':'live_canary_arm','test_mode':True}
+    return result
+
+@app.post('/settings/live-canary/{aid}/confirm')
+async def live_canary_confirm(aid: str, auth: OWNER, db: DB, request: Request):
+    async with action_lock:
+        result=await confirm_action(db,aid,actor_id=auth['user_id'],live_canary=True)
+    request.state.activity_details={'event':'live_canary_attempt','test_mode':True}
+    return result
+
+@app.post('/settings/live-canary/close')
+async def live_canary_close(body: LiveCanaryReadback, auth: OWNER, db: DB, request: Request):
+    from . import live_canary
+    result=await live_canary.close_after_readback(db,auth['user_id'],body.action_id,body.provider_readback_verified)
+    request.state.activity_details={'event':'live_canary_owner_readback','test_mode':True}
+    return result
+
 @app.patch('/settings/modes')
 def modes(body: Modes, auth: OWNER, db: DB):
+    from .live_canary import enabled as canary_guard_enabled
+    if not body.test_mode and canary_guard_enabled():
+        raise ValueError('Во время пробной отправки общий тестовый режим должен оставаться включённым')
     if not body.test_mode and not REAL_PUBLISH:
         raise ValueError('Сначала отдельно разрешите реальную публикацию при запуске')
     from .editorial_trial import locked_mode_values

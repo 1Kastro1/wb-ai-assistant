@@ -80,6 +80,12 @@ jobs:
           python -m unittest discover -s backend/tests -p 'test_dashboard_analytics.py'
           python -m unittest discover -s backend/tests -p 'test_operations_postgres.py'
           python -m unittest discover -s backend/tests -p 'test_queue_verification_postgres.py'
+          python -m unittest discover -s backend/tests -p 'test_publication_disarm_postgres.py' -v
+      - name: Verify isolated native PostgreSQL live-canary MockTransport
+        env:
+          DATABASE_URL: postgresql+psycopg://test_runner:disposable-test-password@127.0.0.1:5432/wb_workbench_tests
+          WB_POSTGRES_TEST: '1'
+        run: python -m pytest backend/native_tests/test_live_canary_postgres.py -q -p no:cacheprovider
       - name: Verify complete backend suite on disposable SQLite
         if: steps.reuse.outputs.reuse != 'true'
         env:

@@ -118,7 +118,7 @@ class EgressGuard:
     def __init__(self, transport=None):
         self.transport = transport
 
-    def validate(self, provider, operation, url=None):
+    def validate(self, provider, operation, url=None, *, body=None, token=None, headers=None, params=None):
         endpoint = self.ENDPOINTS.get((provider, operation))
         if not endpoint:
             raise ValueError('Соединение заблокировано: неизвестный провайдер или операция')
@@ -129,7 +129,12 @@ class EgressGuard:
         if operation in ('publish', 'question_publish'):
             from .config import REAL_PUBLISH
             with Session() as db:
-                if setting(db, 'safe_mode', False) or setting(db, 'test_mode', True) or not REAL_PUBLISH:
+                from . import live_canary
+                if live_canary.enabled():
+                    # Only the exact committed one-shot canary may pass; this
+                    # never authorizes other operations or changes global mode.
+                    live_canary.authorize_egress(db,provider,operation,body,token=token,headers=headers,params=params)
+                elif setting(db, 'safe_mode', False) or setting(db, 'test_mode', True) or not REAL_PUBLISH:
                     raise ValueError('WB WRITE заблокирован режимом безопасности')
         return endpoint
 
@@ -147,7 +152,7 @@ class EgressGuard:
                 raise ValueError('Uniqom допускает только документированные GET-запросы по OEM или ID детали.')
         writing = operation in ('publish', 'question_publish')
         try:
-            method, template = self.validate(provider, operation)
+            method, template = self.validate(provider, operation, body=body, token=token, headers=headers, params=params)
             url = url or template
             if '{' not in template and url != template:
                 raise ValueError('Соединение заблокировано: адрес не разрешён')

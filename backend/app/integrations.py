@@ -504,13 +504,22 @@ class WildberriesProvider:
             current = await guard.request('wb', 'review', token=token, params={'id': review.wb_review_id})
         except ValueError as error:
             raise before_send(error) from None
+        from .live_canary import permit as canary_permit,validate_wb_response
+        canary_scope=canary_permit.get() is not None
+        if canary_scope and (not isinstance(current,dict) or not isinstance(current.get('data'),dict)):
+            raise PublicationError('Проверка выбранного отзыва перед пробной отправкой не пройдена.',outcome='not_sent')
         if current.get('error') or current.get('data', {}).get('id') != review.wb_review_id:
             raise PublicationError('WB не подтвердил существование выбранного отзыва', outcome='not_sent')
         if current.get('data', {}).get('answer'):
             from .publication_reconciliation import wb_evidence
             return wb_evidence(current, review.wb_review_id, text)
         data = current['data']
-        if any(key in data for key in ('text', 'pros', 'cons', 'parentFeedbackId', 'childFeedbackId')):
+        if canary_scope:
+            try:
+                await validate_wb_response(review,current,lambda rid:self.linked_feedback(token,rid))
+            except ValueError:
+                raise PublicationError('Проверка выбранного отзыва перед пробной отправкой не пройдена.',outcome='not_sent') from None
+        elif any(key in data for key in ('text', 'pros', 'cons', 'parentFeedbackId', 'childFeedbackId')):
             from .review_context import buyer_message
             from .review_sections import wb_review_context
             try:
