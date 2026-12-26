@@ -29,7 +29,7 @@ def account_identity(db, store):
             'connection': hashlib.sha256(str(token).encode()).hexdigest()}
 
 
-def prepare_attempt(db, publication, review, item, *, verified_at=None):
+def prepare_attempt(db, publication, review, item, *, verified_at=None, live_canary=False):
     previous = setting(db, key(publication), {})
     store = db.get(StoreProfile, review.wb_account_id)
     if not store or store.provider != review.marketplace.removesuffix('_question'):
@@ -39,6 +39,7 @@ def prepare_attempt(db, publication, review, item, *, verified_at=None):
         'marketplace': review.marketplace, 'text': item['text'],
         'revision': item['revision'], 'draft_id': item['draft_id'],
         'action_id': publication.action_id, 'attempted_at': now(), 'verified_at': verified_at,
+        **({'live_canary':True} if live_canary or previous.get('live_canary') is True else {}),
         'attempt_number': int(previous.get('attempt_number', 0)) + 1,
         'previous_action_ids': list(previous.get('previous_action_ids', [])) +
             ([previous['action_id']] if previous.get('action_id') else [])})
@@ -48,6 +49,9 @@ def can_retry(db, publication, review):
     if not publication or publication.status != 'retryable':
         return False
     state = setting(db, key(publication), {})
+    action=db.get(Action,publication.action_id)
+    if state.get('live_canary') or action and (action.payload or {}).get('live_canary'):
+        return False
     store = db.get(StoreProfile, review.wb_account_id)
     return bool(store and state.get('identity') == account_identity(db, store) and
         not state.get('legacy_identity_unknown') and
@@ -84,7 +88,10 @@ def record_outcome(db, publication, review, result=None, error=None):
     state = dict(setting(db, key(publication), {}) or {})
     if error is not None:
         outcome = error.outcome if isinstance(error, PublicationError) else 'uncertain'
-        retryable = isinstance(error, PublicationError) and error.retryable
+        action=db.get(Action,publication.action_id)
+        canary=state.get('live_canary') is True or bool(action and (action.payload or {}).get('live_canary'))
+        if canary: state['live_canary']=True
+        retryable = not canary and isinstance(error, PublicationError) and error.retryable
         # A safe retry remains subject to a new Action and all current checks.
         status = 'retryable' if retryable and outcome in ('not_sent', 'rejected') else (
             'rejected' if outcome in ('not_sent', 'rejected') else 'uncertain')
@@ -93,14 +100,43 @@ def record_outcome(db, publication, review, result=None, error=None):
                 min(3600, 30 * 2 ** min(int(state.get('attempt_number', 1)), 7))),
             last_error=str(error)[:500])
     else:
+        explicit_result = isinstance(result,dict) and bool(result)
         result = result or {'state': 'published'}  # Providers with synchronous confirmation.
         if not isinstance(result, dict):
             result = {'state': 'uncertain'}
-        status = result.get('state', 'uncertain')
-        status = 'answer_pending' if status in ('accepted', 'answer_pending') else status
+        raw_status = result.get('state', 'uncertain')
+        status = 'answer_pending' if raw_status in ('accepted', 'answer_pending') else raw_status
         if status not in ('published', 'answer_pending', 'rejected', 'mismatch'):
             status = 'uncertain'
-        state.update(outcome=status, comment_id=result.get('comment_id', ''), retryable=False)
+        comment_id = result.get('comment_id', '')
+        # Only the initial Ozon create response may establish the immutable
+        # canary comment ID. Seller readback is evidence about that exact ID,
+        # never a replacement ID (and seller_reply need not repeat it).
+        action=db.get(Action,publication.action_id)
+        canary=state.get('live_canary') is True or bool(action and (action.payload or {}).get('live_canary'))
+        if canary:
+            state['live_canary']=True
+            if status=='published':
+                observed=result.get('text')
+                expected=state.get('text')
+                if not explicit_result or not isinstance(observed,str) or not observed.strip() or not isinstance(expected,str):
+                    status='uncertain'
+                elif observed.strip()!=expected.strip():
+                    status='mismatch'
+            if review.marketplace=='ozon':
+                pinned=state.get('comment_id')
+                valid=lambda value: isinstance(value,str) and bool(value) and value==value.strip()
+                if pinned is not None and pinned!='':
+                    if not valid(pinned) or ('comment_id' in result and comment_id not in ('',None,pinned)):
+                        status='mismatch'
+                    comment_id=pinned  # preserve original even on conflict/error
+                elif raw_status=='accepted' and publication.status=='in_flight' and valid(comment_id):
+                    pass  # the exact create result; only source of new ID
+                else:
+                    comment_id=''
+                    if status in ('published','answer_pending'):
+                        status='uncertain'
+        state.update(outcome=status, comment_id=comment_id, retryable=False)
     publication.status = status
     if status == 'published':
         publication.confirmed_at = publication.confirmed_at or now()
@@ -162,10 +198,20 @@ async def remote_evidence(db, review, state):
     external_id, expected = state['external_id'], state['text']
     if store.provider == 'wb':
         value = await guard.request('wb', 'review', token=wb_token(db, store.id), params={'id': external_id})
-        return wb_evidence(value, external_id, expected)
+        evidence=wb_evidence(value,external_id,expected)
+        if state.get('live_canary') is True and evidence.get('state')=='published':
+            # Unknown moderation status is not a successful canary. Preserve
+            # read-only reconciliation instead of inferring publication.
+            if (value.get('data') or {}).get('answer',{}).get('state')!='wbRu':
+                return {'state':'answer_pending'}
+        return evidence
     _, token = store_credentials(db, store.id)
     if store.provider == 'ozon':
         from .ozon_reviews import seller_reply
+        if state.get('live_canary') is True:
+            comment_id=state.get('comment_id')
+            if not isinstance(comment_id,str) or not comment_id or comment_id!=comment_id.strip():
+                return {'state':'unknown'}  # no accepted ID, no exact readback proof
         evidence = await seller_reply(OzonProvider().headers(store, token), external_id,
                                       expected_text=expected, comment_id=state.get('comment_id'))
         if evidence.get('state') == 'answer_rejected':
@@ -210,7 +256,7 @@ def attempt_state(db, publication, review):
             if item.get('review_id') == review.id), None) if action else None
         if not item or not item.get('text'):
             return {}
-        prepare_attempt(db, publication, review, item)
+        prepare_attempt(db, publication, review, item,live_canary=bool((action.payload or {}).get('live_canary')))
         state = dict(setting(db, key(publication), {}) or {})
         state['attempted_at'] = action.created_at
         state['legacy_identity_unknown'] = True
@@ -300,10 +346,13 @@ async def _reconcile_one(job_id, session_factory):
             db.commit(); return True
         remote_state = evidence.get('state')
         if remote_state in ('published', 'rejected', 'mismatch'):
-            record_outcome(db, publication, review, evidence)
+            applied = record_outcome(db, publication, review, evidence)
+            if applied != remote_state:
+                remote_state=applied
             message = {'published': 'Отправка подтверждена маркетплейсом.',
                 'rejected': 'Маркетплейс отклонил ответ. Текст сохранён, повтор не выполняется.',
-                'mismatch': 'В кабинете обнаружен другой ответ. Сохранённый черновик не изменён.'}[remote_state]
+                'mismatch': 'В кабинете обнаружен другой ответ. Сохранённый черновик не изменён.'}.get(remote_state,
+                    'Ожидаем точного подтверждения отправки от маркетплейса.')
         else:
             # Even a complete empty remote list can be eventually consistent.
             # Continue read-only reconciliation, never reset the reservation.
