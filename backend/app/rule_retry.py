@@ -43,6 +43,10 @@ def verification_failure(error):
     import httpx
     from .batch_processing import transient
     message = str(error)
+    from .review_prompt_facets import ReviewContextTooLarge
+    if isinstance(error, ReviewContextTooLarge):
+        return {'retryable': False, 'failure_code': 'context_limit',
+                'reason': message}
     if message.startswith(('Правила слишком длинные', 'Контекст модели переполнен')):
         return {'retryable': False, 'failure_code': 'context_limit',
                 'reason': 'объём правил превышает контекст модели; сократите повторы или область применения'}

@@ -475,6 +475,40 @@ def semantic_reply_issues(review, product, reply):
     details = review_details(message)
     complaints = set(analysis['complaints'])
     shipment_issues = {'MISSING_PARTS', 'PACKAGING_ISSUE'}
+    # Explicit, unambiguous single praise about a comfortable housing in a
+    # mixed review. Acknowledge this actual feature, not generic thanks. Skip
+    # when another praise is present (owner permits one of the named merits).
+    if analysis['sentiment'] == 'mixed':
+        from .explicit_review_concerns import _clauses, AMBIGUOUS, DENIED
+        praised = r'понравился\s+удобный\s+корпус'
+        parts = _clauses(buyer)
+        matches = [part for part in parts if re.fullmatch(praised, part)]
+        other_praise = any(re.search(r'понрав|удоб|хорош|отлич|прекрас|качествен|красив|рекоменд', part)
+                           for part in parts if part not in matches)
+        if matches and not other_praise and not AMBIGUOUS.search(buyer):
+            ack = (r'\b(?:удоб\w*|эргоном\w*)\b[^.!?;\n]{0,40}\bкорпус\w*\b'
+                   r'|\bкорпус\w*\b[^.!?;\n]{0,40}\b(?:удоб\w*|эргоном\w*)\b')
+            affirmative = r'\b(?:спасибо|благодар\w*|рад\w*|приятно|понрав\w*|отметил\w*|оценил\w*)\b'
+            denial = r'\b(?:не\s+(?:назов\w*|счита\w*|понрав\w*|оценил\w*|отметил\w*)|(?:удоб\w*|эргоном\w*)\s+не)\b'
+            sentences = re.findall(r'[^.!?;\n]+(?:[.!?;\n]+|$)', text)
+            if not any(re.search(ack, part) and re.search(affirmative, part)
+                       and not (AMBIGUOUS.search(part) or DENIED.search(part) or re.search(denial, part))
+                       for part in sentences):
+                issues.append('учесть отмеченное покупателем удобство корпуса')
+
+    # A packaging defect is not evidence that the actual item was damaged in
+    # transit. Do not turn a shortage + packaging report into a causal story.
+    if 'PACKAGING_ISSUE' in complaints and 'DAMAGED_ITEM' not in complaints:
+        if re.search(r'\b(?:могл\w*|может|могут)\s+привести\s+к\s+повреждени\w*\s+(?:самого\s+)?товар\w*\s+при\s+доставк\w*', text):
+            issues.append('не предполагать повреждение товара из-за упаковки без сообщения покупателя')
+
+    # The answer should resolve the receipt issue. Unrelated care advice for
+    # an unspecified product cannot substitute for help with a damaged box or
+    # missing item. Keep legitimate guidance for reported usage questions.
+    if (complaints and complaints <= {'MISSING_PARTS', 'PACKAGING_ISSUE', 'DAMAGED_ITEM', 'WRONG_ITEM', 'DESCRIPTION_MISMATCH'}
+            and not analysis['is_question'] and re.search(
+                r'\bиспользуйте\s+(?:(?:проверенн\w*|специальн\w*)\s+)?средств\w*\s+по\s+уходу\b', text)):
+        issues.append('не добавлять советы по уходу при жалобе только на получение товара')
     if 'NO_RESULT' in complaints and re.search(r'\bне\s+помог(?:ло|ла|ли)?\s+бы\s+только\s+при\s+неправильн\w*\s+применен\w*\b', text):
         issues.append('не перекладывать ответственность на покупателя без подтверждённых обстоятельств применения')
     if 'MISSING_PARTS' in complaints and re.search(r'\b(?:вышлем|дошлем|пришлем|отправим|заменим)\b[^.!?\n]{0,80}\bбесплатно\b|\bбесплатно\s+(?:вышлем|дошлем|пришлем|отправим|заменим)\b', text):

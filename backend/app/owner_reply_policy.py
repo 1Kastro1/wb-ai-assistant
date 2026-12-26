@@ -192,9 +192,22 @@ def apply_signature(reply, rules):
     return body + '\n' + signature if body else signature
 
 
+def review_contact_issues(reply, rules, review=None):
+    """Fixed-text, contextual safety check independent of model approval."""
+    if review is None or (getattr(review, 'marketplace', '') or '').endswith('_question'):
+        return []
+    from .review_context import buyer_message
+    from .reply_text_integrity import buyer_contact_echo, CONTACT_ECHO
+    if buyer_contact_echo(buyer_message(review), reply,
+                          approved_signature=context_constraints(rules, review)['signature'],
+                          public_contact_rules=rules):
+        return [CONTACT_ECHO]
+    return []
+
+
 def local_issues(reply, rules, review=None):
     config = context_constraints(rules, review)
-    issues = []
+    issues = review_contact_issues(reply, rules, review)
     from .reply_identity import normalize_reply_opening
     if review is not None and normalize_reply_opening(reply, review) != reply:
         issues.append('Не использовать неподтверждённое имя покупателя')

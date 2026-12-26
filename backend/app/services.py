@@ -1270,29 +1270,32 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
             except (ValueError, TimeoutError):
                 web_sources = []
                 web_search_failed = True
-        from .model_context import draft_messages
         from .reply_policy import generation_policy
         from .owner_reply_policy import context_constraints
         message = buyer_message(review)
         analysis = analyze_customer_message(message, review.rating)
+        from .review_prompt_facets import response_facets, complete_review_messages, complete_text_review
+        facets = response_facets(review, analysis)
+        require_complete = complete_text_review(review, analysis)
         # The complete message is already a top-level field. Do not send it
         # twice; retain every other analysis field and all verified evidence.
         analysis.pop('buyer_text', None)
         style = context_constraints(memories, review)
-        messages = draft_messages(generation_policy(), {
+        messages = complete_review_messages(generation_policy(), {
             'buyer_message': message, 'internal_analysis': analysis,
             'detected_intent': intent, 'rating': review.rating, 'product': product.name,
             'required_style': {key: style[key] for key in ('greeting','greetings','signature')},
             'previous_draft': initial_draft.text if initial_draft else '',
             'previous_quality_issues': (previous_quality or {}).get('issues', []),
-            'owner_edit_instruction': instruction}, context_memories, facts)
+            'owner_edit_instruction': instruction}, context_memories, facts, facets, require_complete=require_complete)
         best_reply, best_quality = None, {'score': -1, 'issues': []}
-        valid_candidates = []
+        reviewed_candidates = []
+        passing_candidates = []
         attempt_messages = messages
         last_candidate = ''
         model_unavailable = False
         seconds = cpu_request_seconds(messages)
-        if retry_outages and not requested_instruction.strip():
+        if not require_complete and retry_outages and not requested_instruction.strip():
             from .review_autonomy import active as autonomous_active
             if autonomous_active(db, review.marketplace):
                 from .model_context import compact_review_candidate
@@ -1321,16 +1324,21 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
                 last_candidate = seed_candidates[attempt] if attempt < len(seed_candidates) else await skills.run_async(
                     'model_generation', budget.run, lambda: ollama.chat(attempt_messages, timeout_seconds=seconds))
                 checked_candidate = validate_reply(mask_vin(last_candidate))
-                candidate_quality = assess_candidate(review, product, checked_candidate, [*comparison_texts, *valid_candidates], verified_facts)
+                candidate_quality = assess_candidate(review, product, checked_candidate, [*comparison_texts, *passing_candidates], verified_facts)
                 repeated = bool(initial_draft and checked_candidate.strip() == initial_draft.text.strip())
                 if not repeated and (bool(candidate_quality['passed']), candidate_quality['score']) >= (bool(best_quality.get('passed')), best_quality['score']):
                     best_reply, best_quality = checked_candidate, candidate_quality
-                if not repeated and candidate_quality.get('similarity', 0) < 0.86:
-                    valid_candidates.append(checked_candidate)
+                if not repeated and candidate_quality.get('similarity', 0) < 0.86 and checked_candidate not in reviewed_candidates:
+                    reviewed_candidates.append(checked_candidate)
+                if not repeated and candidate_quality['passed']:
+                    # Rejected text is a repair target, not a diversity reference.
+                    # Compare later candidates with saved answers and passing
+                    # variants only; a small valid repair must remain eligible.
+                    passing_candidates.append(checked_candidate)
                 issues = list(candidate_quality['issues'])
                 if repeated:
                     issues.append('написать новый текст, заметно отличающийся от предыдущего черновика')
-                if len(valid_candidates) >= candidate_target and best_quality.get('passed'):
+                if len(passing_candidates) >= candidate_target and best_quality.get('passed'):
                     break
                 if candidate_target > 1 and candidate_quality['passed']:
                     issues.append('создать ещё один самостоятельный вариант, чтобы выбрать лучший')
@@ -1355,16 +1363,19 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
                 ]
         model_seconds = time.monotonic() - model_started
         fallbacks = [formatted(safe_fallback_reply(review, product, generation_revision + offset, verified_facts)) for offset in range(3)]
-        fallback = max(fresh_reply_variants(fallbacks, previous_text),
-            key=lambda value: assess_reply(review, product, value, verified_facts)['score'])
-        fallback_quality = assess_reply(review, product, fallback, verified_facts)
-        candidates_evaluated = len(valid_candidates)
-        if best_reply is None or fallback_quality['score'] > best_quality['score']:
+        fallback, fallback_quality = max(
+            ((value, assess_reply(review, product, value, verified_facts))
+             for value in fresh_reply_variants(fallbacks, previous_text)),
+            key=lambda item: (bool(item[1].get('passed')), item[1]['score']))
+        candidates_evaluated = len(reviewed_candidates)
+        if best_reply is None or (bool(fallback_quality.get('passed')), fallback_quality['score']) > (
+                bool(best_quality.get('passed')), best_quality['score']):
             reply, model = fallback, 'safety-fallback-1.2'
             selection_note = 'Локальная модель не дала более качественный безопасный вариант; выбран контекстный ответ'
         else:
             reply = best_reply
-            selection_note = f'Выбран лучший из {max(1, len(valid_candidates))} безопасных вариантов'
+            selection_note = (f'Выбран лучший из {max(1, len(passing_candidates))} безопасных вариантов'
+                              if best_quality.get('passed') else 'Сохранён вариант, требующий проверки')
         if initial_draft and reply.strip() == initial_draft.text.strip() and not review.text.strip() and review.rating >= 4:
             reply = positive_rating_reply(product, initial_draft.revision + 1)
     try:
@@ -1725,6 +1736,9 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
         if question and (date_issue := publication_issue(db, review, product, draft.text)):
             raise ValueError(date_issue)
         rules = matching_owner_rules(db, product, for_questions=question)
+        from .owner_reply_policy import review_contact_issues
+        if review_contact_issues(draft.text, rules, review):
+            raise ValueError('Ответ содержит контактные данные покупателя; подготовьте исправленный текст')
         from .simple_question_templates import STALE, stale_question_template
         if question and stale_question_template(db, review, draft, product, rules):
             raise ValueError(STALE)
