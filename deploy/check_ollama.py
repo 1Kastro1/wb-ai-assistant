@@ -1,11 +1,12 @@
 """Smoke-test the private Ollama service from inside the backend container."""
 
 import json
+import os
 import urllib.request
 
 
 payload = json.dumps({
-    "model": "qwen3:4b",
+    "model": os.environ.get("OLLAMA_MODEL", "qwen2.5:3b"),
     "prompt": "Ответь одним словом: готово.",
     "stream": False,
     "options": {"num_predict": 12},

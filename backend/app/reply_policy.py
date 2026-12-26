@@ -98,6 +98,27 @@ def faded_scent(text):
 
 
 
+
+def missing_cartridge_receipt(text):
+    """An explicit missing cartridge complaint, not a holder sold separately."""
+    value = ' '.join((text or '').lower().replace('ё', 'е').split())
+    receipt_body = r'\b(?:пришел|пришла|пришло|получил[аи]?|прислали)\s+только\s+корпус\b'
+    missing = r'\bбез\s+(?:(?:арома|ароматическ\w*)\s+)?кар?тридж\w*\b'
+    pattern = receipt_body + r'\s*[,.;:—–-]?\s*' + missing + r'(?!\s*\?)'
+    accepted = pattern + r'[,.;!\s]+(?:по\s+описанию|как\s+заявлено|как\s+и\s+заказал\w*|так\s+и\s+должно\s+быть|так\s+и\s+заказал\w*|все\s+отлично|все\s+хорошо)(?=[.!?;]|$)'
+    # Remove only the receipt explicitly accepted in its own clause.
+    value = re.sub(accepted, '', value)
+    corrected = pattern + r'[,.;!\s]+(?:он|кар?тридж)\s+(?:лежал|был|оказался)\s+(?:отдельно|внутри)\b'
+    value = re.sub(corrected, '', value)
+    return bool(re.search(pattern, value))
+
+
+
+def missing_cartridge_complaint(text):
+    value = ' '.join((text or '').lower().replace('ё', 'е').split())
+    return bool(re.search(r'\b(?:(?:(?:обещанн\w*\s+)?запасн\w*\s+|ароматическ\w*\s+)?кар?тридж\w*\s+не\s+положили|не\s+положили\s+(?:(?:обещанн\w*\s+)?запасн\w*\s+|ароматическ\w*\s+)?кар?тридж\w*)\b[.!;\s]*$', value))
+
+
 def yellow_light_complaint(text):
     value = ' '.join((text or '').lower().replace('ё','е').split())
     if re.search(r'светят?\s+(?:хорошо|отлично)|хорош\w*\s+ламп', value) and not re.search(r'тускл|слишком|не понрав|ожидал|не соответствует|вместо|не бел|желтит', value):
@@ -105,11 +126,22 @@ def yellow_light_complaint(text):
     return bool(re.search(r'свет[^.!?]{0,35}(?:желт|с\s*желта)|(?:желт\w*|с\s*желта)[^.!?]{0,20}свет|\bжелтит\b',value))
 
 
+def weak_scent_positive_preference(text):
+    """An affirmative acceptance of a mild scent, without a separate scent complaint."""
+    value = ' '.join((text or '').lower().replace('ё', 'е').split())
+    pattern = (r'(?<!\w)(?:(?:очень\s+)?слабый\s+(?:аромат|запах)|(?:аромат|запах)\s+(?:очень\s+)?слабый)[,.;!\s]+(?:но\s+)?(?:(?:мне\s+)?(?:нравится|устраивает)|именно\s+такой\s+и\s+хотел\w*)(?=[.!?;]|$)')
+    remaining, removed = re.subn(pattern, '', value)
+    late_complaint = re.search(r'\bслишком\s+слаб\w*|\bбыстро\s+выветр\w*|\b(?:запах|аромат)\s+почти\s+не\s+чувств\w*', remaining)
+    return bool(removed and not faded_scent(remaining) and not subtle_scent_complaint(remaining)
+                and not late_complaint and not any(marker in remaining for marker in COMPLAINT_PATTERNS['WEAK_SCENT']))
+
+
 def subtle_scent_complaint(text):
     value = ' '.join((text or '').lower().replace('ё','е').split())
     if re.search(r'(?:пахн\w*|(?:запах|аромат)\w*)[^.!?;]{0,20}кое[\s-]*как', value):
         return True
-    return bool(re.search(r'(?:пахн\w*|(?:запах|аромат)\w*)\s*(?:совсем\s+|очень\s+|лишь\s+|только\s+)*(?:чуть[\s-]*чуть|еле|едва|слабоват\w*)|слабоват\w*\s+(?:запах|аромат)', value))
+    return bool(re.search(r'(?:пахн\w*|(?:запах|аромат)\w*)\s*(?:совсем\s+|очень\s+|лишь\s+|только\s+)*(?:чуть[\s-]*чуть|еле|едва|слабоват\w*)|слабоват\w*\s+(?:запах|аромат)', value) or re.search(
+        r'\b(?:запах|аромат)\s+(?:очень\s+)?(?:слабый|слабоват\w*|ненасыщенн\w*)\b', value))
 
 
 _COUNT_WORDS = {
@@ -310,10 +342,12 @@ def analyze_customer_message(text, rating=None):
         complaints.append('WEAK_SCENT')
     if re.search(r'упакован\w*\s+(?:отвратительн\w*|плохо|ужасн\w*)|дран\w*\s+пакет', value) and 'PACKAGING_ISSUE' not in complaints:
         complaints.append('PACKAGING_ISSUE')
-    if quantity_shortage(text) and 'MISSING_PARTS' not in complaints:
+    if (quantity_shortage(text) or missing_cartridge_receipt(text) or missing_cartridge_complaint(text)) and 'MISSING_PARTS' not in complaints:
         complaints.append('MISSING_PARTS')
     if yellow_light_complaint(text) and 'DIM_LIGHT' not in complaints:complaints.append('DIM_LIGHT')
-    if (faded_scent(text) or subtle_scent_complaint(text)) and 'WEAK_SCENT' not in complaints:complaints.append('WEAK_SCENT')
+    if weak_scent_positive_preference(text):
+        if 'WEAK_SCENT' in complaints: complaints.remove('WEAK_SCENT')
+    elif (faded_scent(text) or subtle_scent_complaint(text)) and 'WEAK_SCENT' not in complaints:complaints.append('WEAK_SCENT')
     if re.search(r'(?:аромат|запах)[^.!?;]{0,35}так\s+себе|так\s+себе[^.!?;]{0,20}(?:аромат|запах)', value) and 'SCENT_IMPRESSION' not in complaints:
         complaints.append('SCENT_IMPRESSION')
     if re.search(r'(?:пах\w*|запах|аромат)[^.!?;]{0,35}(?:туалетн\w*|освежител\w*\s+(?:для\s+)?туалета)', value) and not re.search(r'\bне\s+(?:как|похож)', value):
@@ -361,9 +395,33 @@ def remove_redundant_clarification(reply, buyer_text):
     return REDUNDANT_CLARIFICATION.sub('', reply) if analyze_customer_message(buyer_text)['complaints'] else reply
 
 
+def acknowledges_no_result(value):
+    """Accept a direct, empathetic acknowledgment, not a denial or blame."""
+    if re.search(r'\b(?:не\s+согласн\w*|сам[аи]?\s+виноват\w*)\b', value):
+        return False
+    return bool(re.search(
+        r'(?:^|[.!?]\s+)(?:нам\s+(?:(?:очень|искренне)\s+)?жаль|(?:мы\s+)?сожалеем|извините),\s*что\s+(?:средство|очиститель)\s+не\s+помог(?:ло|ла|ли)?\s*(?=[.!?]|$)',
+        value))
+
+
+def acknowledges_missing_cartridge(value, analysis):
+    if re.search(r'\b(?:не\s+согласн\w*|сам[аи]?\s+виноват\w*)\b', value):
+        return False
+    empathetic = (r'(?:^|[.!?]\s+)(?:(?:нам\s+)?(?:(?:очень|искренне)\s+)?жаль|(?:мы\s+)?сожалеем|извините),\s*что\s+вы\s+')
+    if missing_cartridge_receipt(analysis['buyer_text']):
+        subject = r'получили\s+корпус\s+без\s+(?:(?:арома|ароматическ\w*)\s+)?кар?тридж\w*'
+    elif missing_cartridge_complaint(analysis['buyer_text']):
+        subject = r'не\s+обнаружили\s+(?:запасн\w*\s+|ароматическ\w*\s+)?кар?тридж\w*'
+    else:
+        return False
+    return bool(re.search(empathetic + subject + r'\s*(?=[.!?]|$)', value))
+
+
 def missing_complaints(analysis, reply):
     value = reply.lower().replace('ё', 'е')
-    return [kind for kind in analysis['complaints'] if not any(x in value for x in TOPIC_WORDS[kind])]
+    return [kind for kind in analysis['complaints'] if not any(x in value for x in TOPIC_WORDS[kind])
+            and not (kind == 'NO_RESULT' and acknowledges_no_result(value))
+            and not (kind == 'MISSING_PARTS' and acknowledges_missing_cartridge(value, analysis))]
 
 
 # Deliberately narrow: only an explicit total for sticks in the same product's
@@ -417,6 +475,10 @@ def semantic_reply_issues(review, product, reply):
     details = review_details(message)
     complaints = set(analysis['complaints'])
     shipment_issues = {'MISSING_PARTS', 'PACKAGING_ISSUE'}
+    if 'NO_RESULT' in complaints and re.search(r'\bне\s+помог(?:ло|ла|ли)?\s+бы\s+только\s+при\s+неправильн\w*\s+применен\w*\b', text):
+        issues.append('не перекладывать ответственность на покупателя без подтверждённых обстоятельств применения')
+    if 'MISSING_PARTS' in complaints and re.search(r'\b(?:вышлем|дошлем|пришлем|отправим|заменим)\b[^.!?\n]{0,80}\bбесплатно\b|\bбесплатно\s+(?:вышлем|дошлем|пришлем|отправим|заменим)\b', text):
+        issues.append('не обещать бесплатную замену или досылку без подтверждения')
     # Apply the same coverage gate at publication as at generation, even
     # for owner-approved bulk drafts with more than one explicit complaint.
     if len(complaints) >= 2 or complaints & shipment_issues:
@@ -587,6 +649,10 @@ def contextual_complaint_reply(analysis, revision=0):
         'SCENT_IMPRESSION': 'впечатление от аромата оказалось неоднозначным',
         'SURFACE_MARKS': 'после обработки остались видны царапины и паутинка',
     }
+    if missing_cartridge_receipt(analysis['buyer_text']):
+        clauses['MISSING_PARTS'] = 'Вы получили корпус без картриджа'
+    elif missing_cartridge_complaint(analysis['buyer_text']):
+        clauses['MISSING_PARTS'] = ('Вы не обнаружили запасной картридж' if re.search(r'\bзапасн\w*\s+кар?тридж\w*\b', analysis['buyer_text'], re.I) else 'Вы не обнаружили картридж')
     details = [clauses[kind] for kind in analysis['complaints']]
     if not details:
         return None

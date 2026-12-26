@@ -25,7 +25,7 @@
 ## Установка и запуск в Windows
 
 1. Установите Python 3.12+, Node.js 22 LTS и [Ollama](https://ollama.com/download/windows). Если проект запускается на этом компьютере через Codex, скрипты также находят его комплектные Python/Node.
-2. В Ollama скачайте модель: `ollama pull qwen3:4b`. Модель уже обнаружена на компьютере при разработке. Смена модели: скопируйте `.env.example` в `.env` и измените `OLLAMA_MODEL`.
+2. В Ollama скачайте модель: `ollama pull qwen2.5:3b`. Смена модели: скопируйте `.env.example` в `.env` и измените `OLLAMA_MODEL`.
 3. Запустите `install.bat`. Он установит зависимости, скачает локальные голосовые модели, соберёт frontend и применит миграции.
 4. Запустите `start.bat`. Откроется [локальное приложение](http://127.0.0.1:3000). При первом входе страница предложит создать пароль владельца длиной от 12 символов. После сохранения пароль хранится только как Argon2-хеш.
 5. Остановка: `stop.bat`. Если зависимости уже установлены, создать первый пароль отдельно можно через `setup.bat`.
@@ -120,7 +120,7 @@ VIN проверяется кодом: 17 символов, исключены I
 
 Создайте ключ Fernet вне OneDrive: `python -c "from cryptography.fernet import Fernet; from pathlib import Path; import os; p=Path(os.environ['LOCALAPPDATA'])/'WBAIAssistant'/'docker.key'; p.parent.mkdir(parents=True,exist_ok=True); p.open('xb').write(Fernet.generate_key())"`. Используйте Python из установленного окружения проекта. Не перезаписывайте существующий ключ. В PowerShell задайте `$env:WB_DOCKER_SECRET_PATH="$env:LOCALAPPDATA\WBAIAssistant\docker.key"`.
 
-Затем: `docker compose build`, `docker compose run --rm backend python -m alembic upgrade head`, `docker compose run --rm backend python -m app.maintenance setup`, `docker compose up -d`, `docker compose exec ollama ollama pull qwen3:4b`. Остановка: `docker compose down` (не добавляйте `-v`, чтобы сохранить данные). Linux-секреты защищаются Fernet с отдельным read-only Docker secret. DPAPI-токены Windows в контейнер не переносятся. Фактическая проверка Docker отмечена отдельно в VERIFICATION.md.
+Затем: `docker compose build`, `docker compose run --rm backend python -m alembic upgrade head`, `docker compose run --rm backend python -m app.maintenance setup`, `docker compose up -d`, `docker compose exec ollama ollama pull qwen2.5:3b`. Остановка: `docker compose down` (не добавляйте `-v`, чтобы сохранить данные). Linux-секреты защищаются Fernet с отдельным read-only Docker secret. DPAPI-токены Windows в контейнер не переносятся. Фактическая проверка Docker отмечена отдельно в VERIFICATION.md.
 
 ### Проверка и автоматическая публикация
 

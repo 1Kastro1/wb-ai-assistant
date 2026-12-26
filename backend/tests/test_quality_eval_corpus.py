@@ -10,5 +10,10 @@ evaluate = runpy.run_path(str(ROOT / 'provider.py'))['evaluate']
 
 @pytest.mark.parametrize('case',CASES,ids=[case['description'] for case in CASES])
 def test_synthetic_quality_gate(case):
-    result=evaluate(case['vars'])
-    assert result['status']==case['vars']['expected'], result
+    inputs = case['vars']
+    result = evaluate(inputs)
+    assert result['status'] == inputs['expected'], result
+    for issue in inputs.get('expected_issues', []):
+        assert issue in result['issues'], result
+    for key, value in inputs.get('expected_details', {}).items():
+        assert result.get('details', {}).get(key) == value, result
