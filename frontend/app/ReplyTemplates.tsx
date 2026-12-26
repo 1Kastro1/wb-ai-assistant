@@ -16,6 +16,7 @@ type Template = {
 };
 type Options = {brands:string[];categories:string[]};
 type TemplatePage = {items:Template[];total:number;filters?:Options};
+type EditorialCatalog = {items:{id:string;title:string;scope:string;body:string}[];enabled:boolean;test_only:true;publication_allowed:false};
 type IntegrityReport = {checked_at?:string;templates_checked:number;contexts_checked:number;quarantined_contexts:number;fully_quarantined_templates:number;items:{id:string;text:string;checked:number;quarantined:number;active:number;reasons:Record<string,number>}[];manual_issues:{id:string;text:string;reasons:string[]}[];similar_families:{name:string;variants:number}[];repaired_builtin_templates:{id:string;before:string;after:string}[]};
 
 function NewTemplate({onCancel,onSaved}:{onCancel:()=>void;onSaved:()=>void}){
@@ -79,6 +80,8 @@ export default function ReplyTemplates(){
  const [reload,setReload]=useState(0);
  const [integrity,setIntegrity]=useState<IntegrityReport|null>(null);
  useEffect(()=>{let active=true;api('/review-library/template-integrity').then(data=>{if(active)setIntegrity(data)}).catch(()=>{});return()=>{active=false}},[reload]);
+ const [editorial,setEditorial]=useState<EditorialCatalog|null>(null);
+ useEffect(()=>{let active=true;api('/review-library/editorial-templates').then(data=>{if(active)setEditorial(data)}).catch(()=>{if(active)setEditorial(null)});return()=>{active=false}},[reload]);
  const [editor,setEditor]=useState<{id:string;text:string;revision:number;complaint?:string}|null>(null);
  const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState('');
  useEffect(()=>{
@@ -115,6 +118,16 @@ export default function ReplyTemplates(){
     <button className="primary" type="button" disabled={creating||editor!==null} onClick={()=>{setFeedback('');setCreating(true)}}>Новый шаблон</button>
    </div>
   </div>
+  {editorial&&<details className="card">
+   <summary>Согласованные шаблоны для похожих отзывов · {editorial.items.length}</summary>
+   <p className="muted">{editorial.enabled?'Используются в тестовом режиме.':'Сохранены; тестовый подбор сейчас выключен.'} Для каждого нового отзыва проверяются факты и правила магазина. Отправка и обучение отключены.</p>
+   <p className="muted">Приветствие и подпись добавляются из действующих правил магазина. Это условные сценарии, а не готовые ответы для любого товара.</p>
+   <div className="template-list">{editorial.items.map(item=><article className="template-card" key={item.id}>
+    <header className="template-card-head"><strong>{item.title}</strong><span>Согласован владельцем</span></header>
+    <p className="muted">{item.scope}</p>
+    <p className="library-answer template-text">{item.body}</p>
+   </article>)}</div>
+  </details>}
   {integrity?.checked_at&&<details className="card">
    <summary>Аудит библиотеки · исключено контекстов {integrity.quarantined_contexts.toLocaleString('ru-RU')}</summary>
    <p>Проверено текстов: {integrity.templates_checked.toLocaleString('ru-RU')}, контекстов: {integrity.contexts_checked.toLocaleString('ru-RU')}. Полностью исключено шаблонов: {integrity.fully_quarantined_templates.toLocaleString('ru-RU')}.</p>

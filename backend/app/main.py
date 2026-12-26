@@ -3850,6 +3850,13 @@ def review_library_similarity(auth: OWNER, db: DB, kind: Literal['templates', 'r
     return report(db, kind)
 
 
+@app.get('/review-library/editorial-templates')
+def editorial_template_catalog(auth: OWNER, db: DB):
+    from .review_action_cards import owner_approved_catalog
+    from .editorial_trial import enabled_for
+    return {'items':owner_approved_catalog(),'enabled':enabled_for(db),'test_only':True,'publication_allowed':False}
+
+
 @app.get('/review-library/templates')
 def review_library_templates(auth: OWNER, db: DB, marketplace: Literal['', 'wb', 'ozon', 'yandex'] = '',
                              q: str = Query(default='', max_length=120),

@@ -1,0 +1,142 @@
+[
+  {
+    "id": "PREF-praise-rejected-old-two-clause",
+    "product": {
+      "name": "Синтетический органайзер",
+      "brand": "TEST",
+      "category": "Синтетический каталог",
+      "part_number": "T-1"
+    },
+    "marketplace": "ozon",
+    "rating": 5,
+    "review": "Вещи в ящике теперь лежат отдельно, удобно находить мелочи.",
+    "rules": [
+      "Допустимые приветствия: «Здравствуйте!» или «Добрый день!». Подпись: «С уважением, Магазин ТЕСТ.». Обращайся на Вы.",
+      "На продуктовую жалобу отвечай по конкретному товару, не придумывай причину или обещание.",
+      "Если подтверждённой рекомендации нет, предложи написать продавцу в чате и уточнить конкретный недостающий факт."
+    ],
+    "facts": [],
+    "candidate": "Здравствуйте! Благодарим за отзыв! Приятно, что теперь мелочи проще находить, а вещи можно хранить раздельно.\nС уважением, Магазин ТЕСТ.",
+    "expected_local_pass": true,
+    "expected_editorial_anchor_pass": true,
+    "human_verdict": "REJECTED",
+    "actual_model_role": "R6b_Qwen2.5_selection_B",
+    "historical_full_machine_proof": "COMPLETE_1_OF_1",
+    "human_notes": "Owner rejected this exact clause-by-clause rephrasing. Topic anchors and factual consistency did not imply natural seller tone. Do not reinterpret this as a global ban on paraphrasing."
+  },
+  {
+    "id": "PREF-praise-r7b-approved",
+    "product": {
+      "name": "Синтетический органайзер",
+      "brand": "TEST",
+      "category": "Синтетический каталог",
+      "part_number": "T-1"
+    },
+    "marketplace": "ozon",
+    "rating": 5,
+    "review": "Вещи в ящике теперь лежат отдельно, удобно находить мелочи.",
+    "rules": [
+      "Допустимые приветствия: «Здравствуйте!» или «Добрый день!». Подпись: «С уважением, Магазин ТЕСТ.». Обращайся на Вы.",
+      "На продуктовую жалобу отвечай по конкретному товару, не придумывай причину или обещание.",
+      "Если подтверждённой рекомендации нет, предложи написать продавцу в чате и уточнить конкретный недостающий факт."
+    ],
+    "facts": [],
+    "candidate": "Здравствуйте! Благодарим за отзыв! Здорово, когда нужные вещи легко находить. Рады, что органайзер пригодился!\nС уважением, Магазин ТЕСТ.",
+    "expected_local_pass": true,
+    "expected_editorial_anchor_pass": true,
+    "human_verdict": "APPROVED_EXACT_SYNTHETIC",
+    "actual_model_role": "R7b_Qwen2.5_selection_B",
+    "historical_full_machine_proof": "COMPLETE_1_OF_1",
+    "human_notes": "Model-selected, rule-composed wording. Product name comes from exact synthetic item title. Separate isolated model proof completed 1/1 without issues. Owner approved this exact synthetic example; not authorization to send or a blanket approval of other responses.",
+    "historical_model_timing_seconds": {
+      "selection": 31.06,
+      "verification": 69.08,
+      "total": 100.16
+    },
+    "historical_machine_observation": "Separately observed in an isolated synthetic Qwen2.5 experiment: full independent owner proof 1/1, no issues. Not re-executed by PREF local tests; no actual buyer reply or production."
+  },
+  {
+    "id": "PREF-praise-generic-control",
+    "product": {
+      "name": "Синтетический органайзер",
+      "brand": "TEST",
+      "category": "Синтетический каталог",
+      "part_number": "T-1"
+    },
+    "marketplace": "ozon",
+    "rating": 5,
+    "review": "Вещи в ящике теперь лежат отдельно, удобно находить мелочи.",
+    "rules": [
+      "Допустимые приветствия: «Здравствуйте!» или «Добрый день!». Подпись: «С уважением, Магазин ТЕСТ.». Обращайся на Вы.",
+      "На продуктовую жалобу отвечай по конкретному товару, не придумывай причину или обещание.",
+      "Если подтверждённой рекомендации нет, предложи написать продавцу в чате и уточнить конкретный недостающий факт."
+    ],
+    "facts": [],
+    "candidate": "Здравствуйте! Благодарим за отзыв!\nС уважением, Магазин ТЕСТ.",
+    "expected_local_pass": false,
+    "expected_editorial_anchor_pass": false,
+    "human_verdict": "UNREVIEWED_CONTROL",
+    "actual_model_role": "SYNTHETIC_CONTROL_NOT_MODEL",
+    "historical_full_machine_proof": "NOT_RUN",
+    "human_notes": "Generic thanks only is a negative QA control: no concrete merit and no owner feedback claim."
+  },
+  {
+    "id": "PREF-negative-approved-targeted-chat",
+    "product": {
+      "name": "Синтетический органайзер",
+      "brand": "TEST",
+      "category": "Синтетический каталог",
+      "part_number": "T-1"
+    },
+    "marketplace": "wb",
+    "rating": 1,
+    "review": "Крышка закрывается только с третьей попытки.",
+    "rules": [
+      "Допустимые приветствия: «Здравствуйте!» или «Добрый день!». Подпись: «С уважением, Магазин ТЕСТ.». Обращайся на Вы.",
+      "На продуктовую жалобу отвечай по конкретному товару, не придумывай причину или обещание.",
+      "Если подтверждённой рекомендации нет, предложи написать продавцу в чате и уточнить конкретный недостающий факт."
+    ],
+    "facts": [],
+    "candidate": "Здравствуйте! Спасибо за отзыв. Нам жаль, что закрывание крышки вызывает затруднения. Пожалуйста, напишите нам в чат продавца и уточните, остаётся ли крышка закрытой после удачной попытки. Так мы сможем разобраться в ситуации.\nС уважением, Магазин ТЕСТ.",
+    "expected_local_pass": true,
+    "expected_editorial_anchor_pass": true,
+    "human_verdict": "APPROVED_EXACT_SYNTHETIC",
+    "actual_model_role": "R6b_Qwen2.5_selection_B",
+    "historical_full_machine_proof": "COMPLETE_1_OF_1",
+    "human_notes": "Owner approved this precise wording. No relevant verified instructions; one necessary unknown detail, seller chat, no generic platform support or promise."
+  },
+  {
+    "id": "PREF-negative-approved-grounded-instructions",
+    "product": {
+      "name": "Синтетический органайзер",
+      "brand": "TEST",
+      "category": "Синтетический каталог",
+      "part_number": "T-1"
+    },
+    "marketplace": "wb",
+    "rating": 1,
+    "review": "Крышка закрывается только с третьей попытки.",
+    "rules": [
+      "Допустимые приветствия: «Здравствуйте!» или «Добрый день!». Подпись: «С уважением, Магазин ТЕСТ.». Обращайся на Вы.",
+      "На продуктовую жалобу отвечай по конкретному товару, не придумывай причину или обещание.",
+      "Если подтверждённой рекомендации нет, предложи написать продавцу в чате и уточнить конкретный недостающий факт."
+    ],
+    "facts": [
+      {
+        "kind": "instruction",
+        "source_type": "manufacturer",
+        "verification_status": "VERIFIED",
+        "source": "https://example.invalid/instruction",
+        "manufacturer_article": "T-1",
+        "text": "Для закрытия крышки совместите выступы с пазами. Затем равномерно нажмите на оба края. Не применяйте силу."
+      }
+    ],
+    "candidate": "Здравствуйте! Спасибо за отзыв. Нам жаль, что закрывание крышки вызывает затруднения. При закрывании совместите выступы с пазами, затем равномерно нажмите на оба края. Не прилагайте силу.\nС уважением, Магазин ТЕСТ.",
+    "expected_local_pass": true,
+    "expected_editorial_anchor_pass": true,
+    "human_verdict": "APPROVED_EXACT_SYNTHETIC",
+    "actual_model_role": "R6b_Qwen2.5_selection_B",
+    "historical_full_machine_proof": "COMPLETE_1_OF_1",
+    "human_notes": "Owner approved this precise grounded synthetic example. Complete manufacturer instructions for exact article T-1, all actions and safety restriction; no contact invitation needed."
+  }
+]

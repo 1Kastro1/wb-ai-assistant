@@ -47,7 +47,9 @@ def test_praise_keeps_both_real_benefits_without_invented_cells_or_help(scope):
     assert plan and plan['action_type']=='praise'
     for key in ('A','B'):
         answer=cards.render_choice({'choice':key},plan,r,PRODUCT,RULES,[])
-        assert 'мелочи' in answer and 'вещи' in answer
+        assert 'органайзер' in answer and 'нужные вещи' in answer
+        assert 'ящик' not in answer and 'мелоч' not in answer
+        assert 'лежат отдельно' not in answer and 'проще находить' not in answer and 'хранить раздельно' not in answer
         assert 'ячейк' not in answer and 'обращ' not in answer
         assert r.text.rstrip('.') not in answer
         assert services.assess_reply(r,PRODUCT,answer,[])['passed']
@@ -134,3 +136,91 @@ def test_actual_r5b_synthetic_free_form_failures_cannot_be_substituted_for_actio
     plan['candidates']['A']=bad
     with pytest.raises(ValueError):
         cards.render_choice({'choice':'A'},plan,r,PRODUCT,RULES,facts)
+
+
+def test_catalog_only_exposes_approved_b_wording_without_synthetic_data(scope):
+    entries=cards.owner_approved_catalog()
+    r=review('Крышка закрывается только с третьей попытки.')
+    praise=review('Вещи в ящике теперь лежат отдельно, удобно находить мелочи.',5,'ozon')
+    for item,context,facts in zip(entries,[r,r,praise],[[FACT],[],[]],strict=True):
+        plan=cards.prepare(context,PRODUCT,RULES,facts)
+        assert plan['candidates']['B']=='Здравствуйте! '+item['body']+'\nС уважением, Магазин ТЕСТ.'
+        assert 'ТЕСТ' not in str(item) and 'T-1' not in str(item) and 'example.invalid' not in str(item)
+    assert len(entries)==3
+
+
+def test_owner_catalog_is_read_only_and_not_manual_library(client):
+    from sqlalchemy import select
+    from app.db import VerifiedReplyText,VerifiedReplyContext
+    path='/review-library/editorial-templates'
+    with Session() as db:
+        before_texts=set(db.scalars(select(VerifiedReplyText.id)))
+        before_contexts=set(db.scalars(select(VerifiedReplyContext.id)))
+    result=client.get(path)
+    assert result.status_code==200
+    data=result.json()
+    assert len(data['items'])==3 and data['test_only'] and not data['enabled'] and not data['publication_allowed']
+    assert client.post(path,json={'items':[]}).status_code==405
+    with Session() as db:
+        assert set(db.scalars(select(VerifiedReplyText.id)))==before_texts
+        assert set(db.scalars(select(VerifiedReplyContext.id)))==before_contexts
+        set_setting(db,'test_mode',True);set_setting(db,'editorial_action_cards_enabled',True);db.commit()
+    assert client.get(path).json()['enabled'] is True
+    # Even a stale stored opt-in must not display enabled in live mode.
+    with Session() as db:
+        set_setting(db,'test_mode',False);db.commit()
+    live=client.get(path).json()
+    assert live['enabled'] is False and live['test_only'] is True and live['publication_allowed'] is False
+    assert len(live['items'])==3
+    client.cookies.clear()
+    assert client.get(path).status_code in (401,403)
+
+
+def test_catalog_owner_route_sql_read_only_and_authenticated_manager_forbidden(client,monkeypatch):
+    from app.db import engine,User,Setting,VerifiedReplyText,VerifiedReplyContext,Action,Publication
+    from sqlalchemy import event,select,func
+    from app import main
+    path='/review-library/editorial-templates'
+    async def forbidden(*args,**kwargs):pytest.fail('catalog must never contact provider')
+    monkeypatch.setattr('app.integrations.guard.request',forbidden)
+    tables=(Setting,VerifiedReplyText,VerifiedReplyContext,Action,Publication)
+    def counts(db):
+        return {model.__tablename__:db.scalar(select(func.count()).select_from(model)) for model in tables}
+    with Session() as db:
+        before=counts(db)
+    sql=[]
+    def capture(conn,cursor,statement,parameters,context,executemany):
+        sql.append(statement.lstrip().split()[0].upper())
+    event.listen(engine,'before_cursor_execute',capture)
+    try:
+        response=client.get(path)
+    finally:
+        event.remove(engine,'before_cursor_execute',capture)
+    assert response.status_code==200 and response.headers['cache-control']=='no-store'
+    assert sql and set(sql)<= {'SELECT','PRAGMA'},sql
+    assert response.json()['publication_allowed'] is False
+    for method in ('POST','PATCH','DELETE'):
+        assert client.request(method,path,json={}).status_code==405
+    with Session() as db:
+        assert counts(db)==before
+        user=db.scalar(select(User).where(User.role=='owner'))
+        user.role='member';user.permissions=['wb:operate'];db.commit()
+    assert client.get(path).status_code==403
+
+
+def test_catalog_scope_does_not_make_approved_b_generic(scope):
+    from types import SimpleNamespace
+    entries={item['id']:item for item in cards.owner_approved_catalog()}
+    denied=review('Крышка закрывается только с третьей попытки. Ручка тоже шатается.')
+    assert cards.prepare(denied,PRODUCT,RULES,[]) is None
+    r=review('Крышка закрывается только с третьей попытки.')
+    wrong={**FACT,'manufacturer_article':'OTHER-ARTICLE'}
+    assert cards.prepare(r,PRODUCT,RULES,[wrong]) is None
+    known=review('Крышка закрывается только с третьей попытки и остаётся закрытой.')
+    assert cards.prepare(known,PRODUCT,RULES,[]) is None
+    plan=cards.prepare(r,PRODUCT,RULES,[])
+    assert plan['candidates']['B']=='Здравствуйте! '+entries['closure-difficult-seller-chat-b']['body']+'\nС уважением, Магазин ТЕСТ.'
+    pr=review('Вещи в ящике теперь лежат отдельно, удобно находить мелочи.',5,'ozon')
+    nonorganizer=SimpleNamespace(name='Синтетический шкаф',brand='TEST',category='Тест',part_number='T-1')
+    other=cards.prepare(pr,nonorganizer,RULES,[])
+    assert not other or all(entries['organizer-storage-praise-b']['body'] not in x for x in other['candidates'].values())
