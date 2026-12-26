@@ -354,7 +354,10 @@ def test_similar_shared_wordings_keep_one_card_and_their_own_proofs(client):
             near = next(item for item in data['items'] if item['id'] == text_id(first))
             assert near['contexts'] == 3 and near['marketplaces'] == ['wb', 'ozon']
             review.marketplace = market
-            assert shared_candidate(db, review, product, [], lambda text: {'passed': text in (first, second)})
+            # Library grouping/visibility is retained, but a same-name
+            # product without an exact article or current facts cannot reuse
+            # the ungrounded assertion about warranty documentation.
+            assert shared_candidate(db, review, product, [], lambda text: {'passed': text in (first, second)}) is None
         sources = list(db.scalars(select(VerifiedReplyContext).where(VerifiedReplyContext.kind=='shared_candidate')))
         assert len(sources) == 3
 

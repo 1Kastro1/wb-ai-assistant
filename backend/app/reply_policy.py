@@ -460,7 +460,7 @@ def semantic_reply_issues(review, product, reply):
     from .product_guidance import is_cleaner, positive_detail, untested_review
     from .review_context import buyer_message, review_details
     from .rule_execution import scent_praise
-    from .template_suitability import matches_review_tone, POSITIVE_MISMATCH
+    from .template_suitability import matches_review_tone, POSITIVE_MISMATCH, NEGATIVE_RATING_MISMATCH, RATING_NEGATIVE
     message = buyer_message(review)
     analysis = analyze_customer_message(message, review.rating)
     text = reply.lower().replace('ё', 'е')
@@ -471,7 +471,7 @@ def semantic_reply_issues(review, product, reply):
     from .explicit_review_concerns import issues as explicit_concern_issues
     issues.extend(explicit_concern_issues(review, analysis, reply))
     if not matches_review_tone(review, reply, analysis):
-        issues.append(POSITIVE_MISMATCH)
+        issues.append(NEGATIVE_RATING_MISMATCH if not message.strip() and review.rating>=4 and RATING_NEGATIVE.search(reply) else POSITIVE_MISMATCH)
     details = review_details(message)
     complaints = set(analysis['complaints'])
     shipment_issues = {'MISSING_PARTS', 'PACKAGING_ISSUE'}

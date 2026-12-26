@@ -10,7 +10,7 @@ POSITIVE_ONLY = re.compile(
     r'|пусть [^.!?\n]{1,60}(?:радует|будет вам полезн)'
     r'|(?:рады|приятно)[^.!?\n]{0,30}(?:довольн\w* (?:покупкой|товаром)|'
     r'(?:покупка|товар|аромат|запах)[^.!?\n]{0,20}(?:понравил\w*|оставил\w* хорошее впечатление)'
-    r'|вам понравил\w*|вам все понравил\w*|результат порадовал)',
+    r'|вам понравил\w*|вам все понравил\w*|результат порадовал|товар\w*[^.!?\n]{0,20}(?:пригодил\w*|оказал\w* полезн\w*))',
     re.I,
 )
 ADDRESSES_PROBLEM = re.compile(r'\b(?:жаль|сожале\w*|извин\w*|сочувству\w*|приносим извинения)\b', re.I)
@@ -32,5 +32,12 @@ def allows_positive_reply(review, analysis=None):
             and not analysis['is_question'] and not analysis['buyer_asks_about_money'])
 
 
+NEGATIVE_RATING_MISMATCH = 'Нельзя извиняться за неподтверждённую жалобу в положительной оценке без текста.'
+RATING_NEGATIVE = re.compile(r'\b(?:жаль|сожале\w*|извин\w*|не\s+оправдал\w*|не\s+устроил\w*|не\s+хватил\w*|разочар\w*)\b',re.I)
+
+
 def matches_review_tone(review, answer, analysis=None):
+    # No buyer text means no basis to invent a complaint on a 4–5★ rating.
+    if not buyer_message(review).strip() and review.rating>=4 and RATING_NEGATIVE.search(answer):
+        return False
     return not positive_only(answer) or allows_positive_reply(review, analysis)

@@ -13,6 +13,7 @@ import unicodedata
 from sqlalchemy import select
 from .db import Setting
 from .template_suitability import matches_review_tone
+from .template_candidate_safety import uncertain_complaint,grounded_candidate,matching_source_observation,product_claims,exact_product_identity,same_name_generic,complete_trigger_matches
 from .reply_text_integrity import text_issues, fact_issues, technical_claims, reusable_context_issues
 
 BUCKET_LIMIT = 64
@@ -138,11 +139,13 @@ def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
             if scenario := item.get('scenario'):
                 if warranty_cases(message, product) != {scenario}:
                     continue
-            elif item.get('complaint') and not matches_complaint(message, item['complaint']):
+            elif item.get('complaint') and not complete_trigger_matches(review,item['complaint'],positive=item['category']=='Положительный отзыв'):
                 continue
-            if item.get('complaint') and analyze_customer_message(message, review.rating)['buyer_asks_about_money']:
+            if (item.get('complaint') or item.get('scenario') or item.get('category') not in ('Оценка без текста','Вопрос в отзыве','Первые впечатления','Положительный отзыв')) and uncertain_complaint(review):
                 continue
             reply = item['text']
+            if not grounded_candidate(reply,product,facts,review=review,rules=rules):
+                continue
             if not text_issues(reply) and not reusable_context_issues(review, reply) and not fact_issues(reply, facts, product) and matches_review_tone(review, reply) and not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
                 return reply
     edited_ids = [key for key, item in edits.items() if not item.get('manual')]
@@ -159,6 +162,8 @@ def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
                  .order_by(VerifiedReplyContext.verified_at.desc(), VerifiedReplyContext.id))
         for template_id in db.scalars(query):
             reply = edits[template_id]['text']
+            if not grounded_candidate(reply,product,facts,review=review,rules=rules):
+                continue
             if not text_issues(reply) and not reusable_context_issues(review, reply) and not fact_issues(reply, facts, product) and matches_review_tone(review, reply) and not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
                 return reply
     return None
@@ -190,11 +195,15 @@ def similar_candidate(db, review, product, rules, facts, assess, *, previous='')
     from .verified_reply_library import variants
     from .local_similarity import rank_candidates
     candidates = variants(db,key,'candidate') + _variants((row.value or {}).get(key) if row else None, db)
+    from .db import Review
+    from .rule_execution import complete_verdict
     for item in rank_candidates(db, review, candidates):
         verdict, answer = item.get('verdict') or {}, item.get('answer', '')
+        source=db.get(Review,item.get('source')) if item.get('source') else None
+        if uncertain_complaint(review) or not matching_source_observation(source,review,answer,facts) or not grounded_candidate(answer,product,facts,review=review,rules=rules):
+            continue
         if (not verdict.get('library_quarantine') and not text_issues(answer) and not reusable_context_issues(review, answer) and not fact_issues(answer, facts, product) and (item.get('durable') or time.time()-float(item.get('at',0)) <= MAX_AGE) and not same_answer(answer, previous)
-                and verdict.get('checked') is True and verdict.get('passed') is True
-                and not verdict.get('technical_error') and matches_review_tone(review, answer) and assess(answer)['passed']):
+                and complete_verdict(verdict) and matches_review_tone(review, answer) and assess(answer)['passed']):
             return answer
     return None
 
@@ -233,6 +242,7 @@ def shared_candidate(db, review, product, rules, assess, *, previous=''):
     from .owner_reply_policy import apply_local_preferences, apply_signature, local_issues
     from .safety import validate_reply
     from .verified_reply_library import EDITS_KEY, library_aliases, variants
+    from .rule_execution import complete_verdict
 
     key = shared_review_key(review, product)
     if not key:
@@ -244,8 +254,7 @@ def shared_candidate(db, review, product, rules, assess, *, previous=''):
     aliases = library_aliases(db, edits)
     for item in candidates:
         verdict = item['verdict']
-        if (verdict.get('checked') is not True or verdict.get('passed') is not True
-                or verdict.get('technical_error') or verdict.get('issues')):
+        if not complete_verdict(verdict):
             continue
         template_id = item['template_id']
         edit = edits.get(aliases.get(template_id, template_id), {})
@@ -263,10 +272,12 @@ def shared_candidate(db, review, product, rules, assess, *, previous=''):
             answer = validate_reply(apply_signature(answer, rules))
         except ValueError:
             continue
-        if technical_claims(answer):
-            from .services import review_verified_facts
-            if fact_issues(answer, review_verified_facts(db, review, product, rules), product):
-                continue
+        if not exact_product_identity(product) and not same_name_generic(answer,rules,review):
+            continue
+        from .services import review_verified_facts
+        current_facts=review_verified_facts(db,review,product,rules)
+        if fact_issues(answer,current_facts,product) or not grounded_candidate(answer,product,current_facts,shared=True,review=review,rules=rules):
+            continue
         if not text_issues(answer) and not reusable_context_issues(review, answer) and matches_review_tone(review, answer) and not same_answer(answer, previous) and not local_issues(answer, rules, review) and assess(answer)['passed']:
             return answer
     return None

@@ -38,6 +38,9 @@ def _clauses(message):
 
 
 def warranty_cases(message, product):
+    from .template_candidate_safety import uncertain_message
+    if uncertain_message(message) or len([clause for clause in _clauses(message) if clause.strip()])!=1:
+        return set()
     if not product or not re.search(r'\b(?:аккумулятор(?:ы|а|ов)?|акб|стартерн\w*\s+батаре\w*)\b',
                                     f'{product.category or ""} {product.name or ""}', re.I):
         return set()
@@ -57,8 +60,14 @@ def warranty_cases(message, product):
         modifier = rf'(?:{place}|там|вообще|совсем|был\w*|так\s+и)\s+'
         after = re.sub(rf'^(?:{modifier}){{1,3}}', '', after)
         before = re.sub(rf'\s+{place}$', '', before)
+        # Match the entire assertion around the warranty document. A nearby
+        # token inside speculation, negation, or another event does not qualify.
+        prefix=rf'(?:{place}|у\s+(?:аккумулятора|меня)|в\s+товаре)'
         for key, pattern in (('missing', _MISSING), ('blank', _BLANK)):
-            if re.match(rf'(?:{pattern})\b', after) or re.search(rf'(?<!\w)(?:{pattern})$', before):
+            suffix=rf'(?:\s+{place})?'
+            if (not before or re.fullmatch(prefix,before)) and re.fullmatch(rf'(?:{pattern}){suffix}',after):
+                cases.add(key)
+            elif (not after or re.fullmatch(place,after)) and re.fullmatch(rf'(?:{prefix}\s+)?(?:{pattern})',before):
                 cases.add(key)
     return cases
 
