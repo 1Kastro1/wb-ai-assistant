@@ -17,6 +17,7 @@ from uuid import uuid4
 
 STATE_SETTING_NAME = 'live-canary-approval-v1'
 SOURCE = 'live_canary_source_v1'
+UI_SCOPE = 'wb_negative'
 MODE = 'I_EXPLICITLY_AUTHORIZE_SINGLE_LIVE_CANARY'
 DENIED = 'Пробная отправка не разрешена для этого точного ответа.'
 MARKETS = {'wb': True, 'ozon': True, 'yandex': False}
@@ -240,7 +241,33 @@ def exact_proof(db,review,draft,cfg,*,reserved_id=None):
                 'publication_authorization','publication_authorized_by')}),
             'release':cfg['release'],'config':fingerprint(cfg)}
 
-def arm(db,actor_id,review_id,draft_id,revision,text_sha256,cfg):
+def ui_scope_current(db,state,review,*,lock=False):
+    # The optional narrow owner UI scope is not a new authorization path.
+    # General existing canary callers retain their exact prior semantics.
+    if state.get('ui_scope') is None:
+        return True
+    from .db import StoreProfile, Setting, setting
+    from sqlalchemy import select
+    actor=state.get('actor_id')
+    store_id=state.get('ui_store')
+    if state.get('ui_scope')!=UI_SCOPE or not actor or not store_id or not review:
+        return False
+    # No fallback to a global/default store. Lock this exact owner-specific
+    # row through every authorization commit, especially final egress. Normal
+    # store activation updates the same row, so it serializes or earlier
+    # rotation is observed. NOWAIT is fail-closed under a concurrent writer.
+    statement=select(Setting).where(Setting.key=='active_store:'+actor)
+    if lock:statement=statement.with_for_update(nowait=True)
+    row=db.scalar(statement.execution_options(populate_existing=True))
+    if not row or not isinstance(row.value,str):return False
+    active=row.value
+    store=db.get(StoreProfile,store_id)
+    return bool(active==store_id==review.wb_account_id and store and store.provider=='wb'
+        and review.marketplace=='wb' and type(review.rating) is int and 1<=review.rating<=3
+        and (setting(db,'automation_schedule',{}) or {}).get('publication_enabled') is False)
+
+
+def arm(db,actor_id,review_id,draft_id,revision,text_sha256,cfg,*,ui_scope=None,ui_store=None):
     from .db import Review,Draft,Action,set_setting,setting
     from .config import REAL_PUBLISH
     from sqlalchemy import select
@@ -254,21 +281,24 @@ def arm(db,actor_id,review_id,draft_id,revision,text_sha256,cfg):
     if (not review or not draft or draft.review_id!=review.id or draft.revision!=revision
             or digest(draft.text)!=text_sha256 or review.status!='draft_ready'):
         raise ValueError(DENIED)
+    scope={'ui_scope':ui_scope,'ui_store':ui_store} if ui_scope is not None else {}
+    if not ui_scope_current(db,{'actor_id':actor_id,**scope},review,lock=True):
+        raise ValueError(DENIED)
     binding=exact_proof(db,review,draft,cfg)
     if eligibility_reason(db,review,draft,setting(db,'automation_schedule',{})):
         raise ValueError(DENIED)
     aid=str(uuid4())
     item={'review_id':review.id,'draft_id':draft.id,'revision':draft.revision,'text':draft.text,
           'rating':review.rating,'manual':False,'kind':'review'}
-    action=Action(id=aid,kind='publish',payload={'items':[item],'excluded':[],'test_mode':False,'live_canary':True})
+    action=Action(id=aid,kind='publish',payload={'items':[item],'excluded':[],'test_mode':False,'live_canary':True,**({'ui_scope':ui_scope} if scope else {})})
     db.add(action); review.status='pending_confirmation'
-    set_setting(db,STATE_SETTING_NAME,{'status':'armed','action_id':aid,'actor_id':actor_id,'binding':binding,
+    set_setting(db,STATE_SETTING_NAME,{'status':'armed','action_id':aid,'actor_id':actor_id,'binding':binding,**scope,
                       'expires_at':(datetime.now(timezone.utc)+timedelta(minutes=15)).isoformat()})
     db.commit()
     return {'action_id':aid,'status':'armed','test_mode':True,'one_write_only':True}
 
 def begin_confirm(db,actor_id,action,cfg,scheduled_job_id,bulk_approval):
-    from .db import setting
+    from .db import Review, setting
     from .config import REAL_PUBLISH
     # Mode lock precedes review/draft locks. Existing Action lock is held;
     # arm creates a fresh Action, so it never waits on the confirmed Action.
@@ -278,13 +308,15 @@ def begin_confirm(db,actor_id,action,cfg,scheduled_job_id,bulk_approval):
             or action.kind!='publish' or state.get('action_id')!=action.id or utc(state.get('expires_at'))<=datetime.now(timezone.utc)
             or scheduled_job_id or bulk_approval or action.payload.get('scheduled_job_id') or action.payload.get('bulk_parent')
             or action.payload.get('live_canary') is not True or action.payload.get('test_mode') is not False
-            or len(action.payload.get('items') or [])!=1):
+            or len(action.payload.get('items') or [])!=1
+            or action.payload.get('ui_scope')!=state.get('ui_scope')
+            or not ui_scope_current(db,state,db.get(Review,(state.get('binding') or {}).get('review_id')) if state.get('ui_scope') else None,lock=True)):
         raise ValueError(DENIED)
     return state
 
 def consume(db,state,review,draft,cfg,publication):
     from .db import set_setting
-    if review.status!='pending_confirmation' or exact_proof(db,review,draft,cfg)!=state.get('binding'):
+    if review.status!='pending_confirmation' or not ui_scope_current(db,state,review,lock=True) or exact_proof(db,review,draft,cfg)!=state.get('binding'):
         raise ValueError(DENIED)
     set_setting(db,STATE_SETTING_NAME,{**state,'status':'consumed','publication_id':publication.id,'egress_used':False,
                       'consumed_at':datetime.now(timezone.utc).isoformat()})
@@ -356,7 +388,8 @@ def _authorize_egress(db,provider,operation,body,*,token=None,headers=None,param
             or attempt.get('draft_id')!=b.get('draft_id') or attempt.get('action_id')!=action.id
             or not isinstance(attempt.get('text'),str) or digest(attempt['text'])!=b.get('text_sha256')):
         raise ValueError(DENIED)
-    if exact_proof(db,review,draft,config(),reserved_id=pub.id)!=b:
+    if (action.payload.get('ui_scope')!=state.get('ui_scope') or not ui_scope_current(db,state,review,lock=True)
+            or exact_proof(db,review,draft,config(),reserved_id=pub.id)!=b):
         raise ValueError(DENIED)
     # Bind the actual outbound credentials, not just the store's database ID.
     from .integrations import wb_token,store_credentials,ozon
@@ -382,7 +415,7 @@ def write_used(db,action_id,publication_id):
                 and state.get('status')=='consumed' and state.get('egress_used') is True)
 
 def readback_binding(db,actor_id,action_id,ack):
-    from .db import Publication,setting
+    from .db import Publication,Review,setting
     from .publication_reconciliation import key
     state=locked_state(db)
     pub=db.get(Publication,state.get('publication_id'),populate_existing=True)
@@ -391,6 +424,7 @@ def readback_binding(db,actor_id,action_id,ack):
     if (ack is not True or not owner_ok(db,actor_id) or state.get('actor_id')!=actor_id
             or state.get('action_id')!=action_id or state.get('status')!='consumed' or state.get('egress_used') is not True
             or not pub or pub.status!='published' or not pub.confirmed_at
+            or not ui_scope_current(db,state,db.get(Review,pub.review_id) if state.get('ui_scope') else None,lock=True)
             or attempt.get('live_canary') is not True or attempt.get('outcome')!='published' or attempt.get('action_id')!=action_id
             or attempt.get('identity')!=b.get('identity') or attempt.get('external_id')!=b.get('external_id')
             or not isinstance(attempt.get('text'),str) or digest(attempt['text'])!=b.get('text_sha256')):
