@@ -39,7 +39,8 @@ def record_evidence(quality, review, product, rules, facts, answer):
     from .review_fact_modality import issues as receipt_modality_issues
     from .lid_contact_guard import issues as lid_contact_issues
     from .fitment_review_template import issues as fitment_review_issues
-    if defects:=lid_contact_issues(review,product,facts,answer)+fitment_review_issues(review,product,facts,answer):
+    from .owner_positive_observation import issues as reviewed_praise_issues
+    if defects:=lid_contact_issues(review,product,facts,answer)+fitment_review_issues(review,product,facts,answer)+reviewed_praise_issues(review,product,answer,facts):
         quality.pop('delivery_evidence_key',None)
         quality['passed']=False
         quality['issues']=list(dict.fromkeys([*(quality.get('issues') or []),*defects]))
@@ -66,6 +67,8 @@ def delivery_issue(review, product, draft, rules, facts, schedule):
     from .lid_contact_guard import issues as lid_contact_issues
     from .fitment_review_template import publication_issue
     if issue:=publication_issue(review,product,draft,rules,facts):return issue
+    from .owner_positive_observation import publication_issue as reviewed_praise_issue
+    if issue:=reviewed_praise_issue(review,product,draft,rules,facts):return issue
     if receipt_modality_issues(review,draft.text) or lid_contact_issues(review,product,facts,draft.text):
         return CONTENT_STALE
     if not delivery_checks_enabled(schedule, review.marketplace):
