@@ -1,7 +1,7 @@
 """Cooperative, durable scheduling. Never discard a job to let another run."""
 import time
 from datetime import datetime, timezone, timedelta
-from sqlalchemy import String, select, func, case, cast, or_, and_
+from sqlalchemy import Numeric, String, select, func, case, cast, or_, and_
 from sqlalchemy.orm import aliased
 from .db import Account, Draft, GenerationClaim, Job, Publication, Review, StoreProfile
 
@@ -77,31 +77,96 @@ def reserve_fresh_text_check(db, statement, baseline, current, due_at, account_i
     if db.scalar(direct_waiting.limit(1)):
         return None
     served = Job.result['last_served_at'].as_string()
+    peer = aliased(Job)
+    peer_served = peer.result['last_served_at'].as_string()
+    history = select(peer.id).where(targeted_background(peer),
+        peer.cancel_requested == False, peer.status != 'cancelled')
+    if account_ids is not None:
+        history = history.where(peer.result['account_id'].as_string().in_(account_ids))
     # The normal dispatcher records last_served_at when a slice finishes,
     # including a completed job. A long model call cannot consume the next
     # reserved turn immediately; all ordinary lanes retain that interval.
-    recently_served = select(Job.id).where(targeted_background(Job),
-        Job.cancel_requested == False, Job.status != 'cancelled',
-        served >= (current-timedelta(seconds=60)).isoformat())
-    if account_ids is not None:
-        recently_served = recently_served.where(Job.result['account_id'].as_string().in_(account_ids))
+    recently_served = history.where(peer_served >= (current-timedelta(seconds=60)).isoformat())
     if db.scalar(recently_served.limit(1)):
         return None
-    # Age the original queued request once. Partial groups can progress in
-    # subsequent turns without resetting their five-minute waiting period.
-    # This additional lane is limited to newly queued requests in the same
-    # existing seven-day receipt window. The ordinary old-target lane and its
-    # existing recent-receipt preference are deliberately left unchanged.
+    # Age the original queued request once. Keep the existing seven-day
+    # exact-target eligibility and cheap jobs-only precheck.
     candidates = statement.where(targeted_background(Job),
         Job.created_at >= (current-timedelta(days=7)).isoformat(),
         Job.created_at < (current-timedelta(minutes=5)).isoformat())
-    # The cheap jobs-only existence test shares the exact queued, due, scope,
-    # age and target predicates with the full selection. If no such job exists,
-    # there is no reason to join any saved review/draft data.
     if not db.scalar(candidates.with_only_columns(Job.id).limit(1)):
         return None
-    return db.scalar(candidates.where(recent_review_target(Job,current,due_at,fresh_text_proof=True))
-        .order_by(func.coalesce(served,Job.created_at),Job.priority,Job.created_at,Job.id).limit(1))
+    # The former oldest-served order gave hundreds of week-old drafts their
+    # first group before any current proof could finish (groups expire in 24h).
+    # Alternate newest-day and older eligible cohorts using the durable service
+    # timestamp, including completed targets; never reset either queue.
+    newest_cutoff = (current-timedelta(days=1)).isoformat()
+    latest = history.with_only_columns(peer.created_at.label('created'),
+        peer_served.label('served'),peer.result['retry_draft_id'].as_string().label('draft_id')) \
+        .where(peer_served >= newest_cutoff).order_by(peer_served.desc(),peer.id).limit(1).subquery()
+    last = db.execute(select(latest.c.created,latest.c.served,Review.created_at,Review.received_at)
+        .select_from(latest).outerjoin(Draft,Draft.id==latest.c.draft_id)
+        .outerjoin(Review,Review.id==Draft.review_id)).first()
+    prefer_newest = not newest_at_service(last)
+    newest = and_(Job.created_at >= newest_cutoff,
+        select(Draft.id).join(Review, Review.id==Draft.review_id).where(
+            Draft.id==Job.result['retry_draft_id'].as_string(),
+            or_(Review.created_at.between(newest_cutoff,current.isoformat()),
+                Review.received_at.between(newest_cutoff,current.isoformat())))
+        .correlate(Job).exists())
+    continuing = progressing_proof(db, Job, due_at)
+    # A proof gets its next group before opening another, but only while it
+    # has durable unexpired groups and its recorded progress keeps pace with
+    # its attempts. Cap accelerated turns at ten; a stalled or malformed
+    # proof falls back to ordinary rotation, never loses its existing job.
+    rank = case((continuing,0),(func.coalesce(served,'')=='',1),else_=2)
+    return db.scalar(candidates.where(recent_review_target(Job,current,due_at,fresh_text_proof=True),
+        ~recently_served.correlate(None).exists(),~direct_waiting.correlate(None).exists())
+        .order_by(case((newest==prefer_newest,0),else_=1),rank,
+            case((continuing,served),else_='').desc(),
+            case((newest & (rank==1),Job.created_at),else_='').desc(),
+            func.coalesce(served,Job.created_at),Job.priority,Job.created_at,Job.id).limit(1))
+
+
+def newest_at_service(row):
+    if not row:
+        return False
+    created, served, *receipts = row
+    try:
+        served_at=datetime.fromisoformat(served)
+        cutoff=(served_at-timedelta(days=1)).isoformat()
+    except (ValueError,TypeError):
+        return False
+    # Queue/receipt timestamps are stored as ISO text. Use precisely the same
+    # lexical window as selection, at service time, not Python's offset-aware
+    # ordering of raw provider dates. The app records received_at in UTC; a
+    # malformed creation date must not suppress a valid independent receipt.
+    return (isinstance(created,str) and cutoff <= created <= served and any(
+        isinstance(value,str) and cutoff <= value <= served for value in receipts))
+
+
+def progressing_proof(db, job, due_at):
+    progress = Draft.quality['owner_rules']['group_progress']
+    expires = progress['expires_at']
+    completed = progress['completed']
+    # Guard the SQL casts/array length against legacy malformed JSON. These
+    # expressions influence order only; the verifier independently checks the
+    # exact input/partition, actual group indices and the current proof.
+    if db.get_bind().dialect.name == 'postgresql':
+        # JSONB permits numeric magnitudes beyond FLOAT. Numeric preserves
+        # that range so a malformed expiry cannot abort the whole selector.
+        expiry_value=cast(expires.as_string(),Numeric)
+        valid_expiry = case((func.jsonb_typeof(expires)=='number',
+            expiry_value.between(cast(due_at,Numeric),cast(due_at+86460,Numeric)) & (expiry_value>cast(due_at,Numeric))),else_=False)
+        count = case((func.jsonb_typeof(completed)=='array',func.jsonb_array_length(completed)),else_=0)
+    else:
+        valid_expiry = case((func.json_type(Draft.quality,'$.owner_rules.group_progress.expires_at').in_(('integer','real')),
+            expires.as_float().between(due_at,due_at+86460) & (expires.as_float()>due_at)),else_=False)
+        count = case((func.json_type(Draft.quality,'$.owner_rules.group_progress.completed')=='array',
+            func.json_array_length(Draft.quality,'$.owner_rules.group_progress.completed')),else_=0)
+    return and_(job.attempts.between(1,9),select(Draft.id).where(
+        Draft.id==job.result['retry_draft_id'].as_string(),cast(progress['version'].as_string(),String)=='1',
+        valid_expiry,count>=job.attempts).correlate(job).exists())
 
 
 def targeted_background(job):

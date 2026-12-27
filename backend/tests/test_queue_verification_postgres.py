@@ -315,6 +315,109 @@ class QueueVerificationPostgres(unittest.TestCase):
         finally:
             engine.dispose()
 
+    def test_dense_completion_and_progress_guards_postgres(self):
+        from test_fresh_text_proof_lane import (assert_dense_fresh_completion, assert_progress_preference_guards,
+            assert_service_time_rollover)
+        engine=self.engine()
+        try:
+            for run in (assert_dense_fresh_completion,assert_progress_preference_guards,assert_service_time_rollover):
+                with engine.connect() as connection:
+                    transaction=connection.begin()
+                    try:
+                        schema='completion_'+uuid4().hex
+                        connection.exec_driver_sql('CREATE SCHEMA '+schema)
+                        connection.exec_driver_sql('SET LOCAL search_path TO '+schema)
+                        connection.exec_driver_sql("SET LOCAL statement_timeout = '180s'")
+                        Base.metadata.create_all(connection,checkfirst=False)
+                        with sessionmaker(bind=connection,join_transaction_mode='create_savepoint')() as db:
+                            if run is assert_dense_fresh_completion:
+                                run(db,unrelated=174000)
+                            else:
+                                run(db)
+                    finally:
+                        transaction.rollback()
+        finally:
+            engine.dispose()
+
+    def test_reserved_completion_rechecks_after_concurrent_precheck_postgres(self):
+        """Two committed sessions; no stale promotion or fresh-turn bypass."""
+        import time
+        from unittest.mock import patch
+        from sqlalchemy import func
+        from app import queue_policy
+        from app.db import GenerationClaim
+        from test_recent_targeted_queue import populate
+        from test_fresh_text_proof_lane import pending,saturated
+        # A real commit is required for the second session to see the writer.
+        # Do not let those committed jobs leak into public.jobs: queue ordering
+        # deliberately consults global handoff/direct/cooldown markers.
+        admin=self.engine();schema='race_completion_'+uuid4().hex;engine=None
+        try:
+            with admin.begin() as connection:
+                connection.exec_driver_sql('CREATE SCHEMA '+schema)
+            engine=create_engine(admin.url,connect_args={'options':'-csearch_path='+schema})
+            Base.metadata.create_all(engine,checkfirst=False)
+            factory=sessionmaker(engine)
+            with factory() as setup:
+                current,store,_,(job,review,draft),target=populate(setup,prefix='race-completion-'+uuid4().hex,count=0)
+                gen,minion=saturated(setup,current,store);pending(draft)
+                job_id,review_id,draft_id,minion_id=job.id,review.id,draft.id,minion.id
+                setup.commit()
+            due_at=time.time()
+            statement=select(Job).where(Job.status=='queued',Job.cancel_requested==False,
+                func.coalesce(Job.result['retry_at'].as_float(),0)<=due_at,
+                Job.result['account_id'].as_string()==store)
+            for change in ('revision','claim','backoff','direct','cooldown'):
+                with factory() as selector,factory() as writer:
+                    baseline=selector.get(Job,minion_id);original=selector.scalar;fired=[]
+                    def after_precheck(query,*args,**kwargs):
+                        value=original(query,*args,**kwargs)
+                        if value==job_id and not fired:
+                            fired.append(change)
+                            j=writer.get(Job,job_id)
+                            if change=='revision':writer.get(Draft,draft_id).revision+=1
+                            elif change=='claim':writer.add(GenerationClaim(review_id=review_id,token='synthetic-race',expires_at=due_at+90))
+                            elif change=='backoff':j.result={**j.result,'retry_at':due_at+90}
+                            elif change=='direct':writer.add(Job(id=store+'direct',kind='single_draft',result={'account_id':'foreign'}))
+                            elif change=='cooldown':j.result={**j.result,'last_served_at':current.isoformat()}
+                            writer.commit()
+                        return value
+                    with patch.object(selector,'scalar',side_effect=after_precheck):
+                        self.assertIsNone(queue_policy.reserve_fresh_text_check(selector,statement,baseline,current,due_at,[store]),change)
+                    self.assertEqual(fired,[change]);selector.rollback()
+                    j=writer.get(Job,job_id)
+                    if change=='revision':writer.get(Draft,draft_id).revision-=1
+                    elif change=='claim':writer.delete(writer.get(GenerationClaim,review_id))
+                    elif change=='backoff':j.result={**j.result,'retry_at':0}
+                    elif change=='direct':writer.delete(writer.get(Job,store+'direct'))
+                    elif change=='cooldown':j.result={k:v for k,v in j.result.items() if k!='last_served_at'}
+                    writer.commit()
+                    self.assertEqual(queue_policy.reserve_fresh_text_check(selector,statement,baseline,current,due_at,[store]).id,job_id)
+                    self.assertEqual(selector.get(Job,job_id).attempts,0)
+                    selector.rollback()
+            # Negative precheck may miss concurrent arrival; no stale result
+            # is promoted. The next invocation sees the now-due exact job.
+            with factory() as selector,factory() as writer:
+                j=writer.get(Job,job_id);j.result={**j.result,'retry_at':due_at+90};writer.commit()
+                baseline=selector.get(Job,minion_id);original=selector.scalar;calls=[]
+                def after_negative(query,*args,**kwargs):
+                    value=original(query,*args,**kwargs);calls.append(value)
+                    if len(calls)==3:
+                        j=writer.get(Job,job_id);j.result={**j.result,'retry_at':0};writer.commit()
+                    return value
+                with patch.object(selector,'scalar',side_effect=after_negative):
+                    self.assertIsNone(queue_policy.reserve_fresh_text_check(selector,statement,baseline,current,due_at,[store]))
+                self.assertEqual(calls,[None,None,None])
+                self.assertEqual(queue_policy.reserve_fresh_text_check(selector,statement,baseline,current,due_at,[store]).id,job_id)
+        finally:
+            if engine is not None:
+                engine.dispose()
+            try:
+                with admin.begin() as connection:
+                    connection.exec_driver_sql('DROP SCHEMA IF EXISTS '+schema+' CASCADE')
+            finally:
+                admin.dispose()
+
     def test_retirement_keeps_current_checks_and_explicit_requests(self):
         engine = self.engine()
         try:
