@@ -466,7 +466,8 @@ def test_template_body_is_shared_across_contexts_and_legacy_duplicates_compact(c
                 {'answer':'  '+answer+'  ','at':time.time(),'verdict':d.quality['owner_rules']}]}}))
         db.flush();result=compact_library(db);db.commit()
         bodies=list(db.scalars(select(VerifiedReplyText.text)))
-        defaults = [entry[2] for entry in BATTERY_WARRANTY.values()]
+        from app.fitment_review_template import GENERIC
+        defaults = [entry[2] for entry in BATTERY_WARRANTY.values()] + [GENERIC]
         assert sorted(bodies) == sorted([answer, *defaults])
         assert result['unique_templates'] == 1 + len(defaults)
         assert not list(db.scalars(select(Setting).where(Setting.key.startswith('verified-replies:'))))

@@ -2298,7 +2298,7 @@ from .verified_instructions import attach_verified_instructions
 class Fact(Payload):
     text: str = Field(min_length=2, max_length=2000)
     source: str = Field(min_length=2, max_length=1000)
-    kind: str = Field(default='instruction', pattern='^(instruction|restriction|faq|feature)$')
+    kind: str = Field(default='instruction', pattern='^(instruction|restriction|faq|feature|product_type)$')
 
 
 class OfficialDomain(Payload):
@@ -2340,6 +2340,14 @@ def product_fact(pid: str, body: Fact, auth: OWNER, db: DB):
     product = db.get(Product, pid)
     if not product_owned(db,store,product):
         raise HTTPException(404)
+    if body.kind == 'product_type':
+        from .fitment_review_template import persist_owner_type, SOURCE
+        if body.source != SOURCE:
+            raise ValueError('Требуется подтверждение типа владельцем.')
+        product = db.scalar(select(Product).where(Product.id==pid).with_for_update().execution_options(populate_existing=True))
+        persist_owner_type(db,product,store,body.text,auth['user_id'])
+        db.commit()
+        return public(product)
     if body.source != 'Карточка товара' and not official_source(db, product, body.source):
         raise ValueError('Источник должен быть карточкой товара или страницей на подтверждённом домене производителя')
     product.facts = product.facts + [{**body.model_dump(), 'verified_at': now(), 'verification_status': 'VERIFIED'}]
@@ -2406,13 +2414,15 @@ def product_fact_delete(pid: str, fact_index: int, auth: MARKET_OPERATOR, db: DB
     store_id = active_store(db, auth)
     store = db.get(StoreProfile, store_id)
     can_operate_store(auth, store)
-    product = db.get(Product, pid)
+    product = db.scalar(select(Product).where(Product.id==pid).with_for_update().execution_options(populate_existing=True))
     if not product_owned(db,store,product):
         raise HTTPException(404, 'Товар не найден')
     facts = list(product.facts or [])
     if fact_index < 0 or fact_index >= len(facts):
         raise HTTPException(404, 'Факт не найден')
     removed = facts.pop(fact_index)
+    from .fitment_review_template import revoke_owner_type
+    revoke_owner_type(db,removed)
     product.facts = facts
     db.commit()
     return {'removed': removed, 'facts': facts}
