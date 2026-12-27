@@ -58,7 +58,7 @@ def mock_generation(monkeypatch, facts, *, partial=False):
     return choices
 
 @pytest.mark.parametrize('text,rating,market,facts,action',[(LID,1,'wb',[],'seller_clarification'),
-    (LID,1,'wb',[FACT],'verified_instruction'),(PRAISE,5,'ozon',[],'praise')])
+    (PRAISE,5,'ozon',[],'praise')])
 def test_app_generation_exact_card_full_proof_is_preview_only(monkeypatch,text,rating,market,facts,action):
     choices=mock_generation(monkeypatch,facts)
     with Session() as db:
@@ -75,7 +75,7 @@ def test_app_generation_exact_card_full_proof_is_preview_only(monkeypatch,text,r
         assert d.quality['timing']['route']=='rules'
         source=marker['owner_reviewed_preview']
         assert source['kind']=='owner_reviewed_card_preview_v1' and source['text_sha256']==hashlib.sha256(d.text.encode()).hexdigest()
-        assert source['catalog_id'] in {'closure-difficult-instruction-b','closure-difficult-seller-chat-b','organizer-storage-praise-b'}
+        assert source['catalog_id'] in {'closure-difficult-seller-chat-b','organizer-storage-praise-b'}
         with trial.scope(db,r):
             assert trial.exact_card(db,d,r,p,RULES,facts)
         assert not db.scalar(select(VerifiedReplyContext)) and not db.scalar(select(Publication))
@@ -225,3 +225,81 @@ def test_owner_reviewed_b_rejects_generic_praise_and_marker_tamper(monkeypatch):
             assert trial.draft_trial(d)
     # No production source metadata can be granted by this preview route.
     assert 'live_canary_source_v1' not in d.quality
+
+
+def test_instruction_candidate_is_never_designated_owner_reviewed(monkeypatch):
+    from app.review_action_cards import owner_reviewed_b_plan, prepare as prepare_card
+    mock_generation(monkeypatch,[FACT])
+    async def checker(value,r,p,rules,facts,*a,**kw):
+        return value,proof(r,p,rules,facts,value)
+    monkeypatch.setattr(services,'enforce_owner_rules',checker)
+    with Session() as db:
+        p,r=populate(db)
+        with trial.scope(db,r):
+            assert owner_reviewed_b_plan(r,p,RULES,[FACT]) is None
+            assert prepare_card(r,p,RULES,[FACT])['action_type']=='verified_instruction'
+        # The existing generator may use its verified product guidance or
+        # ordinary model; neither establishes owner editorial approval.
+        reply= ('Здравствуйте! Спасибо за отзыв. Нам жаль, что закрывание крышки вызывает затруднения. '
+                'При закрывании совместите выступы с пазами, затем равномерно нажмите на оба края. '
+                'Не прилагайте силу.\nС уважением, Магазин ТЕСТ.')
+        monkeypatch.setattr(services.ollama,'reply_variants',AsyncMock(return_value=[reply]))
+        asyncio.run(services.generate_draft(db,r.id,skip_existing=True))
+        d=db.scalar(select(Draft))
+        assert trial.draft_trial(d) and d.quality[trial.MARKER]['kind']=='preview'
+        assert 'owner_reviewed_preview' not in d.quality[trial.MARKER]
+        assert not d.quality['passed'] and not d.quality.get('delivery_evidence_key')
+        assert r.status=='manual_review' and not r.is_answered
+        assert not db.scalar(select(VerifiedReplyContext)) and not db.scalar(select(Publication))
+
+
+@pytest.mark.parametrize('facts',[[],[FACT]])
+def test_historical_owner_card_provenance_never_requalifies(monkeypatch,facts):
+    """The genuine prior catalog/scaffold markers cannot become current proof."""
+    from app.review_action_cards import approved_variants
+    from app.owner_reply_policy import context_constraints
+    from app.learned_reply_templates import remember_template
+    mock_generation(monkeypatch,facts)
+    prefix='Спасибо за отзыв. Нам жаль, что закрывание крышки вызывает затруднения. '
+    if facts:
+        entry={'id':'closure-difficult-instruction-b','title':'Трудно закрыть крышку — подтверждённая инструкция',
+            'scope':'Только при совпадении всей жалобы и полной проверенной инструкции производителя для точного артикула товара. Если подтверждения нет, этот текст не используется.',
+            'body':prefix+'При закрывании совместите выступы с пазами, затем равномерно нажмите на оба края. Не прилагайте силу.'}
+    else:
+        entry={'id':'closure-difficult-seller-chat-b','title':'Трудно закрыть крышку — уточнение у продавца',
+            'scope':'Только когда подтверждённой рекомендации нет, и покупатель ещё не сообщил, остаётся ли крышка закрытой после успешной попытки.',
+            'body':prefix+'Пожалуйста, напишите нам в чат продавца и уточните, остаётся ли крышка закрытой после удачной попытки. Так мы сможем разобраться в ситуации.'}
+    def digest(value):
+        return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,default=str).encode()).hexdigest()
+    with Session() as db:
+        p,r=populate(db)
+        with trial.scope(db,r):
+            old=approved_variants(r,p,RULES,facts)
+            assert old
+            if not facts:
+                a,b=old['candidates']['A'],old['candidates']['B']
+                old['candidates']={'A':b,'B':a}
+            style=context_constraints(RULES,r)
+            assert old['candidates']['B']==style['greeting']+' '+entry['body']+'\n'+style['signature']
+            old['scaffold']['input_sha256']=digest([
+                {k:verification_key(answer,r,p,RULES,facts) for k,answer in old['candidates'].items()},
+                r.sections or {},style,old['candidates']])
+            answer=old['candidates']['B']
+            old['owner_reviewed_preview']={'kind':'owner_reviewed_card_preview_v1','catalog_id':entry['id'],
+                'catalog_sha256':digest(entry),'scaffold_sha256':digest(old['scaffold']),
+                'text_sha256':hashlib.sha256(answer.encode()).hexdigest()}
+            marker=trial.marker(r,p,RULES,facts,answer,old,'B')
+            marker['status']='machine_checked'
+            d=Draft(id='legacy',review_id=r.id,text=answer,original=answer,model='editorial-test-owner-reviewed-card-v1',
+                quality={'passed':True,trial.MARKER:marker,'owner_rules':proof(r,p,RULES,facts,answer)})
+            db.add(d);db.commit()
+            assert trial.draft_trial(d)
+            assert not trial.exact_card(db,d,r,p,RULES,facts)
+            assert not remember_template(db,r,p,RULES,facts,d)
+        assert not asyncio.run(trial.recheck(db,r,d))
+        db.refresh(d)
+        assert d.quality[trial.MARKER]['status']=='stale_or_disabled' and not d.quality['passed']
+        assert d.text==answer and trial.draft_trial(d)
+        assert not db.scalar(select(VerifiedReplyContext)) and not db.scalar(select(Action)) and not db.scalar(select(Publication))
+        with pytest.raises(ValueError):
+            services.propose_publish(db,[r.id])

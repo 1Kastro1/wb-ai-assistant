@@ -26,18 +26,16 @@ SYSTEM=('Выбери более естественный из двух гото
 
 # These precise B bodies were accepted by the owner on separate synthetic
 # examples. Approval is of wording and scenario, never delivery evidence.
-OWNER_APPROVED_CLOSURE_INSTRUCTION='При закрывании совместите выступы с пазами, затем равномерно нажмите на оба края. Не прилагайте силу.'
+VERIFIED_CLOSURE_INSTRUCTION='При закрывании совместите выступы с пазами, затем равномерно нажмите на оба края. Не прилагайте силу.'
 OWNER_APPROVED_CLOSURE_CHAT='Пожалуйста, напишите нам в чат продавца и уточните, остаётся ли крышка закрытой после удачной попытки. Так мы сможем разобраться в ситуации.'
-OWNER_APPROVED_CLOSURE_PREFIX='Спасибо за отзыв. Нам жаль, что закрывание крышки вызывает затруднения. '
+OWNER_APPROVED_CLOSURE_PREFIX='Спасибо, что сообщили. Приносим извинения за неудобство при закрывании крышки. '
+CLOSURE_ALTERNATE_PREFIX='Спасибо за отзыв. Нам жаль, что закрывание крышки вызывает затруднения. '
 OWNER_APPROVED_ORGANIZER_PRAISE='Благодарим за отзыв! Здорово, когда нужные вещи легко находить. Рады, что органайзер пригодился!'
 
 
 def owner_approved_catalog():
     """Display metadata only; never inserted into broad learned/manual library."""
     return [
-        {'id':'closure-difficult-instruction-b','title':'Трудно закрыть крышку — подтверждённая инструкция',
-         'scope':'Только при совпадении всей жалобы и полной проверенной инструкции производителя для точного артикула товара. Если подтверждения нет, этот текст не используется.',
-         'body':OWNER_APPROVED_CLOSURE_PREFIX+OWNER_APPROVED_CLOSURE_INSTRUCTION},
         {'id':'closure-difficult-seller-chat-b','title':'Трудно закрыть крышку — уточнение у продавца',
          'scope':'Только когда подтверждённой рекомендации нет, и покупатель ещё не сообщил, остаётся ли крышка закрытой после успешной попытки.',
          'body':OWNER_APPROVED_CLOSURE_PREFIX+OWNER_APPROVED_CLOSURE_CHAT},
@@ -98,7 +96,7 @@ def closure_instruction_card(records):
                 return None
         if found!=required:
             return None
-    return OWNER_APPROVED_CLOSURE_INSTRUCTION
+    return VERIFIED_CLOSURE_INSTRUCTION
 
 def approved_variants(review,product,rules,facts):
     if not enabled():
@@ -128,10 +126,11 @@ def approved_variants(review,product,rules,facts):
                 return None
             action=OWNER_APPROVED_CLOSURE_CHAT
             action_type='seller_clarification'
-        bodies=[
-            'Спасибо, что сообщили. Приносим извинения за неудобство при закрывании крышки. '+action,
-            OWNER_APPROVED_CLOSURE_PREFIX+action,
-        ]
+        # Keep the separately machine-tested instruction variants available
+        # to the experimental chooser, not as owner-approved wording. The
+        # approved seller-chat body is exactly the owner's selected wording.
+        prefixes=(CLOSURE_ALTERNATE_PREFIX,OWNER_APPROVED_CLOSURE_PREFIX) if action_type=='seller_clarification' else (OWNER_APPROVED_CLOSURE_PREFIX,CLOSURE_ALTERNATE_PREFIX)
+        bodies=[prefix+action for prefix in prefixes]
     else:
         action_type='praise'
         # Acknowledge the practical benefit as a whole, not a clause-by-
@@ -186,8 +185,7 @@ def owner_reviewed_b_plan(review,product,rules,facts):
     plan=approved_variants(review,product,rules,facts)
     if not plan:
         return None
-    ids={('closure_difficult','verified_instruction'):'closure-difficult-instruction-b',
-         ('closure_difficult','seller_clarification'):'closure-difficult-seller-chat-b',
+    ids={('closure_difficult','seller_clarification'):'closure-difficult-seller-chat-b',
          ('separate_storage_easier_find','praise'):'organizer-storage-praise-b'}
     catalog_id=ids.get((plan['issue'],plan['action_type']))
     if not catalog_id:

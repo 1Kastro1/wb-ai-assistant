@@ -142,11 +142,11 @@ def test_catalog_only_exposes_approved_b_wording_without_synthetic_data(scope):
     entries=cards.owner_approved_catalog()
     r=review('Крышка закрывается только с третьей попытки.')
     praise=review('Вещи в ящике теперь лежат отдельно, удобно находить мелочи.',5,'ozon')
-    for item,context,facts in zip(entries,[r,r,praise],[[FACT],[],[]],strict=True):
+    for item,context,facts in zip(entries,[r,praise],[[],[]],strict=True):
         plan=cards.prepare(context,PRODUCT,RULES,facts)
         assert plan['candidates']['B']=='Здравствуйте! '+item['body']+'\nС уважением, Магазин ТЕСТ.'
         assert 'ТЕСТ' not in str(item) and 'T-1' not in str(item) and 'example.invalid' not in str(item)
-    assert len(entries)==3
+    assert len(entries)==2
 
 
 def test_owner_catalog_is_read_only_and_not_manual_library(client):
@@ -159,7 +159,7 @@ def test_owner_catalog_is_read_only_and_not_manual_library(client):
     result=client.get(path)
     assert result.status_code==200
     data=result.json()
-    assert len(data['items'])==3 and data['test_only'] and not data['enabled'] and not data['publication_allowed']
+    assert len(data['items'])==2 and data['test_only'] and not data['enabled'] and not data['publication_allowed']
     assert client.post(path,json={'items':[]}).status_code==405
     with Session() as db:
         assert set(db.scalars(select(VerifiedReplyText.id)))==before_texts
@@ -171,7 +171,7 @@ def test_owner_catalog_is_read_only_and_not_manual_library(client):
         set_setting(db,'test_mode',False);db.commit()
     live=client.get(path).json()
     assert live['enabled'] is False and live['test_only'] is True and live['publication_allowed'] is False
-    assert len(live['items'])==3
+    assert len(live['items'])==2
     client.cookies.clear()
     assert client.get(path).status_code in (401,403)
 
@@ -224,3 +224,21 @@ def test_catalog_scope_does_not_make_approved_b_generic(scope):
     nonorganizer=SimpleNamespace(name='Синтетический шкаф',brand='TEST',category='Тест',part_number='T-1')
     other=cards.prepare(pr,nonorganizer,RULES,[])
     assert not other or all(entries['organizer-storage-praise-b']['body'] not in x for x in other['candidates'].values())
+
+
+def test_exact_owner_reviewed_full_strings_and_instruction_not_designated(scope):
+    expected_chat=('Здравствуйте! Спасибо, что сообщили. Приносим извинения за неудобство при закрывании крышки. '
+                   'Пожалуйста, напишите нам в чат продавца и уточните, остаётся ли крышка закрытой после удачной попытки. '
+                   'Так мы сможем разобраться в ситуации.\nС уважением, Магазин ТЕСТ.')
+    expected_praise=('Здравствуйте! Благодарим за отзыв! Здорово, когда нужные вещи легко находить. '
+                     'Рады, что органайзер пригодился!\nС уважением, Магазин ТЕСТ.')
+    lid=review('Крышка закрывается только с третьей попытки.')
+    praise=review('Вещи в ящике теперь лежат отдельно, удобно находить мелочи.',5,'ozon')
+    for r,expected,catalog_id in [(lid,expected_chat,'closure-difficult-seller-chat-b'),
+                                 (praise,expected_praise,'organizer-storage-praise-b')]:
+        plan=cards.owner_reviewed_b_plan(r,PRODUCT,RULES,[])
+        assert plan['candidates']['B']==expected
+        assert plan['owner_reviewed_preview']['catalog_id']==catalog_id
+    assert {item['id'] for item in cards.owner_approved_catalog()}=={'closure-difficult-seller-chat-b','organizer-storage-praise-b'}
+    assert cards.owner_reviewed_b_plan(lid,PRODUCT,RULES,[FACT]) is None
+    assert cards.prepare(lid,PRODUCT,RULES,[FACT])['action_type']=='verified_instruction'
