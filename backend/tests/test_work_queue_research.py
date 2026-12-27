@@ -43,13 +43,14 @@ def test_web_research_requires_owner_verification_before_reply_use(client, seede
     response = client.post('/products/p1/research')
     assert response.status_code == 200
     facts = response.json()['product']['facts']
+    verify_url='/products/p1/facts/0/verify?expected_revision='+response.json()['product']['facts_revision']
     assert len(facts) == 1
     assert facts[0]['verification_status'] == 'WEB_UNVERIFIED'
-    assert client.post('/products/p1/facts/0/verify').status_code == 400
+    assert client.post(verify_url).status_code == 400
     assert client.post('/products/p1/official-domain', json={'domain':'other.example'}).status_code == 200
-    assert client.post('/products/p1/facts/0/verify').status_code == 400
+    assert client.post(verify_url).status_code == 400
     assert client.post('/products/p1/official-domain', json={'domain':'example.com'}).status_code == 200
-    verified = client.post('/products/p1/facts/0/verify')
+    verified = client.post(verify_url)
     assert verified.status_code == 200
     assert verified.json()['facts'][0]['verification_status'] == 'VERIFIED'
     assert verified.json()['facts'][0]['verified_by'] == 'owner'

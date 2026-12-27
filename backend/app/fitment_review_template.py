@@ -22,9 +22,128 @@ def norm(value):
 
 
 def identity(product):
+    """Exact manufacturer identity; conflicting current evidence invalidates old receipts."""
+    from .product_identity import identity_warning
+    from .verified_instructions import manufacturer_articles
     keys = ('id', 'marketplace', 'brand', 'part_number', 'name')
     result = {key: getattr(product, key, '') or '' for key in keys}
-    return result if all(result.values()) else None
+    if (not all(type(v) is str and v.strip() for v in result.values())
+            or result['marketplace'] not in ('wb','ozon')
+            or identity_warning(product)):
+        return None
+    facts = getattr(product, 'facts', None) or []
+    if not isinstance(facts, list) or not all(isinstance(f, dict) for f in facts):
+        return None
+    if manufacturer_articles(product) != {result['part_number'].strip().upper()}:
+        return None
+    return result
+
+
+def is_owner_type_fact(fact):
+    """Classify even malformed/imported owner records; never generic-edit them."""
+    return isinstance(fact, dict) and (fact.get('kind') == 'product_type'
+            or fact.get('source') == SOURCE or fact.get('source_type') == 'owner_verified_product_type')
+
+
+def public_facts(product):
+    # Preserve the raw index for generic fact DELETE/verify. No receipt,
+    # author, label or foreign store metadata goes through a generic facts view.
+    return [{'kind':'owner_type_private'} if is_owner_type_fact(f) else f
+            for f in product.facts or []]
+
+
+def _digest(value):
+    import hashlib,json
+    return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+
+
+def facts_revision(product, store_id):
+    """CAS, not authorization. Hash only the public ordered snapshot."""
+    return _digest(['generic-product-facts-v1',product.id,store_id,public_facts(product)])
+
+
+def epoch_key(product_id, store_id):
+    return 'owner-type-epoch-v1:' + _digest([product_id,store_id])
+
+
+def bump_owner_type_epoch(db, product_id, store_id):
+    from .db import set_setting
+    from uuid import uuid4
+    if isinstance(product_id,str) and product_id and isinstance(store_id,str) and store_id:
+        set_setting(db,epoch_key(product_id,store_id),uuid4().hex)
+
+
+def _store_type_facts(product, store_id):
+    return [f for f in product.facts or [] if is_owner_type_fact(f)
+            and f.get('store_id') == store_id]
+
+
+def _binding_key(product_id):
+    return 'owner-auto-part-type-v2:binding:' + _digest(product_id)
+
+
+def _ledger_key(product_id, store_id):
+    return 'owner-auto-part-type-v2:ledger:' + _digest([product_id,store_id])
+
+
+def _setting_row(db,key,*,lock=False):
+    from .db import Setting
+    from sqlalchemy import select
+    query=select(Setting).where(Setting.key==key).execution_options(populate_existing=True)
+    return db.scalar(query.with_for_update() if lock else query)
+
+
+def _receipt_values(db,product_id,store_id):
+    from .db import Setting
+    from sqlalchemy import select
+    ledger,binding=_ledger_key(product_id,store_id),_binding_key(product_id)
+    rows={r.key:r.value for r in db.scalars(select(Setting).where(Setting.key.in_((ledger,binding)))
+                                          .execution_options(populate_existing=True))}
+    return rows.get(ledger),rows.get(binding)
+
+
+def _validated_receipt(product,store_id,authority):
+    fact,binding=authority
+    if not isinstance(fact,dict) or not isinstance(binding,dict):return None
+    if (fact.get('receipt_schema') != 'separate-v4' or fact.get('store_id')!=store_id
+            or not valid_owner_fact(fact,product)
+            or not isinstance(fact.get('receipt'),str) or not re.fullmatch(r'[0-9a-f]{32}',fact['receipt'])
+            or not fact.get('verified_at') or not isinstance(fact.get('product_epoch'),str)
+            or not re.fullmatch(r'[0-9a-f]{32}',fact['product_epoch'])
+            or binding.get('epoch')!=fact['product_epoch']
+            or binding.get('identity')!=identity(product)):
+        return None
+    return fact
+
+
+def _current_receipt_fact(db, product, store_id):
+    # A stable store/product ledger, not the catalog JSON, is authority.
+    # Old mirrored receipts and restored/imported facts never self-promote.
+    if not identity(product) or not store_id:
+        return None
+    return _validated_receipt(product,store_id,_receipt_values(db,product.id,store_id))
+
+
+def owner_type_status(db, product, store, *, epoch=None, authority=None):
+    """Server-computed exact receipt status only for the selected owner store."""
+    from .db import setting
+    bound = identity(product)
+    candidates = _store_type_facts(product,store.id)
+    epoch = setting(db,epoch_key(product.id,store.id),'initial') if epoch is None else epoch
+    authority=_receipt_values(db,product.id,store.id) if authority is None else authority
+    result = {'store_id':store.id, 'identity':bound, 'state':'unconfirmed'}
+    if not bound or store.provider != bound['marketplace']:
+        result.update(identity=None,state='identity_conflict')
+    else:
+        fact = _validated_receipt(product,store.id,authority)
+        if fact:
+            result.update(state='confirmed',label=norm(fact['text']),receipt=fact['receipt'])
+        elif candidates or authority[0] is not None:
+            result.update(state='needs_reconfirmation')
+    # Own-store durable epoch establishes null/removed state CAS even after an
+    # intervening add/remove. The digest never exposes foreign receipts.
+    result['revision'] = _digest([epoch,authority[1],result,candidates if result['state']!='confirmed' else []])
+    return result
 
 
 def owner_type_fact(product, store, text, actor):
@@ -53,29 +172,77 @@ RECEIPT_PREFIX = 'owner-auto-part-type-v2:'
 
 
 def receipt_key(fact):
-    import hashlib
-    import json
-    scope = [fact.get('type_identity'), fact.get('store_id')]
-    return RECEIPT_PREFIX + hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
+    ident=fact.get('type_identity') or {}
+    if isinstance(ident,dict) and fact.get('receipt_schema')=='separate-v4':
+        return _ledger_key(ident.get('id'),fact.get('store_id'))
+    # Legacy key is retained only for inert historical cleanup/test inspection.
+    import hashlib,json
+    scope=[fact.get('type_identity'),fact.get('store_id')]
+    return RECEIPT_PREFIX+hashlib.sha256(json.dumps(scope,sort_keys=True).encode()).hexdigest()
 
 
 def persist_owner_type(db, product, store, text, actor):
     from .db import set_setting, now
     from uuid import uuid4
-    fact = {**owner_type_fact(product,store,text,actor), 'verified_at': now(), 'receipt': uuid4().hex}
-    # Replacing the sole active authority supersedes any previous label.
-    product.facts = [f for f in product.facts or [] if not (isinstance(f,dict) and
-        f.get('source_type') == 'owner_verified_product_type' and f.get('store_id') == store.id)] + [fact]
-    set_setting(db,receipt_key(fact),fact)
+    fact=owner_type_fact(product,store,text,actor)
+    # Caller locks the exact Product row. The only authority is the separate
+    # stable ledger; catalog sync can freely replace its own facts without
+    # copying, deleting, or reviving this receipt.
+    with db.no_autoflush:
+        binding=_setting_row(db,_binding_key(product.id),lock=True)
+        if (not binding or not isinstance(binding.value,dict)
+                or binding.value.get('identity')!=fact['type_identity']
+                or not isinstance(binding.value.get('epoch'),str)
+                or not re.fullmatch(r'[0-9a-f]{32}',binding.value['epoch'])):
+            epoch=uuid4().hex
+            set_setting(db,_binding_key(product.id),{'identity':fact['type_identity'],'epoch':epoch})
+        else:
+            epoch=binding.value['epoch']
+        fact={**fact,'verified_at':now(),'receipt':uuid4().hex,
+              'receipt_schema':'separate-v4','product_epoch':epoch}
+        _setting_row(db,receipt_key(fact),lock=True)
+        set_setting(db,receipt_key(fact),fact)
+        bump_owner_type_epoch(db,product.id,store.id)
     return fact
 
 
 def revoke_owner_type(db, fact):
-    from .db import Setting
-    if fact.get('source_type') == 'owner_verified_product_type':
-        saved = db.get(Setting,receipt_key(fact))
-        if saved and saved.value == fact:
-            db.delete(saved)
+    """CAS on separate receipt row. False means it is missing or changed."""
+    if not is_owner_type_fact(fact) or fact.get('source_type')!='owner_verified_product_type':
+        return False
+    saved=_setting_row(db,receipt_key(fact),lock=True)
+    if not saved or saved.value!=fact:
+        return False
+    db.delete(saved)
+    ident=fact.get('type_identity') or {}
+    if isinstance(ident,dict):
+        bump_owner_type_epoch(db,ident.get('id'),fact.get('store_id'))
+    return True
+
+
+def invalidate_product_bindings(db, ids):
+    """After Product flush, read ACTUAL database rows under their write locks.
+
+    Product ORM identity maps may be stale and UPDATE only dirty columns.
+    A durable binding epoch changes on every substantive exact identity
+    transition (including conflicting evidence -> resolved), not catalog
+    timestamp/description churn. All store ledgers bind the same product epoch.
+    """
+    from .db import Product,Setting
+    from sqlalchemy import select
+    from types import SimpleNamespace
+    from uuid import uuid4
+    keys={_binding_key(pid):pid for pid in ids if pid}
+    if not keys:return
+    rows=list(db.scalars(select(Setting).where(Setting.key.in_(keys)).order_by(Setting.key)
+                        .with_for_update().execution_options(populate_existing=True)))
+    if not rows:return
+    current={r['id']:SimpleNamespace(**r) for r in db.connection().execute(
+        select(Product.__table__).where(Product.id.in_([keys[row.key] for row in rows]))).mappings()}
+    for row in rows:
+        bound=identity(current[keys[row.key]]) if keys[row.key] in current else None
+        if not isinstance(row.value,dict) or row.value.get('identity')!=bound:
+            row.value={'identity':bound,'epoch':uuid4().hex}
 
 
 def current_template_revision(db):
@@ -94,20 +261,34 @@ def current_template_revision(db):
     return hashlib.sha256(json.dumps([key,item],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
 
+class _CurrentOwnerType(dict):
+    """Internal, DB-derived proof. Untrusted JSON cannot mint this class."""
+    def __init__(self, value, db):
+        from weakref import ref
+        super().__init__(value)
+        self._session=ref(db)
+
+    def matches(self, review, product):
+        from .db import Session
+        def verify(db):
+            fact=_current_receipt_fact(db,product,getattr(review,'wb_account_id',None))
+            persisted={k:v for k,v in self.items() if k not in ('_current_type_receipt','_owner_template_revision')}
+            return bool(fact and fact==persisted and fact['receipt']==self.get('_current_type_receipt')
+                        and current_template_revision(db)==self.get('_owner_template_revision'))
+        db=self._session()
+        if db is not None and db.in_transaction():
+            return verify(db)
+        with Session() as fresh:
+            return verify(fresh)
+
+
 def current_owner_types(db, review, product):
-    from .db import Setting
-    from sqlalchemy import select
     revision=current_template_revision(db)
     if not revision:return []
-    facts = []
-    for fact in getattr(product,'facts',None) or []:
-        if (isinstance(fact,dict) and valid_owner_fact(fact,product)
-                and fact.get('receipt') and fact.get('verified_at')
-                and fact['store_id']==getattr(review,'wb_account_id',None)):
-            row = db.scalar(select(Setting).where(Setting.key==receipt_key(fact)).execution_options(populate_existing=True))
-            if row and row.value == fact:
-                facts.append({**fact, '_current_type_receipt': fact['receipt'], '_owner_template_revision':revision})
-    return facts
+    fact=_current_receipt_fact(db,product,getattr(review,'wb_account_id',None))
+    if not fact:return []
+    return [_CurrentOwnerType({**fact,'_current_type_receipt':fact['receipt'],
+                               '_owner_template_revision':revision},db)]
 
 
 def part_type(review, product, facts):
@@ -131,11 +312,7 @@ def part_type(review, product, facts):
         return ''
     candidates = set()
     for fact in facts or []:
-        if not isinstance(fact,dict):continue
-        receipt=fact.get('_current_type_receipt')
-        persisted={k:v for k,v in fact.items() if k not in ('_current_type_receipt','_owner_template_revision')}
-        if (fact.get('_owner_template_revision') and receipt and receipt == persisted.get('receipt') and persisted in (getattr(product,'facts',None) or [])
-                and valid_owner_fact(persisted,product) and fact['store_id']==getattr(review,'wb_account_id',None)):
+        if type(fact) is _CurrentOwnerType and fact.matches(review,product):
             candidates.add(norm(fact['text']))
     if len(candidates)!=1 or not candidates <= TYPES:
         return ''

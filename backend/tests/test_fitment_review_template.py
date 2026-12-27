@@ -26,16 +26,30 @@ def fixtures():
     return p,r,{**f,"_current_type_receipt":f["receipt"],"_owner_template_revision":"synthetic-only"}
 
 
+
+@pytest.fixture
+def verified():
+    p,r,_=fixtures()
+    p.facts=[]
+    with Session() as db:
+        install_default_complaint_templates(db)
+        db.add(p);db.flush()
+        persist_owner_type(db,p,SimpleNamespace(id='store',provider='ozon'),'Ремень ГРМ','owner')
+        db.flush()
+        f=current_owner_types(db,r,p)[0]
+        yield p,r,f
+
+
 @pytest.mark.parametrize('message,eligible', [('не подошёл',True),('Не подошел.',True),('не подошло',True),
     ('Ремень ГРМ не подошёл',True),('не подошёл, но потом установил',False),('не подошёл VIN ABC123',False),
     ('не подошёл по длине',False),('хороший ремень, не подошёл',False),('не подходит?',False)])
-def test_whole_message(message,eligible):
-    p,r,f=fixtures();r.text=message
+def test_whole_message(message,eligible,verified):
+    p,r,f=verified;r.text=message
     assert bool(part_type(r,p,[f])) is eligible
 
 
-def test_only_bound_type():
-    p,r,f=fixtures()
+def test_only_bound_type(verified):
+    p,r,f=verified
     assert not part_type(r,p,[])
     assert not part_type(r,p,[{**f,'store_id':'other'}])
     # Unpersisted conflicting input cannot create a receipt.
@@ -49,8 +63,8 @@ def test_only_bound_type():
     assert not part_type(r,p,[f])
 
 
-def test_candidate_score():
-    p,r,f=fixtures()
+def test_candidate_score(verified):
+    p,r,f=verified
     answer=candidate(r,p,[f],[])
     q=assess_reply(r,p,answer,[f])
     assert q['passed'],q
@@ -109,7 +123,8 @@ def test_blocked_exact_new_fact_repair(client,monkeypatch):
         set_setting(db,EDITS_KEY,original_edits);db.commit()
         # Revoke after preparation; confirmation must not trust the saved proof.
         product=db.get(Product,p.id)
-        fact=product.facts[0]
+        from app.fitment_review_template import _current_receipt_fact
+        fact=_current_receipt_fact(db,product,r.wb_account_id)
         revoke_owner_type(db,fact);product.facts=[];db.commit()
         with pytest.raises(ValueError,match='Шаблон VIN'):
             asyncio.run(confirm_action(db,proposal['id']))
@@ -120,10 +135,10 @@ def test_blocked_exact_new_fact_repair(client,monkeypatch):
         assert not db.get(Review,r.id).is_answered
 
 
-def test_saved_return_rule_preserved():
+def test_saved_return_rule_preserved(verified):
     import json
     from pathlib import Path
-    p,r,f=fixtures()
+    p,r,f=verified
     rules=[item['text'] for item in json.loads((Path(__file__).resolve().parents[1] / 'app/review_rule_pack143.json').read_text())['rules']]
     answer=candidate(r,p,[f],rules)
     assert 'Неиспользованный товар' in answer
@@ -154,8 +169,8 @@ def test_new_review_uses_owner_template_not_model_generation(client,monkeypatch)
         assert checker.await_count>0
 
 
-def test_stale_template_rejected_without_current_exact_product_fact():
-    p,r,f=fixtures()
+def test_stale_template_rejected_without_current_exact_product_fact(verified):
+    p,r,f=verified
     assert assess_reply(r,p,BELT,[f])['passed']
     q=assess_reply(r,p,BELT,[])
     assert not q['passed']
@@ -198,7 +213,10 @@ def test_unrelated_or_resolved(message):
 
 def test_other_part_type_uses_generic():
     p,r,_=fixtures()
-    f={**owner_type_fact(p,SimpleNamespace(id='store',provider='ozon'),'Фильтр масляный','owner'),
-       'receipt':'test','verified_at':'test'}
-    p.facts=[f]
-    assert candidate(r,p,[{**f,'_current_type_receipt':'test','_owner_template_revision':'test'}],[])==GENERIC
+    p.facts=[]
+    with Session() as db:
+        install_default_complaint_templates(db)
+        db.add(p);db.flush()
+        persist_owner_type(db,p,SimpleNamespace(id='store',provider='ozon'),'Фильтр масляный','owner')
+        db.flush()
+        assert candidate(r,p,current_owner_types(db,r,p),[])==GENERIC

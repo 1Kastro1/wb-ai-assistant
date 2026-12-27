@@ -42,7 +42,10 @@ def local_product_facts(db, product):
     """Only product-card facts and owner-approved manufacturer-domain facts reach the model."""
     official = str(setting(db, f'official_domain:{product.id}', '') or '').lower()
     result = []
+    from .fitment_review_template import is_owner_type_fact
     for fact in product.facts or []:
+        if is_owner_type_fact(fact):
+            continue
         if fact.get('verification_status') != 'VERIFIED':
             continue
         source = str(fact.get('source', ''))

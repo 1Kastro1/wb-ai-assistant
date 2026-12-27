@@ -22,6 +22,10 @@ def test_team_reviews_drafts_survive_without_windows_credentials(tmp_path):
         db.add(Setting(key='safe_mode', value=False))
         db.add(Setting(key='test_mode', value=False))
         db.add(Setting(key='automation_schedule', value={'enabled': True}))
+        for key in ('owner-auto-part-type-v2:legacy','owner-auto-part-type-v2:ledger:synthetic',
+                    'owner-auto-part-type-v2:binding:synthetic','owner-type-epoch-v1:synthetic'):
+            db.add(Setting(key=key,value={'synthetic':True}))
+        db.add(Setting(key='unrelated_setting',value={'preserved':True}))
         db.commit()
 
     copied = copy_database(source_file, target)
@@ -36,6 +40,10 @@ def test_team_reviews_drafts_survive_without_windows_credentials(tmp_path):
         assert db.get(Setting, 'safe_mode').value is True
         assert db.get(Setting, 'test_mode').value is True
         assert db.get(Setting, 'automation_schedule') is None
+        for key in ('owner-auto-part-type-v2:legacy','owner-auto-part-type-v2:ledger:synthetic',
+                    'owner-auto-part-type-v2:binding:synthetic','owner-type-epoch-v1:synthetic'):
+            assert db.get(Setting,key) is None
+        assert db.get(Setting,'unrelated_setting').value=={'preserved':True}
 
     source.dispose()
     target.dispose()

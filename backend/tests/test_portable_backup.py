@@ -210,3 +210,22 @@ def test_portable_restore_requires_fresh_editorial_opt_in(client,seeded,tmp_path
         assert setting(db,'unrelated_test_marker')=={'retained':True}
         assert setting(db,'ozon-candidate-provenance-v1')=={'state':'restore_blocked','receipts':['a'*64,'b'*64]}
         assert db.scalar(select(func.count()).select_from(Review))==4
+
+
+def test_portable_restore_never_rearms_separate_owner_type_authority(client,seeded):
+    from app.db import Setting
+    keys=('owner-auto-part-type-v2:legacy','owner-auto-part-type-v2:ledger:synthetic',
+          'owner-auto-part-type-v2:binding:synthetic','owner-type-epoch-v1:synthetic')
+    with Session() as db:
+        for key in keys:
+            db.add(Setting(key=key,value={'synthetic':True}))
+        db.add(Setting(key='unrelated-owner-type-test',value={'preserved':True}))
+        db.commit()
+    exported=client.post('/portable/export',json={'password':PASSWORD})
+    assert exported.status_code==200,exported.text
+    restored=client.post('/portable/restore',data={'password':PASSWORD},
+                         files={'file':('shop.wbai',exported.content,'application/octet-stream')})
+    assert restored.status_code==200,restored.text
+    with Session() as db:
+        assert all(db.get(Setting,key) is None for key in keys)
+        assert db.get(Setting,'unrelated-owner-type-test').value=={'preserved':True}
