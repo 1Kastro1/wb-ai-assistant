@@ -139,6 +139,8 @@ class EgressGuard:
         return endpoint
 
     async def request(self, provider, operation, *, token=None, params=None, body=None, headers=None, url=None, return_text=False, timeout_seconds=None):
+        from .ozon_one_shot_proof import local_egress_check
+        local_egress_check(provider,operation,body=body,token=token,headers=headers,params=params,url=url,return_text=return_text)
         start = time.monotonic()
         status, host = 'BLOCKED', 'blocked'
         if provider == 'uniqom':

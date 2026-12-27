@@ -113,6 +113,8 @@ class OllamaProvider:
             raise ValueError('Локальная модель не завершила ответ. Повторите запрос.')
         from .ozon_candidate_provenance import note_model_response
         note_model_response(metric_phase, body, content.strip(), result.get('model'))
+        from .ozon_one_shot_proof import note_checker_response
+        note_checker_response(metric_phase, body, content.strip(), result.get('model'))
         return content.strip()
 
     async def structured(self, messages, schema, *, task=None, timeout_seconds=None):
