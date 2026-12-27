@@ -11,7 +11,7 @@ from app.lid_contact_guard import ISSUE,issues,required,candidate_scope
 from app.owner_reply_policy import fingerprint,enforce_owner_rules,saved_rule_quality
 from app.review_context import context_proof
 from app.review_autonomy import record_evidence,delivery_issue,CONTENT_STALE
-from app.review_action_cards import OWNER_APPROVED_CLOSURE_CHAT,OWNER_APPROVED_CLOSURE_PREFIX,OWNER_APPROVED_CLOSURE_INSTRUCTION
+from app.review_action_cards import OWNER_APPROVED_CLOSURE_CHAT,OWNER_APPROVED_CLOSURE_PREFIX,VERIFIED_CLOSURE_INSTRUCTION
 
 LID='Крышка закрывается только с третьей попытки.'
 RULES=[
@@ -26,7 +26,7 @@ ACTUAL_BAD='Здравствуйте! Благодарим за отзыв. Кр
 PREFIX='Здравствуйте! Спасибо за отзыв. Нам жаль, что закрывание крышки вызывает затруднения. '
 SIGNED='\nС уважением, Магазин ТЕСТ.'
 B_GOOD='Здравствуйте! '+OWNER_APPROVED_CLOSURE_PREFIX+OWNER_APPROVED_CLOSURE_CHAT+SIGNED
-A_GOOD='Здравствуйте! Спасибо, что сообщили. Приносим извинения за неудобство при закрывании крышки. '+OWNER_APPROVED_CLOSURE_CHAT+SIGNED
+A_GOOD=PREFIX+OWNER_APPROVED_CLOSURE_CHAT+SIGNED
 
 def review(text=LID,rating=1,market='wb',**values):
     return SimpleNamespace(text=text,rating=rating,marketplace=market,sections={},**{**classify(text,'Тест'),**values})
@@ -91,7 +91,7 @@ def test_current_verified_or_unknown_remedy_never_forces_chat(facts):
 
 def test_confirmed_exact_instruction_direct_reply_not_forced_to_chat():
     r=review()
-    answer=PREFIX+OWNER_APPROVED_CLOSURE_INSTRUCTION+SIGNED
+    answer=PREFIX+VERIFIED_CLOSURE_INSTRUCTION+SIGNED
     assert not issues(r,PRODUCT,[INSTRUCTION],answer)
 
 def prior(r,answer):

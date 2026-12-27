@@ -397,12 +397,17 @@ def test_consumed_permit_cannot_authorize_other_outbound_payload(env,monkeypatch
     c.confirm(aid)
     assert c.writes==[] and c.state()['egress_used'] is False
 
-def test_owner_reviewed_b_preview_real_checker_mock_never_canary_eligible(env,monkeypatch):
+@pytest.mark.parametrize("kind",["seller_chat","organizer","instruction"])
+def test_owner_reviewed_b_preview_real_checker_mock_never_canary_eligible(env,monkeypatch,kind):
     """Actual deterministic B, actual complete checker, no model choice/write."""
     from app import editorial_trial as trial
     from app.review_sections import review_sections
     c=Scenario(env,monkeypatch,'wb',2)
-    raw='Крышка закрывается только с третьей попытки.'
+    raw='Вещи в ящике теперь лежат отдельно, удобно находить мелочи.' if kind=='organizer' else 'Крышка закрывается только с третьей попытки.'
+    exact={'seller_chat':'Здравствуйте! Спасибо, что сообщили. Приносим извинения за неудобство при закрывании крышки. Пожалуйста, напишите нам в чат продавца и уточните, остаётся ли крышка закрытой после удачной попытки. Так мы сможем разобраться в ситуации.\nС уважением, Магазин ТЕСТ.',
+        'organizer':'Здравствуйте! Благодарим за отзыв! Здорово, когда нужные вещи легко находить. Рады, что органайзер пригодился!\nС уважением, Магазин ТЕСТ.',
+        'instruction':'Здравствуйте! Спасибо за отзыв. Нам жаль, что закрывание крышки вызывает затруднения. При закрывании совместите выступы с пазами, затем равномерно нажмите на оба края. Не прилагайте силу.\nС уважением, Магазин ТЕСТ.'}
+    c.answer=exact[kind]
     facts={'kind':'instruction','source_type':'manufacturer','verification_status':'VERIFIED',
         'source':'https://example.invalid/instruction','manufacturer_article':'T-1',
         'text':'Для закрытия крышки совместите выступы с пазами. Затем равномерно нажмите на оба края. Не применяйте силу.'}
@@ -412,7 +417,8 @@ def test_owner_reviewed_b_preview_real_checker_mock_never_canary_eligible(env,mo
     with c.db.Session() as s:
         r=s.get(c.db.Review,c.rid);p=s.get(c.db.Product,c.pid)
         r.text=raw;r.sections=review_sections({'text':raw,'pros':'','cons':''},'wb')
-        p.name='Синтетический органайзер';p.category='Тест';p.part_number='T-1';p.facts=[facts]
+        p.name='Синтетический органайзер';p.category='Тест';p.part_number='T-1';p.facts=[facts] if kind=='instruction' else []
+        if kind=='organizer':r.rating=5
         c.db.set_setting(s,'official_domain:'+p.id,'example.invalid')
         s.delete(s.get(c.db.Memory,'synthetic-rule'))
         for i,rule in enumerate(rules):
@@ -421,17 +427,28 @@ def test_owner_reviewed_b_preview_real_checker_mock_never_canary_eligible(env,mo
         asyncio.run(c.services.generate_draft(s,c.rid,skip_existing=True))
         s.refresh(r)
         d=s.scalar(select(c.db.Draft).where(c.db.Draft.review_id==r.id))
-        assert d.model=='editorial-test-owner-reviewed-card-v1'
-        assert d.quality[trial.MARKER]['owner_reviewed_preview']['catalog_id']=='closure-difficult-instruction-b'
-        assert d.quality[trial.MARKER]['choice']=='B' and trial.draft_trial(d)
+        assert trial.draft_trial(d)
+        if kind=='instruction':
+            assert d.model!='editorial-test-owner-reviewed-card-v1'
+            assert 'owner_reviewed_preview' not in d.quality[trial.MARKER]
+            assert d.quality[trial.MARKER]['kind']=='preview'
+            assert not d.quality['passed']
+        else:
+            assert d.text==exact[kind] and d.model=='editorial-test-owner-reviewed-card-v1'
+            catalog={'seller_chat':'closure-difficult-seller-chat-b','organizer':'organizer-storage-praise-b'}
+            assert d.quality[trial.MARKER]['owner_reviewed_preview']['catalog_id']==catalog[kind]
+            assert d.quality[trial.MARKER]['choice']=='B'
         # If verifier needs more groups, only the existing exact trial
         # recheck is allowed; it can never turn the preview into live source.
-        for _ in range(10):
-            if d.quality[trial.MARKER]['status']=='machine_checked':break
-            asyncio.run(trial.recheck(s,r,d));s.refresh(d)
-        assert d.quality[trial.MARKER]['status']=='machine_checked'
-        assert {'compliant','violations','revised_answer'} in c.ollama
-        assert {'variants'} not in c.ollama and {'choice'} not in c.ollama
+        if kind!='instruction':
+            for _ in range(10):
+                if d.quality[trial.MARKER]['status']=='machine_checked':break
+                asyncio.run(trial.recheck(s,r,d));s.refresh(d)
+            assert d.quality[trial.MARKER]['status']=='machine_checked'
+            assert {'compliant','violations','revised_answer'} in c.ollama
+            assert {'variants'} not in c.ollama and {'choice'} not in c.ollama
+        assert not s.scalar(select(c.db.VerifiedReplyContext))
+        assert not s.scalar(select(c.db.Publication))
         assert not c.g.source_current(d,r,c.g.config()) and c.g.SOURCE not in d.quality
         assert not d.quality.get('delivery_evidence_key')
         assert r.status=='manual_review' and not r.is_answered
