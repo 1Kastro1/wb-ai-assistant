@@ -253,7 +253,7 @@ CHECK_SCHEMA = {'type': 'object', 'properties': {
 async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, protected=False, check_seconds=None,
                               allow_fast_positive=False, instruction='', local_only=False, check_only=False,
                               defer_semantic=False, previous_check=None, group_limit=None,
-                              background_heavy=False, require_review_context=False, defer_cpu_context=False, force_full_rule_model=False):
+                              background_heavy=False, require_review_context=False, defer_cpu_context=False, force_full_rule_model=False, defer_selected_preparation=False):
     """Return text and an honest verification result, including outages/conflicts.
 
     Catalog and critical safety conclusions may be checked but never rewritten by
@@ -395,7 +395,7 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
                         and require_review_context and verify_context and not protected
                         and not instruction.strip() and not previous_check
                         and step_deadline(messages, schema, minimum) >= 2 * minimum + 10)
-                    if already_heavy or defer_sized_context:
+                    if already_heavy or defer_sized_context or defer_selected_preparation:
                         result.update(checked=False, continuation=True, retryable=True,
                                       technical_error=False, verified_groups=0)
                         if defer_sized_context:

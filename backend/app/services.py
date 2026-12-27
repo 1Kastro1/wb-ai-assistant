@@ -1172,6 +1172,8 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     if (canary_gate.enabled() and initial_draft is None and not experimental and not recovery
             and not requested_instruction.strip() and not catalog_only and setting(db,'test_mode',False) is True):
         canary_before = await canary_gate.attest()
+    from . import pending_canary
+    pending_claim = pending_canary.generation_claim(db,review,canary_before,initial_draft,requested_instruction)
     expected_revision = initial_draft.revision if initial_draft else None
     product = db.get(Product, review.product_id)
     skills = ReplySkills(db, 'review')
@@ -1179,6 +1181,11 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     specific_case = specific_review_case(review, product)
     memories = matching_owner_rules(db, product)
     verified_facts = skills.run('product_knowledge', review_verified_facts, db, review, product, memories)
+    pending_input = pending_canary.generation_input(review,product,memories,verified_facts) if pending_claim else None
+    if pending_claim and pending_input!=pending_claim.get('review_input'):
+        raise ValueError('Отзыв или сведения изменились после выбора. Пробный ответ не подготовлен.')
+    if pending_claim and needs_usage_instruction(review,product) and not has_usage_instruction(verified_facts):
+        raise ValueError('Для пробного ответа нужны подтверждённые сведения о товаре; интернет-поиск не запускается.')
     context_memories, _ = select_rules(memories, review, product)
     if provenance_before:
         provenance_context = provenance.context_key(review, product, memories, verified_facts)
@@ -1551,7 +1558,8 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
             lambda value: assess_reply(review, product, value, verified_facts),
             protected=review.risk != 'NORMAL', allow_fast_positive=bool(local_positive), instruction=requested_instruction,
             local_only=fast_only, defer_semantic=model_outage, background_heavy=True,
-            require_review_context=full_context_required, defer_cpu_context=automatic_context_producer,
+            require_review_context=full_context_required or bool(pending_claim), defer_cpu_context=automatic_context_producer,
+            force_full_rule_model=bool(pending_claim), defer_selected_preparation=bool(pending_claim),
             **({'check_only': True} if hybrid_text is not None else {}))
     # A reply already exists. Preserve it as an explicitly unverified manual
     # draft when the rule checker fails, instead of discarding it and spending
@@ -1683,7 +1691,10 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     else:
         draft = Draft(id=str(uuid4()), review_id=review_id, text=reply, original=reply, model=model, quality=quality)
         if canary_before and canary_after and not is_trial and setting(db,'test_mode',False) is True:
-            quality=canary_gate.stamp(quality,draft,review,model,canary_before,canary_after,canary_candidate_sha)
+            if not pending_claim:
+                quality=canary_gate.stamp(quality,draft,review,model,canary_before,canary_after,canary_candidate_sha)
+            elif canary_before==canary_after:
+                quality=pending_canary.seal(db,draft,review,product,memories,verified_facts,quality,model,canary_before,pending_claim,pending_input,canary_candidate_sha)
             draft.quality=quality
         if provenance_after:
             provenance.seal(db, draft, review, quality, provenance_claim, provenance_before, provenance_after,
@@ -1716,12 +1727,12 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         if not (cpu_pending and handoff_context(db, draft, review)) and (not interactive or not handoff(db, draft, review)):
             enqueue(db, draft, review, context.get('requested_by', ''), manual=interactive,
                     targeted=bool(quality['owner_rules'].get('continuation')))
-    if not is_trial and not requested_instruction.strip():
+    if not is_trial and not pending_claim and not requested_instruction.strip():
         remember_template(db, review, product, memories, verified_facts, draft)
     record_outcome(db, review, draft)
     db.commit()
     from .scheduled_publication import handoff_verified_draft
-    if not is_trial:
+    if not is_trial and not pending_claim:
         handoff_verified_draft(db, review, draft)
     return public(draft)
 

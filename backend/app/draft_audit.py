@@ -240,6 +240,10 @@ async def _recheck_one(job_id, session_factory=Session):
             from .rule_execution import verification_key
             input_key = verification_key(draft.text, review, product, rules, facts)
             previous = (draft.quality or {}).get('owner_rules') or {}
+            from . import pending_canary, live_canary
+            pending_claim = None
+            if (draft.quality or {}).get(pending_canary.MARKER) and check_only and not question:
+                pending_claim = pending_canary.check_claim(db,draft,review,product,rules,facts,await live_canary.attest())
             continuing_repair = repair_unverified(draft.quality)
             issue = confirmed_issue(review, draft.text)
             protected = (manually_edited(draft) or review.manual or review.safety_critical or review.risk != 'NORMAL'
@@ -274,7 +278,7 @@ async def _recheck_one(job_id, session_factory=Session):
             learned = None
             from .simple_question_templates import METHOD, STALE, stale_question_template
             stale_template = question and stale_question_template(db, review, draft, product, rules)
-            if check_only and not issue and not continuing_repair and not question and not protected:
+            if check_only and not issue and not continuing_repair and not question and not protected and not pending_claim:
                 from .learned_reply_templates import load_template
                 learned = load_template(db, review, product, rules, facts, assess, exact_answer=draft.text)
             if stale_template:
@@ -300,7 +304,7 @@ async def _recheck_one(job_id, session_factory=Session):
                         AUTO_RULE_CHECK_SECONDS if check_only else OWNER_RULE_CHECK_SECONDS,
                     check_only=check_only or continuing_repair, previous_check=previous,
                     group_limit=1 if check_only or continuing_repair else None,
-                    allow_fast_positive=check_only)
+                    allow_fast_positive=check_only, **({'force_full_rule_model':True} if pending_claim else {}))
                 if not protected and not continuing_repair and answer == draft.text:
                     content = assess(answer)
                     checked_quality = attach_rule_quality(content, verdict)
@@ -309,6 +313,7 @@ async def _recheck_one(job_id, session_factory=Session):
                         answer, repaired_quality = await stage(
                             review, product, answer, checked_quality, rules, facts, assess, notes, input_key)
                         verdict = repaired_quality['owner_rules']
+            pending_after = await live_canary.attest() if pending_claim else None
             db.rollback()
             review = db.scalar(select(Review).where(Review.id == rid).with_for_update())
             draft = db.scalar(select(Draft).where(Draft.id == did).with_for_update())
@@ -387,17 +392,19 @@ async def _recheck_one(job_id, session_factory=Session):
             if answer != expected[1]:
                 from .review_hybrid import clear_changed_provenance
                 quality = clear_changed_provenance(draft,quality,'automatic-rules-repair-1.0')
+            if pending_claim and answer == expected[1] and repaired_quality is None:
+                pending_canary.finish_check(db,draft,review,product,rules,facts,quality,pending_claim,pending_after)
             draft.quality = quality
             review.status = 'manual_review' if review.manual or not quality['passed'] else 'draft_ready'
-            if not question and quality['passed']:
+            if not question and quality['passed'] and not (draft.quality or {}).get(pending_canary.MARKER):
                 from .learned_reply_templates import remember_template
                 remember_template(db, review, product, rules, facts, draft)
             db.commit()
-            if quality['passed']:
+            if quality['passed'] and not (draft.quality or {}).get(pending_canary.MARKER):
                 from .scheduled_publication import handoff_verified_draft
                 handoff_verified_draft(db, review, draft)
             from .db import setting
-            if not question and not quality['passed'] and not verdict.get('technical_error') and not technical_check(quality) and setting(db,'auto_case_rules_enabled',False):
+            if not question and not (draft.quality or {}).get(pending_canary.MARKER) and not quality['passed'] and not verdict.get('technical_error') and not technical_check(quality) and setting(db,'auto_case_rules_enabled',False):
                 from types import SimpleNamespace
                 from .library_workspace import suggest_case_rule
                 suggest_case_rule(db,SimpleNamespace(status='attention',issues=quality.get('issues',[])),review)
@@ -432,7 +439,8 @@ async def _recheck_one(job_id, session_factory=Session):
             db.commit()
             return
         transferred = False
-        if retry and not pending_repair:
+        from .pending_canary import MARKER as PENDING_CANARY
+        if retry and not pending_repair and not (draft.quality or {}).get(PENDING_CANARY):
             from .review_minions import handoff
             transferred = handoff(db, draft, review) is not None
             retry = not transferred

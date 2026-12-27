@@ -11,6 +11,9 @@ def preview(db, actor_id, store_id, cfg):
     from .safety import mask_vin
     from .scheduled_publication import eligibility_reason
     schedule = setting(db, 'automation_schedule', {}) or {}
+    from . import pending_canary
+    if not REAL_PUBLISH:
+        return pending_canary.preview(db,actor_id,store_id,cfg)
     if (not gate.owner_ok(db, actor_id) or not REAL_PUBLISH or not cfg or cfg != gate.config()
             or setting(db, 'test_mode', True) is not True or setting(db, 'safe_mode', False)
             or setting(db, 'editorial_action_cards_enabled', False) or schedule.get('publication_enabled') is not False):
@@ -64,19 +67,30 @@ def preview(db, actor_id, store_id, cfg):
                 'action_id': action.id, **display(review, item['text'])}
     if state.get('status') not in (None, 'closed'):
         return {'state': 'unavailable'}
-    # Bound scan of recent, already-stamped candidates for only the active shop.
-    candidates = db.execute(select(Review, Draft).join(Draft, Draft.review_id == Review.id).where(
+    selection=pending_canary.selected(db,cfg)
+    if selection is not None:
+        claim=selection.get('claim') or {}
+        if claim.get('actor_id')!=actor_id or claim.get('store_id')!=store_id or not selection.get('draft_id'):
+            return {'state':'unavailable'}
+    # A current explicit preparation fences the scan to that exact draft.
+    query = select(Review, Draft).join(Draft, Draft.review_id == Review.id).where(
         Review.wb_account_id == store_id, Review.marketplace == store.provider, Review.rating.between(1, 3),
         Review.received_at >= cfg['cutoff'], Review.status == 'draft_ready', Review.is_answered == False,
         Draft.revision == 1, Draft.quality_passed == True, Draft.quality_pending == False,
         Draft.quality_technical == False, Draft.quality_attention == False,
-        cast(Draft.quality[gate.SOURCE]['version'].as_string(), String) == '1',
+        ((cast(Draft.quality[gate.SOURCE]['version'].as_string(), String) == '1') |
+         (cast(Draft.quality[pending_canary.MARKER]['version'].as_string(), String) == '1')),
         ~select(Publication.id).where(Publication.review_id == Review.id).exists()
-    ).order_by(Review.received_at.desc(), Review.id.desc()).limit(10))
+    )
+    if selection is not None:
+        query=query.where(Draft.id==selection['draft_id'],Review.id==claim.get('review_id'))
+    candidates=db.execute(query.order_by(Review.received_at.desc(), Review.id.desc()).limit(10))
     for review, draft in candidates:
         try:
-            if not gate.source_current(draft, review, cfg):
-                continue
+            if selection is not None or not gate.source_current(draft, review, cfg):
+                receipt=pending_canary.final_origin(db,draft,review,cfg)
+                if not receipt or receipt['claim']['actor_id']!=actor_id:
+                    continue
             gate.exact_proof(db, review, draft, cfg)
             if eligibility_reason(db, review, draft, schedule):
                 continue
