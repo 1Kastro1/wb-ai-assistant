@@ -22,7 +22,7 @@ def findings(quality, content, input_key=None):
     return list(dict.fromkeys(issue for issue in issues if isinstance(issue, str) and issue.strip()))
 
 
-async def stage(review, product, reply, quality, rules, facts, assess, notes, input_key):
+async def stage(review, product, reply, quality, rules, facts, assess, notes, input_key, *, owner_candidate=None):
     """Save a changed proposal without approval. The next job checks that exact text."""
     from .production_date import single_request, answer
     from .reply_policy import first_impression_reply
@@ -31,7 +31,9 @@ async def stage(review, product, reply, quality, rules, facts, assess, notes, in
     audit = {'issue': notes[0], 'findings': notes, 'input_key': input_key, 'status': 'blocked'}
     try:
         format_notes = formatting_findings(reply, review, rules)
-        if format_notes and set(notes) <= set(format_notes):
+        if owner_candidate:
+            candidate = owner_candidate
+        elif format_notes and set(notes) <= set(format_notes):
             # Correct presentation without changing the buyer-facing substance.
             candidate, _ = apply_local_preferences(reply, review, rules, style_only=True)
         elif single_request(review):

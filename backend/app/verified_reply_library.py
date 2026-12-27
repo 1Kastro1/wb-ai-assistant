@@ -144,7 +144,7 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
         for key, item in manual.items():
             counts[key] = {'brands': {item['brand']} if item['brand'] else set(),
                            'categories': {item['category']},
-                           'products': {'Аккумуляторы'} if item.get('scenario') else set()}
+                           'products': ({'Автозапчасти'} if item.get('scenario') == 'auto_part_bare_fitment_v1' else {'Аккумуляторы'}) if item.get('scenario') else set()}
             if item['brand']:
                 extra_brands.add(item['brand'])
             extra_categories.add(item['category'])
@@ -259,7 +259,9 @@ def install_default_complaint_templates(db):
     edits = dict(row.value or {})
     installed = {item.get('scenario') for item in edits.values()}
     aliases = _template_aliases(edits)
-    for kind, (complaint, _, answer) in BATTERY_WARRANTY.items():
+    from .fitment_review_template import SCENARIO, GENERIC
+    scenarios = {**BATTERY_WARRANTY, SCENARIO: ('Автозапчасть не подошла (без других замечаний)', '', GENERIC)}
+    for kind, (complaint, _, answer) in scenarios.items():
         if kind in installed:
             continue
         template_id = text_id(answer)

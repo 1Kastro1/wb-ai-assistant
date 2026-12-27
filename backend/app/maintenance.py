@@ -184,6 +184,8 @@ def portable_restore(source_path, password):
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('editorial_action_cards_enabled','false')")
             # A restored snapshot must never revive a live one-shot approval.
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('live-canary-approval-v1',?)", ('{"status":"restore_blocked"}',))
+            # Restored product facts cannot rearm a historical owner-type receipt.
+            target.execute("DELETE FROM app_settings WHERE key LIKE 'owner-auto-part-type-v2:%'")
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('safe_mode','true')")
             target.commit()
         _ensure_queue_tables()
@@ -244,6 +246,8 @@ def restore(name):
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('editorial_action_cards_enabled','false')")
             # A restored snapshot must never revive a live one-shot approval.
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('live-canary-approval-v1',?)", ('{"status":"restore_blocked"}',))
+            # Restored product facts cannot rearm a historical owner-type receipt.
+            target.execute("DELETE FROM app_settings WHERE key LIKE 'owner-auto-part-type-v2:%'")
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('safe_mode','true')")
             target.commit()
 

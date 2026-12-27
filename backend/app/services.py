@@ -83,6 +83,8 @@ def review_verified_facts(db, review, product, rules=None):
     """Use the same evidence for generation, rechecks and learned templates."""
     rules = matching_owner_rules(db, product) if rules is None else rules
     verified_facts = trusted_product_facts(db, product)
+    from .fitment_review_template import current_owner_types
+    verified_facts += current_owner_types(db,review,product)
     specific_case = specific_review_case(review, product)
     from .product_guidance import fusso_instruction
     if review_intent(review.text) == 'SURFACE_MARKS' and fusso_instruction(product):
@@ -611,6 +613,8 @@ def assess_reply(review, product, reply, verified_facts=None):
         contradictions.extend(fact_issues(reply, verified_facts, product))
         from .lid_contact_guard import issues as lid_contact_issues
         contradictions.extend(lid_contact_issues(review,product,verified_facts,reply))
+        from .fitment_review_template import issues as fitment_template_issues
+        contradictions.extend(fitment_template_issues(review,product,verified_facts,reply))
     from .review_editorial import editorial_issues,enabled as editorial_enabled
     if editorial_enabled():
         contradictions.extend(editorial_issues(review,product,reply,verified_facts if verified_facts is not None else getattr(product,'facts',[]) or []))
@@ -1194,9 +1198,12 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
 
     edited = edited_candidate(db, review, product, memories, verified_facts, assess_template,
                               previous=previous_text) if not requested_instruction.strip() else None
+    from .learned_reply_templates import fitment_owner_candidate
+    fitment_edited = bool(edited and edited == fitment_owner_candidate(
+        db,review,product,memories,verified_facts,assess_template,previous=previous_text))
     learned = load_template(db, review, product, memories, verified_facts, assess_template,
                             previous=previous_text, exact_answer=edited
-                            ) if (edited or buyer_message(review).strip()) and not requested_instruction.strip() else None
+                            ) if (edited or buyer_message(review).strip()) and not requested_instruction.strip() and not fitment_edited else None
     local_positive = positive_template(review, memories, generation_revision, product=product) if not requested_instruction.strip() else None
     local_scent_praise = bool(local_positive and scent_praise(review))
     if local_scent_praise and not edited:
@@ -1520,6 +1527,11 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
             lambda value:assess_reply(review,product,value,verified_facts),
             check_only=True,require_review_context=True,force_full_rule_model=True,
             group_limit=1,check_seconds=240)
+    elif fitment_edited and reply == edited:
+        reply,rule_quality=await skills.run_async('policy_checker',enforce_owner_rules,reply,review,product,memories,verified_facts,
+            lambda value:assess_reply(review,product,value,verified_facts),
+            check_only=True,require_review_context=True,force_full_rule_model=True,
+            group_limit=1,check_seconds=240)
     elif learned and reply == learned[0]:
         rule_quality = learned[1]
     else:
@@ -1591,6 +1603,8 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     quality['analysis_summary'] = f'Определена ситуация: {quality["intent_label"]}. Ответ проверен на безопасность, соответствие отзыву, полезность и повторы. Правил магазина в контексте: {len(memories)}.'
     quality['sources'] = [{'text': f.get('text', ''), 'source': f.get('source', ''), 'verification_status': 'VERIFIED'} for f in verified_facts]
     quality['policy_version'] = POLICY_VERSION
+    if fitment_edited and reply == edited:
+        quality['fitment_owner_template'] = True
     quality['unverified_sources_count'] = len(web_sources)
     if is_trial and 'editorial-test' not in model:
         model='editorial-test-preview · '+model
@@ -1643,6 +1657,16 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
             fresh_facts=review_verified_facts(db,review,product,fresh_rules)
             if quality[TRIAL_MARKER]['input_key']!=trial_key(review,product,fresh_rules,fresh_facts,reply):
                 quality=pause_trial(quality,quality[TRIAL_MARKER])
+    if quality.get('fitment_owner_template'):
+        from .fitment_review_template import candidate as current_fitment_candidate
+        from .review_autonomy import evidence_key
+        original_fitment_key=evidence_key(review,product,memories,verified_facts,reply)
+        product=db.scalar(select(Product).where(Product.id==review.product_id).with_for_update().execution_options(populate_existing=True))
+        fresh_rules=matching_owner_rules(db,product)
+        fresh_facts=review_verified_facts(db,review,product,fresh_rules)
+        if (original_fitment_key!=evidence_key(review,product,fresh_rules,fresh_facts,reply)
+                or current_fitment_candidate(review,product,fresh_facts,fresh_rules)!=reply):
+            raise GenerationBusy('Сведения для шаблона VIN обновлены; повторяем подготовку')
     if draft:
         if recovery and matching_owner_rules(db, product) != memories:
             raise GenerationBusy('Правила изменились во время подготовки; повторяем проверку')
@@ -1825,6 +1849,10 @@ def propose_publish(db, review_ids):
             semantic_issues = semantic_reply_issues(review, product, draft.text)
             from .lid_contact_guard import candidate_scope as lid_contact_scope,issues as lid_contact_issues
             claims=technical_claims(draft.text)
+            from .fitment_review_template import template_like, publication_issue as fitment_review_issue
+            if template_like(draft.text) or (draft.quality or {}).get('fitment_owner_template'):
+                if issue := fitment_review_issue(review,product,draft,rules,review_verified_facts(db,review,product,rules)):
+                    raise ValueError(issue)
             if claims or lid_contact_scope(review):
                 facts=review_verified_facts(db,review,product,rules)
                 if claims:semantic_issues.extend(fact_issues(draft.text,facts,product))
@@ -1945,8 +1973,10 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
         from .lid_contact_guard import candidate_scope as lid_contact_scope
         # The exact lid guard depends on current product facts. Lock the
         # current product before selecting owner rules and computing them.
+        from .fitment_review_template import template_like, publication_issue as fitment_review_issue
+        fitment_template = not question and (template_like(draft.text) or (draft.quality or {}).get('fitment_owner_template'))
         product=(db.scalar(select(Product).where(Product.id==review.product_id).with_for_update().execution_options(populate_existing=True))
-                 if not question and lid_contact_scope(review) else db.get(Product,review.product_id))
+                 if not question and (lid_contact_scope(review) or fitment_template) else db.get(Product,review.product_id))
         if question:
             from .question_research import publication_issue as official_publication_issue
             if issue := official_publication_issue(review, product, draft):
@@ -1958,6 +1988,9 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
         if question and (date_issue := publication_issue(db, review, product, draft.text)):
             raise ValueError(date_issue)
         rules = matching_owner_rules(db, product, for_questions=question)
+        if fitment_template:
+            if issue := fitment_review_issue(review,product,draft,rules,review_verified_facts(db,review,product,rules)):
+                raise ValueError(issue)
         from .owner_reply_policy import review_contact_issues
         if review_contact_issues(draft.text, rules, review):
             raise ValueError('Ответ содержит контактные данные покупателя; подготовьте исправленный текст')

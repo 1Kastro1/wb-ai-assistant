@@ -274,7 +274,8 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
         return validate_reply(mask_vin(reply)), result
     result['issues'] = local_issues(adjusted, rules, review)
     from .lid_contact_guard import issues as lid_contact_issues
-    if defects:=lid_contact_issues(review,product,facts,adjusted):
+    from .fitment_review_template import issues as fitment_review_issues
+    if defects:=lid_contact_issues(review,product,facts,adjusted)+fitment_review_issues(review,product,facts,adjusted):
         result['issues']=list(dict.fromkeys([*result['issues'],*defects]))
         result.update(passed=False,violations=list(result['issues']),verification_method='local_constraints',
                       verification_seconds=round(monotonic()-check_started,4))

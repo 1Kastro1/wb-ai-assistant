@@ -110,6 +110,23 @@ def load_template(db, review, product, rules, facts, assess, *, previous='', exa
     return None
 
 
+def fitment_owner_candidate(db, review, product, rules, facts, assess, *, previous=''):
+    from .db import setting
+    from .fitment_review_template import candidate, SCENARIO
+    from .verified_reply_library import EDITS_KEY
+    from .owner_reply_policy import local_issues
+    for item in (setting(db,EDITS_KEY,{}) or {}).values():
+        if item.get('manual') and item.get('scenario') == SCENARIO:
+            try:
+                answer = candidate(review,product,facts,rules,item.get('text',''))
+            except ValueError:
+                continue
+            if (answer and not same_answer(answer,previous) and not local_issues(answer,rules,review)
+                    and assess(answer).get('passed') is True):
+                return answer
+    return None
+
+
 def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
     from .db import VerifiedReplyContext, setting
     from .template_integrity import active
@@ -124,6 +141,8 @@ def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
     edits = setting(db, EDITS_KEY, {})
     if not edits:
         return None
+    if answer := fitment_owner_candidate(db,review,product,rules,facts,assess,previous=previous):
+        return answer
     if (review.marketplace in REVIEW_MARKETS and product
             and not review.manual and not review.safety_critical and review.risk == 'NORMAL'):
         brand = (product.brand or '').strip().casefold()

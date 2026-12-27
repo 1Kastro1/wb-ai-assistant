@@ -245,7 +245,15 @@ async def _recheck_one(job_id, session_factory=Session):
             protected = (manually_edited(draft) or review.manual or review.safety_critical or review.risk != 'NORMAL'
                          or bool(question and (draft.quality or {}).get('fitment')))
             notes = []
-            if not protected and not continuing_repair and not issue:
+            owner_candidate = None
+            audit = (draft.quality or {}).get('confirmed_repair') or {}
+            if (not question and not protected and not issue and audit.get('status') != 'pending'
+                    and audit.get('input_key') != input_key and not assess(draft.text).get('passed')):
+                from .learned_reply_templates import fitment_owner_candidate
+                owner_candidate = fitment_owner_candidate(db,review,product,rules,facts,assess,previous=draft.text)
+                if owner_candidate:
+                    notes = ['Уточнить применяемость автозапчасти до заказа по VIN и предложить чат продавца.']
+            if not notes and not protected and not continuing_repair and not issue:
                 assessment = assess(draft.text)
                 if previous.get('input_key') == input_key:
                     notes = findings(draft.quality, assessment, input_key)
@@ -280,7 +288,7 @@ async def _recheck_one(job_id, session_factory=Session):
                 verdict = repaired_quality.get('owner_rules') or {}
             elif notes:
                 answer, repaired_quality = await stage(
-                    review, product, draft.text, draft.quality or {}, rules, facts, assess, notes, input_key)
+                    review, product, draft.text, draft.quality or {}, rules, facts, assess, notes, input_key, owner_candidate=owner_candidate)
                 verdict = repaired_quality['owner_rules']
             elif learned:
                 answer, verdict = learned
@@ -373,6 +381,8 @@ async def _recheck_one(job_id, session_factory=Session):
                         and context_current(review, answer, proof)
                         and saved_rule_quality(answer, rules, proof, review=review).get('passed') is True):
                     record_evidence(quality, review, product, rules, facts, answer)
+            if owner_candidate and answer==owner_candidate:
+                quality['fitment_owner_template']=True
             quality['repair_audit'] = {**(draft.quality or {}).get('repair_audit', {}), 'rules_rechecked_at': now()}
             if answer != expected[1]:
                 from .review_hybrid import clear_changed_provenance
