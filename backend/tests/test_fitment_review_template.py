@@ -124,7 +124,7 @@ def test_saved_return_rule_preserved():
     import json
     from pathlib import Path
     p,r,f=fixtures()
-    rules=[item['text'] for item in json.loads(Path('app/review_rule_pack143.json').read_text())['rules']]
+    rules=[item['text'] for item in json.loads((Path(__file__).resolve().parents[1] / 'app/review_rule_pack143.json').read_text())['rules']]
     answer=candidate(r,p,[f],rules)
     assert 'Неиспользованный товар' in answer
     assert assess_reply(r,p,answer,[f])['passed']
