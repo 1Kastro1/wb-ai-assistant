@@ -404,7 +404,7 @@ def test_owner_reviewed_b_preview_real_checker_mock_never_canary_eligible(env,mo
     from app.review_sections import review_sections
     c=Scenario(env,monkeypatch,'wb',2)
     raw='Вещи в ящике теперь лежат отдельно, удобно находить мелочи.' if kind=='organizer' else 'Крышка закрывается только с третьей попытки.'
-    exact={'seller_chat':'Здравствуйте! Спасибо, что сообщили. Приносим извинения за неудобство при закрывании крышки. Пожалуйста, напишите нам в чат продавца и уточните, остаётся ли крышка закрытой после удачной попытки. Так мы сможем разобраться в ситуации.\nС уважением, Магазин ТЕСТ.',
+    exact={'seller_chat':'Здравствуйте! Спасибо за отзыв. Нам жаль, что закрывание крышки вызывает затруднения. Пожалуйста, напишите нам в чат продавца и уточните, остаётся ли крышка закрытой после удачной попытки. Так мы сможем разобраться в ситуации.\nС уважением, Магазин ТЕСТ.',
         'organizer':'Здравствуйте! Благодарим за отзыв! Здорово, когда нужные вещи легко находить. Рады, что органайзер пригодился!\nС уважением, Магазин ТЕСТ.',
         'instruction':'Здравствуйте! Спасибо за отзыв. Нам жаль, что закрывание крышки вызывает затруднения. При закрывании совместите выступы с пазами, затем равномерно нажмите на оба края. Не прилагайте силу.\nС уважением, Магазин ТЕСТ.'}
     c.answer=exact[kind]
@@ -437,6 +437,8 @@ def test_owner_reviewed_b_preview_real_checker_mock_never_canary_eligible(env,mo
             assert d.text==exact[kind] and d.model=='editorial-test-owner-reviewed-card-v1'
             catalog={'seller_chat':'closure-difficult-seller-chat-b','organizer':'organizer-storage-praise-b'}
             assert d.quality[trial.MARKER]['owner_reviewed_preview']['catalog_id']==catalog[kind]
+            assert d.quality[trial.MARKER]['owner_reviewed_preview']['approval_schema']==2
+            assert d.quality[trial.MARKER]['owner_reviewed_preview']['approval_kind']=='exact_body'
             assert d.quality[trial.MARKER]['choice']=='B'
         # If verifier needs more groups, only the existing exact trial
         # recheck is allowed; it can never turn the preview into live source.

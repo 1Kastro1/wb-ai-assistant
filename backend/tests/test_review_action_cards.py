@@ -159,7 +159,8 @@ def test_owner_catalog_is_read_only_and_not_manual_library(client):
     result=client.get(path)
     assert result.status_code==200
     data=result.json()
-    assert len(data['items'])==2 and data['test_only'] and not data['enabled'] and not data['publication_allowed']
+    assert len(data['contextual_examples'])==1 and data['contextual_examples'][0]['approval_kind']=='contextual_example'
+    assert len(data['items'])==2 and all(x['approval_kind']=='exact_body' for x in data['items']) and data['test_only'] and not data['enabled'] and not data['publication_allowed']
     assert client.post(path,json={'items':[]}).status_code==405
     with Session() as db:
         assert set(db.scalars(select(VerifiedReplyText.id)))==before_texts
@@ -227,7 +228,7 @@ def test_catalog_scope_does_not_make_approved_b_generic(scope):
 
 
 def test_exact_owner_reviewed_full_strings_and_instruction_not_designated(scope):
-    expected_chat=('Здравствуйте! Спасибо, что сообщили. Приносим извинения за неудобство при закрывании крышки. '
+    expected_chat=('Здравствуйте! Спасибо за отзыв. Нам жаль, что закрывание крышки вызывает затруднения. '
                    'Пожалуйста, напишите нам в чат продавца и уточните, остаётся ли крышка закрытой после удачной попытки. '
                    'Так мы сможем разобраться в ситуации.\nС уважением, Магазин ТЕСТ.')
     expected_praise=('Здравствуйте! Благодарим за отзыв! Здорово, когда нужные вещи легко находить. '
@@ -239,6 +240,14 @@ def test_exact_owner_reviewed_full_strings_and_instruction_not_designated(scope)
         plan=cards.owner_reviewed_b_plan(r,PRODUCT,RULES,[])
         assert plan['candidates']['B']==expected
         assert plan['owner_reviewed_preview']['catalog_id']==catalog_id
+        assert plan['owner_reviewed_preview']['approval_kind']=='exact_body' and plan['owner_reviewed_preview']['approval_schema']==2
     assert {item['id'] for item in cards.owner_approved_catalog()}=={'closure-difficult-seller-chat-b','organizer-storage-praise-b'}
     assert cards.owner_reviewed_b_plan(lid,PRODUCT,RULES,[FACT]) is None
     assert cards.prepare(lid,PRODUCT,RULES,[FACT])['action_type']=='verified_instruction'
+    assert 'Спасибо, что сообщили. Приносим извинения' in cards.prepare(lid,PRODUCT,RULES,[])['candidates']['A']
+    no_terminal_signature=[rule.replace('ТЕСТ.','ТЕСТ') for rule in RULES]
+    assert cards.owner_reviewed_b_plan(lid,PRODUCT,no_terminal_signature,[])['candidates']['B']==expected_chat.removesuffix('.')
+    context=cards.contextual_instruction_examples()
+    assert len(context)==1 and context[0]['approval_kind']=='contextual_example' and context[0]['approval_date']=='2026-12-26'
+    assert 'T-1' in context[0]['scope'] and context[0]['body']==cards.OWNER_APPROVED_CLOSURE_PREFIX+cards.VERIFIED_CLOSURE_INSTRUCTION
+    assert all(item['approval_kind']=='exact_body' and item['approval_date']=='2026-12-26' for item in cards.owner_approved_catalog())

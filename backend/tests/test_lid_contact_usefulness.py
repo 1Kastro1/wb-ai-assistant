@@ -11,7 +11,7 @@ from app.lid_contact_guard import ISSUE,issues,required,candidate_scope
 from app.owner_reply_policy import fingerprint,enforce_owner_rules,saved_rule_quality
 from app.review_context import context_proof
 from app.review_autonomy import record_evidence,delivery_issue,CONTENT_STALE
-from app.review_action_cards import OWNER_APPROVED_CLOSURE_CHAT,OWNER_APPROVED_CLOSURE_PREFIX,VERIFIED_CLOSURE_INSTRUCTION
+from app.review_action_cards import OWNER_APPROVED_CLOSURE_CHAT,OWNER_APPROVED_CLOSURE_PREFIX,CLOSURE_ALTERNATE_PREFIX,VERIFIED_CLOSURE_INSTRUCTION
 
 LID='Крышка закрывается только с третьей попытки.'
 RULES=[
@@ -26,7 +26,7 @@ ACTUAL_BAD='Здравствуйте! Благодарим за отзыв. Кр
 PREFIX='Здравствуйте! Спасибо за отзыв. Нам жаль, что закрывание крышки вызывает затруднения. '
 SIGNED='\nС уважением, Магазин ТЕСТ.'
 B_GOOD='Здравствуйте! '+OWNER_APPROVED_CLOSURE_PREFIX+OWNER_APPROVED_CLOSURE_CHAT+SIGNED
-A_GOOD=PREFIX+OWNER_APPROVED_CLOSURE_CHAT+SIGNED
+A_GOOD='Здравствуйте! '+CLOSURE_ALTERNATE_PREFIX+OWNER_APPROVED_CLOSURE_CHAT+SIGNED
 
 def review(text=LID,rating=1,market='wb',**values):
     return SimpleNamespace(text=text,rating=rating,marketplace=market,sections={},**{**classify(text,'Тест'),**values})

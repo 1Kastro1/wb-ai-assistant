@@ -16,7 +16,8 @@ type Template = {
 };
 type Options = {brands:string[];categories:string[]};
 type TemplatePage = {items:Template[];total:number;filters?:Options};
-type EditorialCatalog = {items:{id:string;title:string;scope:string;body:string}[];enabled:boolean;test_only:true;publication_allowed:false};
+type EditorialItem = {id:string;title:string;scope:string;body:string;approval_kind?:'exact_body'|'contextual_example';approval_date?:string};
+type EditorialCatalog = {items:EditorialItem[];contextual_examples?:EditorialItem[];enabled:boolean;test_only:true;publication_allowed:false};
 type IntegrityReport = {checked_at?:string;templates_checked:number;contexts_checked:number;quarantined_contexts:number;fully_quarantined_templates:number;items:{id:string;text:string;checked:number;quarantined:number;active:number;reasons:Record<string,number>}[];manual_issues:{id:string;text:string;reasons:string[]}[];similar_families:{name:string;variants:number}[];repaired_builtin_templates:{id:string;before:string;after:string}[]};
 
 function NewTemplate({onCancel,onSaved}:{onCancel:()=>void;onSaved:()=>void}){
@@ -123,10 +124,15 @@ export default function ReplyTemplates(){
    <p className="muted">{editorial.enabled?'Используются в тестовом режиме.':'Сохранены; тестовый подбор сейчас выключен.'} Для каждого нового отзыва проверяются факты и правила магазина. Отправка и обучение отключены.</p>
    <p className="muted">Приветствие и подпись добавляются из действующих правил магазина. Это условные сценарии, а не готовые ответы для любого товара.</p>
    <div className="template-list">{editorial.items.map(item=><article className="template-card" key={item.id}>
-    <header className="template-card-head"><strong>{item.title}</strong><span>Согласован владельцем</span></header>
+    <header className="template-card-head"><strong>{item.title}</strong><span>{item.approval_kind==='exact_body'?'Текст согласован владельцем':'Источник согласования не уточнён'}</span></header>
     <p className="muted">{item.scope}</p>
     <p className="library-answer template-text">{item.body}</p>
    </article>)}</div>
+   {!!editorial.contextual_examples?.length&&<div className="template-list">{editorial.contextual_examples.map(item=><article className="template-card" key={item.id}>
+    <header className="template-card-head"><strong>{item.title}</strong><span>Одобрен пример в контексте, не дословный шаблон</span></header>
+    <p className="muted">{item.scope}</p>
+    <p className="library-answer template-text">{item.body}</p>
+   </article>)}</div>}
   </details>}
   {integrity?.checked_at&&<details className="card">
    <summary>Аудит библиотеки · исключено контекстов {integrity.quarantined_contexts.toLocaleString('ru-RU')}</summary>

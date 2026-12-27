@@ -253,18 +253,25 @@ def test_instruction_candidate_is_never_designated_owner_reviewed(monkeypatch):
         assert not db.scalar(select(VerifiedReplyContext)) and not db.scalar(select(Publication))
 
 
-@pytest.mark.parametrize('facts',[[],[FACT]])
-def test_historical_owner_card_provenance_never_requalifies(monkeypatch,facts):
+@pytest.mark.parametrize('legacy',['pre331_chat','331_long_chat','pre331_instruction','prior_praise'])
+def test_historical_owner_card_provenance_never_requalifies(monkeypatch,legacy):
     """The genuine prior catalog/scaffold markers cannot become current proof."""
     from app.review_action_cards import approved_variants
     from app.owner_reply_policy import context_constraints
     from app.learned_reply_templates import remember_template
+    facts=[FACT] if legacy=='pre331_instruction' else []
     mock_generation(monkeypatch,facts)
     prefix='Спасибо за отзыв. Нам жаль, что закрывание крышки вызывает затруднения. '
+    if legacy=='331_long_chat':
+        prefix='Спасибо, что сообщили. Приносим извинения за неудобство при закрывании крышки. '
     if facts:
         entry={'id':'closure-difficult-instruction-b','title':'Трудно закрыть крышку — подтверждённая инструкция',
             'scope':'Только при совпадении всей жалобы и полной проверенной инструкции производителя для точного артикула товара. Если подтверждения нет, этот текст не используется.',
             'body':prefix+'При закрывании совместите выступы с пазами, затем равномерно нажмите на оба края. Не прилагайте силу.'}
+    elif legacy=='prior_praise':
+        entry={'id':'organizer-storage-praise-b','title':'Положительный отзыв — удобное хранение',
+            'scope':'Только при совпадении обеих конкретных похвал об организации хранения и лёгком поиске вещей; товар подтверждён как органайзер.',
+            'body':'Благодарим за отзыв! Здорово, когда нужные вещи легко находить. Рады, что органайзер пригодился!'}
     else:
         entry={'id':'closure-difficult-seller-chat-b','title':'Трудно закрыть крышку — уточнение у продавца',
             'scope':'Только когда подтверждённой рекомендации нет, и покупатель ещё не сообщил, остаётся ли крышка закрытой после успешной попытки.',
@@ -272,11 +279,11 @@ def test_historical_owner_card_provenance_never_requalifies(monkeypatch,facts):
     def digest(value):
         return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,default=str).encode()).hexdigest()
     with Session() as db:
-        p,r=populate(db)
+        p,r=populate(db,PRAISE,5,'ozon') if legacy=='prior_praise' else populate(db)
         with trial.scope(db,r):
             old=approved_variants(r,p,RULES,facts)
             assert old
-            if not facts:
+            if legacy=='331_long_chat':
                 a,b=old['candidates']['A'],old['candidates']['B']
                 old['candidates']={'A':b,'B':a}
             style=context_constraints(RULES,r)

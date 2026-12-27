@@ -16,6 +16,10 @@ test('editorial catalogue is a collapsed, read-only view using existing theme cl
  assert.match(block,/условные сценарии/);
  assert.match(block,/item\.scope/);
  assert.match(block,/item\.body/);
+ assert.match(block,/approval_kind==='exact_body'\?'Текст согласован владельцем'/);
+ assert.match(block,/editorial\.contextual_examples/);
+ assert.match(block,/Одобрен пример в контексте, не дословный шаблон/);
+ assert.match(block,/Источник согласования не уточнён/);
  assert.match(block,/className="template-list"/);
  assert.match(block,/className="template-card"/);
  assert.match(block,/className="library-answer template-text"/);
