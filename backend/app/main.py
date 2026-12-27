@@ -849,16 +849,26 @@ class LiveCanaryArm(Payload):
     draft_id: str = Field(min_length=1,max_length=100)
     revision: int = Field(ge=1)
     text_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    ui_scope: Literal['wb_negative'] | None = None
 
 class LiveCanaryReadback(Payload):
     action_id: str = Field(min_length=1,max_length=100)
     provider_readback_verified: bool
 
+@app.get('/settings/live-canary/preview')
+async def live_canary_preview(auth: OWNER, db: DB, response: Response):
+    from . import live_canary, live_canary_view
+    response.headers['Cache-Control'] = 'no-store'
+    cfg = await live_canary.attest() if live_canary.enabled() else None
+    return live_canary_view.preview(db, auth['user_id'], active_store(db, auth), cfg)
+
+
 @app.post('/settings/live-canary/arm')
 async def live_canary_arm(body: LiveCanaryArm, auth: OWNER, db: DB, request: Request):
     from . import live_canary
     cfg=await live_canary.attest()
-    result=live_canary.arm(db,auth['user_id'],body.review_id,body.draft_id,body.revision,body.text_sha256,cfg)
+    result=live_canary.arm(db,auth['user_id'],body.review_id,body.draft_id,body.revision,body.text_sha256,cfg,
+        ui_scope=body.ui_scope,ui_store=active_store(db,auth) if body.ui_scope else None)
     request.state.activity_details={'event':'live_canary_arm','test_mode':True}
     return result
 

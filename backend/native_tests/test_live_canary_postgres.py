@@ -459,3 +459,59 @@ def test_owner_reviewed_b_preview_real_checker_mock_never_canary_eligible(env,mo
         with pytest.raises(ValueError):
             c.g.arm(s,OWNER,r.id,d.id,d.revision,c.g.digest(d.text),c.g.config())
     assert c.writes==[]
+
+
+def _scoped_setup(env,monkeypatch):
+    c=Scenario(env,monkeypatch,'wb',2)
+    with c.db.Session() as s:
+        schedule=dict(c.db.setting(s,'automation_schedule'));schedule['publication_enabled']=False
+        c.db.set_setting(s,'automation_schedule',schedule)
+        c.db.set_setting(s,'active_store:'+OWNER,c.store)
+        s.add(c.db.StoreProfile(id='synthetic-other',name='Synthetic other',provider='wb'))
+        s.commit()
+    did,rev=c.generate()
+    from app.live_canary_view import preview
+    with c.db.Session() as s:
+        before=[s.query(t).count() for t in (c.db.Action,c.db.Publication,c.db.Setting)]
+        nreads=len(c.writes),c.reads,len(c.ollama)
+        view=preview(s,OWNER,c.store,c.g.config())
+        assert view['state']=='candidate' and view['answer']==c.answer
+        assert [s.query(t).count() for t in (c.db.Action,c.db.Publication,c.db.Setting)]==before
+        assert (len(c.writes),c.reads,len(c.ollama))==nreads
+        assert not s.new and not s.dirty and not s.deleted
+        result=c.g.arm(s,OWNER,c.rid,did,rev,c.g.digest(c.answer),c.g.config(),ui_scope=c.g.UI_SCOPE,ui_store=c.store)
+    return c,result['action_id']
+
+def test_scoped_preview_readonly_and_committed_rotation_denies(env,monkeypatch):
+    c,aid=_scoped_setup(env,monkeypatch)
+    def rotate():
+        with c.db.Session() as s:
+            c.db.set_setting(s,'active_store:'+OWNER,'synthetic-other');s.commit()
+    c.before_write=rotate
+    c.confirm(aid)
+    print('COMMITTED_ACTIVE_STORE_ROTATION',len(c.writes),c.state().get('egress_used'))
+    assert c.writes==[] and c.state()['egress_used'] is False
+
+def test_scoped_active_store_locked_at_final_egress(env,monkeypatch):
+    from sqlalchemy import select
+    from sqlalchemy.exc import OperationalError
+    c,aid=_scoped_setup(env,monkeypatch)
+    source=c.g.ui_scope_current;checked=[]
+    def concurrent_rotation(session,state,review,*,lock=False):
+        valid=source(session,state,review,lock=lock)
+        if valid and state.get('status')=='consumed' and c.g.permit.get() is not None:
+            assert lock
+            # A separate transaction cannot acquire the exact owner row before
+            # our durable egress authorization commit. No timing assumption.
+            with c.db.Session() as s:
+                with pytest.raises(OperationalError):
+                    s.scalar(select(c.db.Setting).where(c.db.Setting.key=='active_store:'+OWNER).with_for_update(nowait=True))
+                s.rollback()
+            checked.append(True)
+        return valid
+    monkeypatch.setattr(c.g,'ui_scope_current',concurrent_rotation)
+    c.confirm(aid)
+    assert checked and len(c.writes)==1 and c.state()['egress_used'] is True
+    with c.db.Session() as s:
+        c.db.set_setting(s,'active_store:'+OWNER,'synthetic-other');s.commit()
+        assert c.db.setting(s,'active_store:'+OWNER)=='synthetic-other'
