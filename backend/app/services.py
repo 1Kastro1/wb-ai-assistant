@@ -85,6 +85,8 @@ def review_verified_facts(db, review, product, rules=None):
     verified_facts = trusted_product_facts(db, product)
     from .fitment_review_template import current_owner_types
     verified_facts += current_owner_types(db,review,product)
+    from .owner_positive_observation import inject_current
+    verified_facts=inject_current(db,review,product,verified_facts)
     specific_case = specific_review_case(review, product)
     from .product_guidance import fusso_instruction
     if review_intent(review.text) == 'SURFACE_MARKS' and fusso_instruction(product):
@@ -536,8 +538,10 @@ def assess_reply(review, product, reply, verified_facts=None):
     analysis = analyze_customer_message(message, review.rating)
     acknowledged = bool(analysis['complaints']) and not missing_complaints(analysis, reply)
     simple_praise = len(message.split()) <= 5 and analysis['sentiment'] == 'positive' and not analysis['complaints']
+    from .owner_positive_observation import relevance as reviewed_praise_relevance
     if (overlap or len(review_words) <= 1 or acknowledged or simple_praise or audited_praise
-            or _addresses_review_topic(message, reply) or (specific_case or {}).get('answer') == reply):
+            or _addresses_review_topic(message, reply) or reviewed_praise_relevance(review,product,reply,verified_facts)
+            or (specific_case or {}).get('answer') == reply):
         score += 12
         breakdown['relevance']['score'] = 12
     else:
@@ -608,6 +612,8 @@ def assess_reply(review, product, reply, verified_facts=None):
             score = min(score, 75)
             issues.append('способ применения не подтверждён сведениями о товаре')
     contradictions = semantic_reply_issues(review, product, reply)
+    from .owner_positive_observation import issues as reviewed_praise_issues
+    contradictions.extend(reviewed_praise_issues(review,product,reply,verified_facts if verified_facts is not None else []))
     if verified_facts is not None:
         from .reply_text_integrity import fact_issues
         contradictions.extend(fact_issues(reply, verified_facts, product))
@@ -1850,6 +1856,10 @@ def propose_publish(db, review_ids):
             from .lid_contact_guard import candidate_scope as lid_contact_scope,issues as lid_contact_issues
             claims=technical_claims(draft.text)
             from .fitment_review_template import template_like, publication_issue as fitment_review_issue
+            from .owner_positive_observation import claims as reviewed_praise, publication_issue as reviewed_praise_issue
+            if reviewed_praise(draft.text):
+                if issue:=reviewed_praise_issue(review,product,draft,rules,review_verified_facts(db,review,product,rules)):
+                    raise ValueError(issue)
             if template_like(draft.text) or (draft.quality or {}).get('fitment_owner_template'):
                 if issue := fitment_review_issue(review,product,draft,rules,review_verified_facts(db,review,product,rules)):
                     raise ValueError(issue)
@@ -1975,8 +1985,10 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
         # current product before selecting owner rules and computing them.
         from .fitment_review_template import template_like, publication_issue as fitment_review_issue
         fitment_template = not question and (template_like(draft.text) or (draft.quality or {}).get('fitment_owner_template'))
+        from .owner_positive_observation import claims as reviewed_praise, publication_issue as reviewed_praise_issue
+        reviewed_r90=not question and reviewed_praise(draft.text)
         product=(db.scalar(select(Product).where(Product.id==review.product_id).with_for_update().execution_options(populate_existing=True))
-                 if not question and (lid_contact_scope(review) or fitment_template) else db.get(Product,review.product_id))
+                 if not question and (lid_contact_scope(review) or fitment_template or reviewed_r90) else db.get(Product,review.product_id))
         if question:
             from .question_research import publication_issue as official_publication_issue
             if issue := official_publication_issue(review, product, draft):
@@ -1988,6 +2000,9 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
         if question and (date_issue := publication_issue(db, review, product, draft.text)):
             raise ValueError(date_issue)
         rules = matching_owner_rules(db, product, for_questions=question)
+        if reviewed_r90:
+            if issue:=reviewed_praise_issue(review,product,draft,rules,review_verified_facts(db,review,product,rules)):
+                raise ValueError(issue)
         if fitment_template:
             if issue := fitment_review_issue(review,product,draft,rules,review_verified_facts(db,review,product,rules)):
                 raise ValueError(issue)

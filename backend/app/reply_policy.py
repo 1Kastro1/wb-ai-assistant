@@ -474,6 +474,8 @@ def semantic_reply_issues(review, product, reply):
     name = (getattr(product, 'name', '') + ' ' + getattr(product, 'category', '')).lower().replace('ё', 'е')
     from .reply_text_integrity import text_issues
     issues = conversational_issues(reply) + text_issues(reply)
+    from .owner_positive_observation import issues as reviewed_praise_issues
+    issues.extend(reviewed_praise_issues(review,product,reply))
     from .explicit_review_concerns import issues as explicit_concern_issues
     issues.extend(explicit_concern_issues(review, analysis, reply))
     from .directional_review_guard import issues as directional_issues
