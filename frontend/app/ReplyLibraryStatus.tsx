@@ -6,6 +6,7 @@ import {AnimatedNumber} from './WorkspaceMotion';
 import './reply-library.css';
 import ReviewPolicyCampaign from './ReviewPolicyCampaign';
 import ReplyTemplates from './ReplyTemplates';
+import OzonOneShotApproval from './OzonOneShotApproval';
 type Row=Record<string,any>;
 type Tab='overview'|'templates'|'attention'|'retry'|'verified'|'history';
 type Cases={key:string;items:Row[];total:number;error?:string};
@@ -86,6 +87,7 @@ export default function ReplyLibraryStatus({onRule,onOpen}:{onRule?:(rule:Row)=>
  return <section className="reply-library" aria-label="Библиотека ответов">
   <header className="library-heading"><div><p className="eyebrow">ПРОВЕРЕННЫЕ ОТВЕТЫ</p><h1>Библиотека ответов</h1></div><span className={'library-state '+(data?status(data.job).tone:'neutral')}>{data?status(data.job).label:'Загрузка…'}</span></header>
   {error&&<p role="status" className="library-feedback warning">{error}</p>}
+  <OzonOneShotApproval/>
   <div className="library-tabs" role="group" aria-label="Разделы библиотеки">{nav.map(([id,label])=><button key={id} type="button" aria-pressed={tab===id} onClick={()=>changeTab(id)}>{label}</button>)}</div>
   <div className="library-panel" aria-label={nav.find(([id])=>id===tab)?.[1]} aria-busy={isCase&&(loading||!current)}>
    {tab==='templates'?<ReplyTemplates/>:tab==='overview'?<ReplyLibraryOverview data={data} onTab={changeTab}/>:<>

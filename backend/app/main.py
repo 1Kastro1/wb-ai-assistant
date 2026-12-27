@@ -85,6 +85,12 @@ async def lifespan(app):
         if os.environ.get('WB_BACKGROUND_ROLE') == 'api':
             recover_inflight_publications(db)
         db.commit()
+    # A deployment/process restart must never resurrect a prior one-shot
+    # consent. No marker is written on an ordinary unused installation.
+    from .ozon_one_shot_proof import invalidate_existing_intent
+    if not invalidate_existing_intent():
+        import logging
+        logging.getLogger(__name__).error('Пробное согласие заблокировано: не удалось записать защитный маркер.')
     if os.environ.get('WB_BACKGROUND_ROLE') == 'api':
         yield
         return
@@ -869,6 +875,42 @@ async def live_canary_close(body: LiveCanaryReadback, auth: OWNER, db: DB, reque
     result=await live_canary.close_after_readback(db,auth['user_id'],body.action_id,body.provider_readback_verified)
     request.state.activity_details={'event':'live_canary_owner_readback','test_mode':True}
     return result
+
+class OzonOneShotApproval(Payload):
+    review_id: str = Field(min_length=1,max_length=200)
+    draft_id: str = Field(min_length=1,max_length=100)
+    revision: int = Field(ge=1,strict=True)
+    text_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    proof_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    store_display_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    acknowledge: bool = Field(strict=True)
+
+class OzonOneShotWithdrawal(Payload):
+    intent_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+
+@app.get('/review-library/ozon-one-shot')
+def ozon_one_shot_status(auth: OWNER):
+    from .ozon_one_shot_proof import status
+    return status()
+
+
+@app.post('/review-library/ozon-one-shot/approve')
+def ozon_one_shot_approve(body: OzonOneShotApproval, auth: OWNER, request: Request):
+    from .ozon_one_shot_proof import approve
+    result=approve(auth['user_id'],body.review_id,body.draft_id,body.revision,
+                   body.text_sha256,body.proof_sha256,body.store_display_sha256,body.acknowledge)
+    request.state.activity_details={'event':'ozon_one_shot_local_approval','test_only':True}
+    return result
+
+
+@app.post('/review-library/ozon-one-shot/revoke')
+def ozon_one_shot_revoke(body: OzonOneShotWithdrawal, auth: OWNER, request: Request):
+    from .ozon_one_shot_proof import revoke
+    result=revoke(auth['user_id'],body.intent_sha256)
+    request.state.activity_details={'event':'ozon_one_shot_local_withdrawal','test_only':True}
+    return result
+
 
 @app.patch('/settings/modes')
 def modes(body: Modes, auth: OWNER, db: DB):
