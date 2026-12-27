@@ -863,6 +863,18 @@ async def live_canary_preview(auth: OWNER, db: DB, response: Response):
     return live_canary_view.preview(db, auth['user_id'], active_store(db, auth), cfg)
 
 
+class LiveCanaryPrepare(Payload):
+    review_id: str = Field(min_length=1,max_length=200)
+    review_pin: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+@app.post('/settings/live-canary/prepare')
+async def live_canary_prepare(body: LiveCanaryPrepare, auth: OWNER, db: DB, background: BackgroundTasks):
+    from . import live_canary, pending_canary
+    cfg=await live_canary.attest()
+    result=pending_canary.create_job(db,auth['user_id'],body.review_id,cfg,body.review_pin)
+    background.add_task(run_job_queue)
+    return result
+
 @app.post('/settings/live-canary/arm')
 async def live_canary_arm(body: LiveCanaryArm, auth: OWNER, db: DB, request: Request):
     from . import live_canary

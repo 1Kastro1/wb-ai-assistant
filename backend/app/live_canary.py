@@ -176,7 +176,11 @@ def exact_proof(db,review,draft,cfg,*,reserved_id=None):
     from .publication_constraints import publication_restriction
     from .safety import validate_reply
     from .confirmed_reply_repair import confirmed_issue,repair_unverified
-    if (not source_current(draft,review,cfg) or not complete_text_review(review) or not needs_context_check(review)
+    from . import pending_canary
+    selection=pending_canary.selected(db,cfg)
+    ordinary_source=selection is None and not (draft.quality or {}).get(pending_canary.MARKER) and source_current(draft,review,cfg)
+    pending_origin = None if ordinary_source else pending_canary.final_origin(db,draft,review,cfg)
+    if ((not ordinary_source and not pending_origin) or not complete_text_review(review) or not needs_context_check(review)
             or publication_restriction(review) or (review.sections or {}).get('_context_pending')
             or confirmed_issue(review,draft.text) or repair_unverified(draft.quality)
             or validate_reply(draft.text)!=draft.text):
@@ -232,6 +236,8 @@ def exact_proof(db,review,draft,cfg,*,reserved_id=None):
             valid_partition=True
     if not valid_partition:
         raise ValueError(DENIED)
+    if pending_origin and not pending_canary.final_origin(db,draft,review,cfg,pending_canary.proof_plan(review,product,rules,facts,draft.text)):
+        raise ValueError(DENIED)
     return {'review_id':review.id,'store_id':store.id,'provider':store.provider,'external_id':review.wb_review_id,
             'draft_id':draft.id,'revision':draft.revision,'text_sha256':digest(draft.text),
             'proof':fingerprint([proof,q.get('independent_review'),q.get('delivery_evidence_key'),modelkey]),
@@ -239,7 +245,7 @@ def exact_proof(db,review,draft,cfg,*,reserved_id=None):
                 'enabled','autonomous_reviews','drafts_enabled','publication_enabled','publication_markets',
                 'publication_reviews','publication_questions','publication_low_ratings','publication_all_low_ratings',
                 'publication_authorization','publication_authorized_by')}),
-            'release':cfg['release'],'config':fingerprint(cfg)}
+            'release':cfg['release'],'config':fingerprint(cfg),**({'pending_origin':fingerprint(pending_origin)} if pending_origin else {})}
 
 def ui_scope_current(db,state,review,*,lock=False):
     # The optional narrow owner UI scope is not a new authorization path.
@@ -285,6 +291,11 @@ def arm(db,actor_id,review_id,draft_id,revision,text_sha256,cfg,*,ui_scope=None,
     if not ui_scope_current(db,{'actor_id':actor_id,**scope},review,lock=True):
         raise ValueError(DENIED)
     binding=exact_proof(db,review,draft,cfg)
+    if binding.get('pending_origin'):
+        from .pending_canary import origin
+        receipt=origin(db,draft,review,cfg)
+        if not receipt or receipt['claim']['actor_id']!=actor_id or ui_scope!=UI_SCOPE or ui_store!=receipt['claim']['store_id']:
+            raise ValueError(DENIED)
     if eligibility_reason(db,review,draft,setting(db,'automation_schedule',{})):
         raise ValueError(DENIED)
     aid=str(uuid4())
