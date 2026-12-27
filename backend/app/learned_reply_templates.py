@@ -294,6 +294,9 @@ def _mentions_marketplace(answer):
 def _index_shared_reply(db, review, product, rules, answer, verdict, *, verified_at=None):
     from .owner_reply_policy import anonymous_opening, constraints
     from .verified_reply_library import remember_shared
+    from .ozon_candidate_provenance import learning_blocked
+    if learning_blocked(db,review):
+        return False
 
     key = shared_review_key(review, product)
     if not key or _mentions_marketplace(answer) or not matches_review_tone(review, answer):
@@ -309,7 +312,8 @@ def _index_shared_reply(db, review, product, rules, answer, verdict, *, verified
 
 def owner_edit_candidate(db, review, product, rules, facts, draft, actor_id):
     from .editorial_trial import draft_trial
-    if draft_trial(draft):
+    from .ozon_candidate_provenance import learning_blocked
+    if draft_trial(draft) or learning_blocked(db,review):
         return
     """The saved draft is the candidate; do not create an unverified library proof."""
     from .db import User
@@ -330,7 +334,8 @@ def owner_edit_candidate(db, review, product, rules, facts, draft, actor_id):
 
 def remember_template(db, review, product, rules, facts, draft):
     from .editorial_trial import draft_trial
-    if draft_trial(draft):
+    from .ozon_candidate_provenance import learning_blocked
+    if draft_trial(draft) or learning_blocked(db, review):
         return False
     from .lid_contact_guard import issues as lid_contact_issues
     if lid_contact_issues(review,product,facts,draft.text):

@@ -71,6 +71,8 @@ class OllamaProvider:
             operation = lambda: guard.request('ollama', 'chat', body=body, **request_options)
             context = body['options']['num_ctx']
             http_timeout = min(600, request_options.get('timeout_seconds') or 120)
+            from .ozon_candidate_provenance import note_model_request
+            note_model_request(metric_phase, body)
             started = time.monotonic()
             try:
                 result = await budget.run(operation) if budget else await operation()
@@ -109,6 +111,8 @@ class OllamaProvider:
             content = content.rsplit('</think>', 1)[-1]
         elif '<think>' in content:
             raise ValueError('Локальная модель не завершила ответ. Повторите запрос.')
+        from .ozon_candidate_provenance import note_model_response
+        note_model_response(metric_phase, body, content.strip(), result.get('model'))
         return content.strip()
 
     async def structured(self, messages, schema, *, task=None, timeout_seconds=None):
@@ -551,7 +555,7 @@ def store_credentials(db, store_id):
     return store, decrypt_secret(account.encrypted_token)
 
 
-def upsert_market_review(db, store, external_id, product_external_id, product_name, brand, rating, text, created_at, answered=False, answer='', *, sections=None):
+def upsert_market_review(db, store, external_id, product_external_id, product_name, brand, rating, text, created_at, answered=False, answer='', *, sections=None, provenance_absent=False):
     product_id = f'{store.provider}:{store.id}:{product_external_id}'
     if store.provider == 'ozon' and not db.get(Product, product_id):
         product_id = setting(db, f'ozon-product:{store.id}:{product_external_id}', product_id)
@@ -560,6 +564,7 @@ def upsert_market_review(db, store, external_id, product_external_id, product_na
     db.flush()
     lookup = select(Review).where(Review.wb_account_id == store.id, Review.wb_review_id == str(external_id))
     row = db.scalar(lookup.with_for_update() if answer is None else lookup)
+    new_receipt = row is None
     if not row:
         row = Review(id=f'{store.id}:{external_id}', wb_account_id=store.id, wb_review_id=str(external_id), product_id=product_id, status='unanswered', marketplace=store.provider)
     row.text, row.rating, row.created_at = mask_vin(text or ''), int(rating or 0), str(created_at or now())
@@ -584,6 +589,9 @@ def upsert_market_review(db, store, external_id, product_external_id, product_na
         setattr(row, key, value)
     row.status = 'published' if row.is_answered else ('manual_review' if row.manual else ('draft_ready' if db.scalar(select(Draft).where(Draft.review_id == row.id)) else 'unanswered'))
     db.add(row)
+    if new_receipt and store.provider == 'ozon':
+        from .ozon_candidate_provenance import enroll
+        enroll(db, row, explicit_provider_date=created_at, confirmed_absent=provenance_absent)
     return row
 
 

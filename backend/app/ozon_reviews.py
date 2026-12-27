@@ -181,7 +181,7 @@ async def fresh_head_page(db, store, headers, state, persist, cancelled):
             row = upsert_market_review(db, store, rid, item.get('sku') or item.get('product_id') or 'unknown',
                 item.get('product_name') or item.get('sku_name'), '', item.get('rating'), content,
                 item.get('published_at') or item.get('created_at'), answered, evidence['text'],
-                sections=review_sections(item, 'ozon'))
+                sections=review_sections(item, 'ozon'), provenance_absent=zero and evidence['state'] == 'absent')
             if evidence['state'] != 'absent':
                 row.status = evidence['state']
             db.commit()
@@ -284,16 +284,16 @@ async def sync_reviews(provider, db, store_id, progress=None, cancelled=None, re
             previous = db.scalar(select(Review).where(Review.wb_account_id==store_id, Review.wb_review_id==str(item['id'])))
             saved = snapshot(previous) if previous else (False,'','unanswered')
             content = '\n'.join(str(item.get(k) or '') for k in ('text','positive','negative')).strip()
+            raw_count = item.get('comments_amount')
+            zero = (type(raw_count) is int and raw_count == 0) or raw_count == '0'
             row = upsert_market_review(db, store, item['id'],item.get('sku') or item.get('product_id') or 'unknown',
                 item.get('product_name') or item.get('sku_name'),'',item.get('rating'),content,
                 item.get('published_at') or item.get('created_at'),saved[0],saved[1],
-                sections=review_sections(item, 'ozon'))
+                sections=review_sections(item, 'ozon'), provenance_absent=zero and not saved[0] and not saved[1])
             if saved[2] in ('publishing','answer_pending','answer_unknown'):
                 row.status = saved[2]
             expected, rid = snapshot(row), row.id
             db.commit()  # Do not hold row locks while awaiting Ozon.
-            raw_count = item.get('comments_amount')
-            zero = (type(raw_count) is int and raw_count == 0) or raw_count == '0'
             evidence = {'state':'absent','text':''} if zero and not saved[0] and not saved[1] else await seller_reply(headers,item['id'],cancelled)
             apply_reply(db,rid,expected,evidence)
             total += 1

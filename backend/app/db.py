@@ -435,6 +435,9 @@ def setting(db, key, default=None):
 
 
 def set_setting(db, key, value):
+    if key in ('test_mode','editorial_action_cards_enabled','automation_schedule','safe_mode','assistant_enabled'):
+        from .ozon_candidate_provenance import note_mode_write
+        note_mode_write(db,key,value)
     db.merge(Setting(key=key, value=value))
 
 
