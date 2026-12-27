@@ -38,18 +38,18 @@ assert set(v)==set(keys)
 for k in "old oldtree review_head new tree".split():assert re.fullmatch(r"[a-f0-9]{40}",v[k])
 for k in "diffpin old_backend_source_pin backend_source_pin old_frontend_source_pin frontend_source_pin model_digest".split():assert re.fullmatch(r"[a-f0-9]{64}",v[k])
 assert len({v[k] for k in ("old","review_head","new")})==3
-assert v["old"]=="183a31b3a90cf3ed61f551b315faa5d5cbdfa1c3"
-assert v["oldtree"]=="a8dc0c2d8d0eae84865bdfa36023ab0526e78661"
-assert v["review_head"]=="c2c02b1e1f744b0630980404f5357ce5440e00d7"
-assert v["new"]=="db4ca7471f95892343a8e73f558468290027ce7f"
-assert v["tree"]=="ecda8fb35efada75a8edd14e641cf51d500eb0e1"
-assert v["old_backend_source_pin"]=="e24e09068a4d4b945fe68f9813bdced9ec3d4a2788da209672447331d34623a7"
-assert v["backend_source_pin"]=="b81e2be0010371d01db26db73b23219a19a2fb60f1aaa454402615ec04f24783"
-assert v["old_frontend_source_pin"]=="ff4608351a65dd8aa5ad7c1daa8ba5398df5fb48263aecea009507a7fc2a8a1b"
-assert v["frontend_source_pin"]=="c7d40d29c4bfe932b09438622a5b0611b26e3a94821d75f76ecac882d5f7b4fc"
-assert (v["count_head"],v["count_total"])==("1","2")
+assert v["old"]=="db4ca7471f95892343a8e73f558468290027ce7f"
+assert v["oldtree"]=="ecda8fb35efada75a8edd14e641cf51d500eb0e1"
+assert v["review_head"]=="5c9bb3b0999c1781e1166eecb981446789707d50"
+assert v["new"]=="f2589b00b51ed6df0e5141cc04b6f36c55dc9aa8"
+assert v["tree"]=="75ae37d3c5423884c1e3b4a66d1840996a5ec378"
+assert v["old_backend_source_pin"]=="b81e2be0010371d01db26db73b23219a19a2fb60f1aaa454402615ec04f24783"
+assert v["backend_source_pin"]=="559c7727c85c0c5071f9ca1e5b291f1e0924d40914b4d52dda5c925c88de88ed"
+assert v["old_frontend_source_pin"]=="c7d40d29c4bfe932b09438622a5b0611b26e3a94821d75f76ecac882d5f7b4fc"
+assert v["frontend_source_pin"]=="6ddefc4ed6d3c6d5c29b4427939c15265aa7e41fcede2b7e28e27b961faca7db"
+assert (v["count_head"],v["count_total"])==("1","1")
 assert v["old_frontend_source_pin"]!=v["frontend_source_pin"]
-assert v["diffpin"]=="52b18753e57a66be9b3500b42bc9fb5825e4ca154359cb826e3d0fe15297d7ce"
+assert v["diffpin"]=="7f777e7cd3c782498875f59b87232c87cb8d018655cc48cf1226a2ae1a3d4064"
 for k in ("model","supervisor"):assert re.fullmatch(r"[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*",v[k]) and "cloud" not in v[k].casefold()
 assert v["model"]==v["supervisor"]
 assert not re.search(r"(?:^|/)qwen2\.5:3b",v["model"])
@@ -619,7 +619,11 @@ disk_ok || fail
 stage=FETCH
 git fetch --no-tags origin main >/dev/null 2>&1 || fail
 [[ "$(git rev-parse origin/main)" = "$new" && "$(git rev-parse "$new^{tree}")" = "$tree" ]] || fail
-[[ "$(git rev-parse "$new^1")" = "$old" && "$(git rev-parse "$new^2")" = "$review_head" && "$(git rev-parse "$review_head^{tree}")" = "$tree" ]] || fail
+# PR339 was squash-merged. Fetch the exact tested head, then require both
+# independent single-parent commits to share the exact pinned base and tree.
+git fetch --no-tags origin refs/pull/339/head >/dev/null 2>&1 || fail
+[[ "$(git rev-parse FETCH_HEAD)" = "$review_head" && "$(git rev-parse "$review_head^{tree}")" = "$tree" ]] || fail
+[[ "$(git rev-list --parents -n1 "$new")" = "$new $old" && "$(git rev-list --parents -n1 "$review_head")" = "$review_head $old" ]] || fail
 [[ "$(git rev-list --first-parent "$old..$new")" = "$new" ]] || fail
 [[ "$(git rev-parse "$old:backend/migrations")" = 91f8c69ce81d152fd360bd83b3d158629f5ed001 && "$(git rev-parse "$new:backend/migrations")" = 91f8c69ce81d152fd360bd83b3d158629f5ed001 && "$(git rev-parse "$old:deploy")" = 7963f5e4a2072b3acf4495a6b7aa7268d7f62ee4 && "$(git rev-parse "$new:deploy")" = 7963f5e4a2072b3acf4495a6b7aa7268d7f62ee4 ]] || fail
 [[ "$(git rev-parse "$old:docker-compose.yml")" = 32ea3fe90fc6c298fe817ee9b369596be0c6b03c && "$(git rev-parse "$new:docker-compose.yml")" = 32ea3fe90fc6c298fe817ee9b369596be0c6b03c ]] || fail
@@ -629,7 +633,7 @@ git merge-base --is-ancestor "$old" "$review_head" || fail
 [[ "$(git diff --name-only "$old" "$new"|sort|sha)" = "$diffpin" ]] || fail
 # Exact independently computed path-set hash plus scope. No migrations, deps or deploy tooling changed.
 git diff --name-only -z "$old" "$new"|python3 -I -c 'import sys,re
-p=sys.stdin.buffer.read().split(b"\0"); assert p[-1]==b"" and len(p)==9
+p=sys.stdin.buffer.read().split(b"\0"); assert p[-1]==b"" and len(p)==11
 for path in p[:-1]:
  v=path.decode("ascii");assert re.fullmatch(r"[A-Za-z0-9._/-]+",v) and ".." not in v
  assert v.startswith(("backend/app/","backend/tests/","backend/native_tests/","frontend/app/","frontend/tests/"))
