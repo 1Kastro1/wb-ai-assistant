@@ -442,4 +442,33 @@ def set_setting(db, key, value):
 
 
 def public(row):
-    return {c.name: getattr(row, c.name) for c in row.__table__.columns}
+    result = {c.name: getattr(row, c.name) for c in row.__table__.columns}
+    if isinstance(row, Product):
+        # Store-scoped owner type receipt metadata is not a public product fact.
+        # Database backups/ORM records remain unchanged; preserve generic index.
+        from .fitment_review_template import public_facts
+        result['facts'] = public_facts(row)
+    return result
+
+
+# Track only changed Product IDs. After their UPDATE/DELETE, read the
+# actual database row while its write lock is held, not a stale ORM snapshot.
+@event.listens_for(Session,'before_flush')
+def _capture_owner_type_invalidation(session,_context,_instances):
+    ids={p.id for p in set(session.dirty).union(session.deleted,session.new)
+         if isinstance(p,Product) and p.id}
+    if ids:
+        session.info.setdefault('_owner_type_products',set()).update(ids)
+
+
+@event.listens_for(Session,'after_flush_postexec')
+def _invalidate_owner_type_receipts(session,_context):
+    from .fitment_review_template import invalidate_product_bindings
+    ids=session.info.pop('_owner_type_products',set())
+    if ids:
+        invalidate_product_bindings(session,ids)
+
+
+@event.listens_for(Session,'after_rollback')
+def _clear_owner_type_invalidations(session):
+    session.info.pop('_owner_type_products',None)

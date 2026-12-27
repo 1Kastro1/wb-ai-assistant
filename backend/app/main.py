@@ -2216,11 +2216,31 @@ def _question_stats(db, active):
     return result
 
 
+def product_presentation(db, product, store, auth, *, epoch=None, authority=None):
+    from .fitment_review_template import owner_type_status, facts_revision
+    result = {**public(product),'facts_revision':facts_revision(product,store.id)}
+    if auth['role'] == 'owner':
+        result['owner_type_state'] = owner_type_status(db,product,store,epoch=epoch,authority=authority)
+    return result
+
+
+def product_presentations(db, products, store, auth):
+    rows=list(products)
+    epochs={}
+    if auth['role']=='owner' and rows:
+        from .fitment_review_template import epoch_key,_binding_key,_ledger_key
+        keys={key for p in rows for key in (epoch_key(p.id,store.id),_binding_key(p.id),_ledger_key(p.id,store.id))}
+        epochs={row.key:row.value for row in db.scalars(select(Setting).where(Setting.key.in_(keys)))}
+        return [product_presentation(db,p,store,auth,epoch=epochs.get(epoch_key(p.id,store.id),'initial'),
+                                     authority=(epochs.get(_ledger_key(p.id,store.id)),epochs.get(_binding_key(p.id)))) for p in rows]
+    return [product_presentation(db,p,store,auth) for p in rows]
+
+
 @app.get('/products')
 def products(auth: AUTH, db: DB, q: str = ''):
     store = db.get(StoreProfile, active_store(db, auth))
     scope = product_scope(store)
-    return [public(p) for p in db.scalars(select(Product).where(scope, product_search_condition(q)).limit(200))]
+    return product_presentations(db,db.scalars(select(Product).where(scope, product_search_condition(q)).limit(200)),store,auth)
 
 
 @app.get('/products/knowledge')
@@ -2286,8 +2306,9 @@ def products_paginated(auth: AUTH, db: DB, q: str = '', limit: int = 60, offset:
     name_key = func.replace(folded(Product.name), 'ё', 'е')
     article_key = folded(func.trim(Product.part_number))
     order = (name_key.desc(), Product.id) if sort == 'name-desc' else (case((article_key == '', 1), else_=0), article_key, name_key, Product.id) if sort == 'article' else (name_key, Product.id)
-    items = [{**public(p), 'official_domain': domains.get(p.id, ''), 'identity_warning': identity_warning(p)}
-             for p in db.scalars(query.order_by(*order).offset(offset).limit(limit))]
+    rows=list(db.scalars(query.order_by(*order).offset(offset).limit(limit)))
+    items = [{**item, 'official_domain': domains.get(p.id, ''), 'identity_warning': identity_warning(p)}
+             for p,item in zip(rows,product_presentations(db,rows,store,auth))]
     total = db.scalar(count_query) or 0
     return {'items': items, 'total': total, 'limit': limit, 'offset': offset, 'has_more': offset + len(items) < total, 'knowledge': knowledge}
 
@@ -2295,10 +2316,22 @@ def products_paginated(auth: AUTH, db: DB, q: str = '', limit: int = 60, offset:
 from .verified_instructions import attach_verified_instructions
 
 
+class ProductTypeIdentity(Payload):
+    id: str
+    marketplace: str
+    brand: str
+    part_number: str
+    name: str
+
+
 class Fact(Payload):
     text: str = Field(min_length=2, max_length=2000)
     source: str = Field(min_length=2, max_length=1000)
     kind: str = Field(default='instruction', pattern='^(instruction|restriction|faq|feature|product_type)$')
+    expected_identity: ProductTypeIdentity | None = None
+    expected_store_id: str | None = None
+    expected_previous_receipt: str | None = None
+    expected_owner_type_revision: str | None = None
 
 
 class OfficialDomain(Payload):
@@ -2337,22 +2370,32 @@ def product_fact(pid: str, body: Fact, auth: OWNER, db: DB):
     store_id = active_store(db, auth)
     store = db.get(StoreProfile, store_id)
     can_operate_store(auth, store)
-    product = db.get(Product, pid)
+    product = db.scalar(select(Product).where(Product.id==pid).with_for_update().execution_options(populate_existing=True))
     if not product_owned(db,store,product):
         raise HTTPException(404)
     if body.kind == 'product_type':
-        from .fitment_review_template import persist_owner_type, SOURCE
+        from .fitment_review_template import persist_owner_type, SOURCE, identity, owner_type_status
         if body.source != SOURCE:
             raise ValueError('Требуется подтверждение типа владельцем.')
-        product = db.scalar(select(Product).where(Product.id==pid).with_for_update().execution_options(populate_existing=True))
+        if identity(product) is None:
+            raise HTTPException(409, 'Сначала сверьте бренд и единственный подтверждённый артикул товара.')
+        required={'expected_identity','expected_store_id','expected_previous_receipt','expected_owner_type_revision'}
+        state=owner_type_status(db,product,store)
+        if (not required <= body.model_fields_set or body.expected_identity is None
+                or body.expected_store_id != store.id or body.expected_identity.model_dump()!=identity(product)
+                or body.expected_previous_receipt != state.get('receipt')
+                or body.expected_owner_type_revision != state['revision']):
+            raise HTTPException(409, 'Карточка, магазин или подтверждение типа изменились. Обновите карточку и подтвердите заново.')
         persist_owner_type(db,product,store,body.text,auth['user_id'])
         db.commit()
-        return public(product)
+        return product_presentation(db,product,store,auth)
     if body.source != 'Карточка товара' and not official_source(db, product, body.source):
         raise ValueError('Источник должен быть карточкой товара или страницей на подтверждённом домене производителя')
-    product.facts = product.facts + [{**body.model_dump(), 'verified_at': now(), 'verification_status': 'VERIFIED'}]
+    if {'expected_identity','expected_store_id','expected_previous_receipt','expected_owner_type_revision'} & body.model_fields_set:
+        raise ValueError('Подтверждение точного товара используется только для типа автозапчасти.')
+    product.facts = product.facts + [{**body.model_dump(exclude={'expected_identity','expected_store_id','expected_previous_receipt','expected_owner_type_revision'}), 'verified_at': now(), 'verification_status': 'VERIFIED'}]
     db.commit()
-    return public(product)
+    return product_presentation(db,product,store,auth)
 
 
 @app.post('/products/{pid}/research')
@@ -2382,21 +2425,27 @@ async def research_product(pid: str, auth: MARKET_OPERATOR, db: DB):
     if sources:
         remember_web_instruction_sources(product, sources)
         db.commit()
-    return {'product': public(product), 'found': len(sources), 'saved_instructions': saved,
+    return {'product': product_presentation(db,product,store,auth), 'found': len(sources), 'saved_instructions': saved,
             'verified_instructions': any(f.get('kind')=='instruction' for f in trusted_product_facts(db, product)),
             'message': warnings[0] if warnings else ''}
 
 
 @app.post('/products/{pid}/facts/{fact_index}/verify')
-def verify_product_fact(pid: str, fact_index: int, auth: OWNER, db: DB):
+def verify_product_fact(pid: str, fact_index: int, auth: OWNER, db: DB, expected_revision: str | None = None):
     store_id = active_store(db, auth)
     store = db.get(StoreProfile, store_id)
-    product = db.get(Product, pid)
+    product = db.scalar(select(Product).where(Product.id==pid).with_for_update().execution_options(populate_existing=True))
     if not product_owned(db,store,product):
         raise HTTPException(404, 'Товар не найден')
     facts = list(product.facts or [])
     if fact_index < 0 or fact_index >= len(facts):
         raise HTTPException(404, 'Источник не найден')
+    from .fitment_review_template import is_owner_type_fact
+    if is_owner_type_fact(facts[fact_index]):
+        raise HTTPException(403, 'Тип товара подтверждается только владельцем отдельным действием.')
+    from .fitment_review_template import facts_revision
+    if expected_revision != facts_revision(product,store.id):
+        raise HTTPException(409, 'Список сведений изменился. Обновите карточку товара.')
     fact = dict(facts[fact_index])
     if fact.get('verification_status') != 'WEB_UNVERIFIED' or not official_source(db, product, fact.get('source', '')):
         raise ValueError('Подтвердить можно только страницу на указанном официальном домене производителя')
@@ -2406,11 +2455,11 @@ def verify_product_fact(pid: str, fact_index: int, auth: OWNER, db: DB):
     facts[fact_index] = fact
     product.facts = facts
     db.commit()
-    return public(product)
+    return product_presentation(db,product,store,auth)
 
 
 @app.delete('/products/{pid}/facts/{fact_index}')
-def product_fact_delete(pid: str, fact_index: int, auth: MARKET_OPERATOR, db: DB):
+def product_fact_delete(pid: str, fact_index: int, auth: MARKET_OPERATOR, db: DB, expected_revision: str | None = None):
     store_id = active_store(db, auth)
     store = db.get(StoreProfile, store_id)
     can_operate_store(auth, store)
@@ -2420,12 +2469,33 @@ def product_fact_delete(pid: str, fact_index: int, auth: MARKET_OPERATOR, db: DB
     facts = list(product.facts or [])
     if fact_index < 0 or fact_index >= len(facts):
         raise HTTPException(404, 'Факт не найден')
+    from .fitment_review_template import is_owner_type_fact, public_facts, facts_revision
+    if is_owner_type_fact(facts[fact_index]):
+        raise HTTPException(403, 'Тип товара удаляется владельцем только по точному подтверждению выбранного магазина.')
+    if expected_revision != facts_revision(product,store.id):
+        raise HTTPException(409, 'Список сведений изменился. Обновите карточку товара.')
     removed = facts.pop(fact_index)
-    from .fitment_review_template import revoke_owner_type
-    revoke_owner_type(db,removed)
     product.facts = facts
     db.commit()
-    return {'removed': removed, 'facts': facts}
+    return {'removed': removed, 'facts': public_facts(product), 'facts_revision':facts_revision(product,store.id)}
+
+
+@app.delete('/products/{pid}/owner-type/{receipt}')
+def delete_owner_product_type(pid: str, receipt: str, auth: OWNER, db: DB):
+    from .fitment_review_template import _current_receipt_fact, revoke_owner_type
+    if not re.fullmatch(r'[0-9a-f]{32}',receipt):
+        raise HTTPException(404, 'Подтверждение не найдено')
+    store = db.get(StoreProfile, active_store(db,auth))
+    can_operate_store(auth,store)
+    product = db.scalar(select(Product).where(Product.id==pid).with_for_update()
+                        .execution_options(populate_existing=True))
+    if not product_owned(db,store,product):
+        raise HTTPException(404, 'Товар не найден')
+    fact=_current_receipt_fact(db,product,store.id)
+    if not fact or fact['receipt']!=receipt or not revoke_owner_type(db,fact):
+        raise HTTPException(409, 'Подтверждение изменилось или относится к другому магазину.')
+    db.commit()
+    return product_presentation(db,product,store,auth)
 
 
 @app.get('/analytics')

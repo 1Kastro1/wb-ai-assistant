@@ -17,6 +17,9 @@ from app.db import Base
 
 EXCLUDED_TABLES = {'alembic_version', 'wb_accounts', 'sessions', 'jobs', 'actions', 'publication_jobs', 'generation_claims', 'generation_outcomes'}
 EXCLUDED_SETTINGS = {'automation_schedule', 'scheduler_status', 'portable_sync'}
+# Historical transfer is not owner authorization; legacy rows and the new
+# separate ledger/binding/epoch must remain inert until reconfirmed.
+EXCLUDED_SETTING_PREFIXES = ('owner-auto-part-type-v2:', 'owner-type-epoch-v1:')
 
 
 def copy_database(source_path: Path, destination) -> dict[str, int]:
@@ -44,7 +47,7 @@ def copy_database(source_path: Path, destination) -> dict[str, int]:
                 while batch := rows.fetchmany(500):
                     values = [dict(row) for row in batch]
                     if table.name == 'app_settings':
-                        values = [row for row in values if row['key'] not in EXCLUDED_SETTINGS]
+                        values = [row for row in values if row['key'] not in EXCLUDED_SETTINGS and not row['key'].startswith(EXCLUDED_SETTING_PREFIXES)]
                     if values:
                         dst.execute(table.insert(), values)
                         copied += len(values)
