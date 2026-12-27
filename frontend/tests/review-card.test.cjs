@@ -166,7 +166,7 @@ test('review header shows status and collapsed preparation details without actio
 test('product knowledge card renders its own thumbnail',()=>{
  const file=path.join(__dirname,'../app/page.tsx'),page=fs.readFileSync(file,'utf8');
  const start=page.indexOf('function ProductKnowledgeCard('),end=page.indexOf('\nfunction reviewIntent',start);
- const fragment="import {useState,useEffect} from 'react'; import ActionButton from './ActionButton'; import ProductThumbnail from './ProductThumbnail'; import {ProductFacts,productArticle,trustedProductFact} from './ProductLibrary'; type Row=Record<string,any>;"+page.slice(start,end)+';export default ProductKnowledgeCard;';
+ const fragment="import {useState,useEffect} from 'react'; import ActionButton from './ActionButton'; import ProductThumbnail from './ProductThumbnail'; import OwnerProductType from './OwnerProductType'; import {ProductFacts,productArticle,trustedProductFact} from './ProductLibrary'; type Row=Record<string,any>;"+page.slice(start,end)+';export default ProductKnowledgeCard;';
  const KnowledgeCard=loadComponent(file,fragment).default;
  const html=renderToStaticMarkup(React.createElement(KnowledgeCard,{product:{name:'Очиститель',brand:'KANGAROO',image_url:'https://example.com/card.webp',facts:[]},busy:false,owner:false,canManage:true,onDiscuss(){},onRefresh(){},onRun(){}}));
  assert(html.includes('src="https://example.com/card.webp"'));
