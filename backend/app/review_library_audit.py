@@ -430,7 +430,8 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
                 draft.quality=updated_quality
                 review.status='manual_review' if review.manual or not quality['passed'] else 'draft_ready'
             tid=''
-            if (quality['passed'] and not quality.get('text_issues') and verdict.get('checked') is True
+            from .ozon_candidate_provenance import learning_blocked
+            if (not learning_blocked(db,review) and quality['passed'] and not quality.get('text_issues') and verdict.get('checked') is True
                     and verdict.get('passed') is True and not verdict.get('technical_error') and not verdict.get('issues')):
                 proof=SimpleNamespace(text=answer,quality=quality,id=rid)
                 if draft and not was_published and draft.text == answer:

@@ -164,13 +164,16 @@ def portable_restore(source_path, password):
         _decrypt_portable(Path(source_path), temp_path, password)
         _check_backup_database(temp_path)
         backup()
+        from .ozon_candidate_provenance import restore_snapshot, block_restore
         with closing(sqlite3.connect(DATABASE)) as target:
+            previous_phase1 = restore_snapshot(target)
             password_row = target.execute("SELECT value FROM app_settings WHERE key='password_hash'").fetchone()
             users = target.execute('SELECT id,username,display_name,password_hash,role,position,permissions,store_ids,enabled,must_change_password,created_at FROM users').fetchall() if target.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone() else []
             sessions = target.execute('SELECT id,expires,csrf,user_id FROM sessions').fetchall()
             enrollment = _enrollment_snapshot(target)
         with closing(sqlite3.connect(temp_path)) as source, closing(sqlite3.connect(DATABASE)) as target:
             source.backup(target)
+            block_restore(target,previous_phase1)
             if password_row:
                 target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('password_hash',?)", password_row)
             target.executemany('INSERT OR REPLACE INTO users(id,username,display_name,password_hash,role,position,permissions,store_ids,enabled,must_change_password,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', users)
@@ -230,8 +233,11 @@ def restore(name):
         if source.execute('SELECT version_num FROM alembic_version').fetchone()[0] not in SUPPORTED_BACKUP_REVISIONS:
             raise ValueError('Версия резервной копии не поддерживается')
         backup()
+        from .ozon_candidate_provenance import restore_snapshot, block_restore
         with closing(sqlite3.connect(DATABASE)) as target:
+            previous_phase1 = restore_snapshot(target)
             source.backup(target)
+            block_restore(target,previous_phase1)
             _strip_authentication(target)
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('test_mode','true')")
             # Restoring a historical backup is not consent to an experimental route.

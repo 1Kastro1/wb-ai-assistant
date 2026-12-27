@@ -649,6 +649,9 @@ def learn_from_edit(db, draft, old, new, actor_id=''):
     if not actor or not actor.enabled or old.strip() == new.strip():
         return
     review = db.get(Review, draft.review_id)
+    from .ozon_candidate_provenance import learning_blocked
+    if review and learning_blocked(db,review):
+        return
     # Never infer the owner's style from generated revisions or employee edits.
     # Legacy mixed counters remain intact but are no longer model evidence.
     key = ('learned_owner_edit_preferences_v2:' if actor.role == 'owner' else
@@ -1103,11 +1106,13 @@ async def generate_draft(db, review_id, instruction='', *, fast_only=False, skip
             if (not review or review.is_answered or review.status == 'publishing'
                 or db.scalar(select(Draft.id).where(Draft.review_id == review_id))):
                 raise ReviewSkipped('У отзыва уже есть ответ или черновик')
+        from .ozon_candidate_provenance import claim as claim_provenance, capture as capture_provenance
+        provenance_claim = claim_provenance(db, review_id)
         from .model_request_metrics import capture_requests
         from .editorial_trial import scope
-        with capture_requests(),scope(db,db.get(Review,review_id)):
+        with capture_requests(),capture_provenance(provenance_claim,db.get_bind()),scope(db,db.get(Review,review_id)):
             return await _generate_draft(db, review_id, instruction, fast_only=fast_only, retry_outages=skip_existing,
-                                         recovery=recovery, catalog_only=catalog_only)
+                                         recovery=recovery, catalog_only=catalog_only, provenance_claim=provenance_claim)
     return await exclusive_generation(review_id, operation, sessionmaker(bind=db.get_bind(), expire_on_commit=False))
 
 
@@ -1126,7 +1131,7 @@ def _automatic_review_batch(db, review):
                 and not (state.get('manual_requested') or state.get('manual_batch')))
 
 
-async def _generate_draft(db, review_id, instruction='', *, fast_only=False, retry_outages=False, recovery=False, catalog_only=False):
+async def _generate_draft(db, review_id, instruction='', *, fast_only=False, retry_outages=False, recovery=False, catalog_only=False, provenance_claim=None):
     from .skill_engine import ReplySkills
     generation_started = time.monotonic()
     requested_instruction = instruction
@@ -1152,6 +1157,12 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     expected_review_input = (buyer_message(review), review.sections, review.rating, review.product_id)
     initial_draft = db.scalar(select(Draft).where(Draft.review_id == review_id))
     from . import live_canary as canary_gate
+    from . import ozon_candidate_provenance as provenance
+    provenance_before = None
+    provenance_candidate_sha = provenance_origin = provenance_context = None
+    if (provenance_claim and initial_draft is None and not experimental and not recovery
+            and not requested_instruction.strip() and not catalog_only and not fast_only):
+        provenance_before = await provenance.attest()
     canary_before = None
     canary_candidate_sha = None
     if (canary_gate.enabled() and initial_draft is None and not experimental and not recovery
@@ -1165,6 +1176,8 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     memories = matching_owner_rules(db, product)
     verified_facts = skills.run('product_knowledge', review_verified_facts, db, review, product, memories)
     context_memories, _ = select_rules(memories, review, product)
+    if provenance_before:
+        provenance_context = provenance.context_key(review, product, memories, verified_facts)
     generation_revision = initial_draft.revision if initial_draft else 0
     from .learned_reply_templates import edited_candidate, load_template, remember_template, shared_candidate, similar_candidate, same_answer
     from .owner_reply_policy import apply_local_preferences, apply_signature
@@ -1348,6 +1361,7 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         hybrid_plan = None
         hybrid_seed = None
         best_hybrid = False
+        best_provenance_origin = None
         seconds = cpu_request_seconds(messages)
         if not require_complete and retry_outages and not requested_instruction.strip():
             from .review_autonomy import active as autonomous_active
@@ -1415,6 +1429,10 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
                 if not repeated and (bool(candidate_quality['passed']), candidate_quality['score']) >= (bool(best_quality.get('passed')), best_quality['score']):
                     best_reply, best_quality = checked_candidate, candidate_quality
                     best_hybrid = bool(hybrid_seed is not None and attempt == 0 and checked_candidate == hybrid_seed)
+                    best_provenance_origin = (provenance.candidate_origin(checked_candidate)
+                        if provenance_before and attempt == 0 and attempt < len(seed_candidates)
+                        and not hybrid_plan and require_complete and not web_sources and not web_search_failed
+                        and last_candidate.strip() == checked_candidate and candidate_quality.get('passed') is True else None)
                 if not repeated and candidate_quality.get('similarity', 0) < 0.86 and checked_candidate not in reviewed_candidates:
                     reviewed_candidates.append(checked_candidate)
                 if not repeated and candidate_quality['passed']:
@@ -1475,6 +1493,9 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
             selection_note = 'Локальная модель не дала более качественный безопасный вариант; выбран контекстный ответ'
         else:
             reply = best_reply
+            if best_provenance_origin:
+                provenance_candidate_sha = provenance.digest(reply)
+                provenance_origin = best_provenance_origin
             if canary_before and not best_hybrid and best_quality.get('passed') is True:
                 canary_candidate_sha=canary_gate.digest(reply)
             if best_hybrid:
@@ -1597,6 +1618,7 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     if requests is not None:
         quality['timing']['model_requests'] = requests
     canary_after = await canary_gate.attest() if canary_before else None
+    provenance_after = await provenance.attest() if provenance_candidate_sha and provenance.candidate_origin(reply)==provenance_origin else None
     # Generation may have awaited Ollama while another request published the review.
     if is_trial:
         db.rollback()
@@ -1639,6 +1661,9 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         if canary_before and canary_after and not is_trial and setting(db,'test_mode',False) is True:
             quality=canary_gate.stamp(quality,draft,review,model,canary_before,canary_after,canary_candidate_sha)
             draft.quality=quality
+        if provenance_after:
+            provenance.seal(db, draft, review, quality, provenance_claim, provenance_before, provenance_after,
+                            provenance_candidate_sha, provenance_context, provenance_origin)
         db.add(draft)
     review.status = 'manual_review' if is_trial or review.manual or not quality['passed'] or model.startswith('safety-fallback') else 'draft_ready'
     from .rule_retry import technical_check, enqueue
@@ -1727,7 +1752,8 @@ def edit_draft(db, draft_id, value, revision, actor_id='', learn_preferences=Tru
         value, rules, previous_rule_quality, changed=value != old, review=review))
     if was_trial:
         draft.quality=trial_quarantine(draft.quality,saved_trial) if value==old else pause_trial(draft.quality,saved_trial)
-    if learn_preferences and actor_id and not was_trial:
+    from .ozon_candidate_provenance import learning_blocked
+    if learn_preferences and actor_id and not was_trial and not learning_blocked(db,review):
         learn_from_edit(db, draft, old, value, actor_id)
         if value.strip() != old.strip() and not review.marketplace.endswith('_question'):
             from .learned_reply_templates import owner_edit_candidate

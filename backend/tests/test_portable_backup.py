@@ -168,17 +168,20 @@ def test_local_restore_requires_fresh_editorial_opt_in(client,seeded):
     from app.config import DATA
     with Session() as db:
         set_setting(db,'test_mode',True);set_setting(db,'editorial_action_cards_enabled',True)
-        set_setting(db,'unrelated_test_marker',{'retained':True});db.commit()
+        set_setting(db,'unrelated_test_marker',{'retained':True})
+        set_setting(db,'ozon-candidate-provenance-v1',{'state':'sealed','receipt':'a'*64});db.commit()
     name=backup()
     with sqlite3.connect(DATA/'backups'/name) as old:
         assert old.execute("SELECT value FROM app_settings WHERE key='editorial_action_cards_enabled'").fetchone()[0]=='true'
     with Session() as db:
-        set_setting(db,'editorial_action_cards_enabled',False);db.commit()
+        set_setting(db,'editorial_action_cards_enabled',False)
+        set_setting(db,'ozon-candidate-provenance-v1',{'state':'claimed','receipt':'b'*64});db.commit()
     engine.dispose();restore(name)
     with Session() as db:
         assert setting(db,'test_mode',False) is True and setting(db,'safe_mode',False) is True
         assert setting(db,'editorial_action_cards_enabled',True) is False and not enabled_for(db)
         assert setting(db,'unrelated_test_marker')=={'retained':True}
+        assert setting(db,'ozon-candidate-provenance-v1')=={'state':'restore_blocked','receipts':['a'*64,'b'*64]}
         assert db.scalar(select(func.count()).select_from(Review))==4
 
 
@@ -188,7 +191,8 @@ def test_portable_restore_requires_fresh_editorial_opt_in(client,seeded,tmp_path
     from app.maintenance import _decrypt_portable
     with Session() as db:
         set_setting(db,'test_mode',True);set_setting(db,'editorial_action_cards_enabled',True)
-        set_setting(db,'unrelated_test_marker',{'retained':True});db.commit()
+        set_setting(db,'unrelated_test_marker',{'retained':True})
+        set_setting(db,'ozon-candidate-provenance-v1',{'state':'sealed','receipt':'a'*64});db.commit()
     exported=client.post('/portable/export',json={'password':PASSWORD})
     assert exported.status_code==200
     encrypted=tmp_path/'old.wbai';decrypted=tmp_path/'old.db';encrypted.write_bytes(exported.content)
@@ -196,11 +200,13 @@ def test_portable_restore_requires_fresh_editorial_opt_in(client,seeded,tmp_path
     with sqlite3.connect(decrypted) as old:
         assert old.execute("SELECT value FROM app_settings WHERE key='editorial_action_cards_enabled'").fetchone()[0]=='true'
     with Session() as db:
-        set_setting(db,'editorial_action_cards_enabled',False);db.commit()
+        set_setting(db,'editorial_action_cards_enabled',False)
+        set_setting(db,'ozon-candidate-provenance-v1',{'state':'claimed','receipt':'b'*64});db.commit()
     restored=client.post('/portable/restore',data={'password':PASSWORD},files={'file':('old.wbai',exported.content,'application/octet-stream')})
     assert restored.status_code==200,restored.text
     with Session() as db:
         assert setting(db,'test_mode',False) is True and setting(db,'safe_mode',False) is True
         assert setting(db,'editorial_action_cards_enabled',True) is False and not enabled_for(db)
         assert setting(db,'unrelated_test_marker')=={'retained':True}
+        assert setting(db,'ozon-candidate-provenance-v1')=={'state':'restore_blocked','receipts':['a'*64,'b'*64]}
         assert db.scalar(select(func.count()).select_from(Review))==4

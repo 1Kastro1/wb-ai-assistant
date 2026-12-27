@@ -375,7 +375,16 @@ def _shared_wording(answer, signature):
     return ('body', substantive) if substantive else ('audited', 'praise')
 
 
+def _blocked_source(db,source,marketplace):
+    if marketplace not in ('ozon','') or not source:
+        return False
+    from .ozon_candidate_provenance import source_learning_blocked
+    return source_learning_blocked(db,source)
+
+
 def remember_shared(db, key, answer, verdict, *, source, marketplace, verified_at=None):
+    if _blocked_source(db,source,marketplace):
+        return ''
     tid = text_id(answer)
     # Serialize choosing the first reusable wording across workers. The map is
     # for library cards only; source proofs always reference their actual text.
@@ -422,6 +431,8 @@ def remember_shared(db, key, answer, verdict, *, source, marketplace, verified_a
 
 
 def remember(db,key,kind,answer,verdict,source='',marketplace='',verified_at=None):
+    if _blocked_source(db,source,marketplace):
+        return ''
     tid,patches=body(db,answer)
     scope = ':' + marketplace if kind == 'shared_candidate' else ''
     cid=hashlib.sha256((key+':'+kind+':'+tid+scope).encode()).hexdigest()
