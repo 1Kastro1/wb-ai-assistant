@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# TEST-only guarded, backend/worker-only schema-compatible update; current model and all safety settings remain unchanged. No live activation, external publication,
+# TEST-only guarded, backend/worker/frontend schema-compatible update; current model and all safety settings remain unchanged. No live activation, external publication,
 # model download/deletion, policy edits, or automatic DB restore. Operator supplies private
 # independently verified release/host pins in a root-owned 0600 inert manifest; never commit it.
 # Normal app startup can update documented scheduler runtime metadata and queue state.
@@ -29,15 +29,19 @@ with os.fdopen(fd,"rb") as f:
  st=os.fstat(f.fileno());assert st.st_uid==0 and stat.S_ISREG(st.st_mode) and st.st_nlink==1 and stat.S_IMODE(st.st_mode)==0o600
  data=f.read(16385);assert len(data)<=16384
 assert data.endswith(b"\n") and b"\r" not in data and b"\0" not in data
-keys="old oldtree review_head new tree diffpin old_backend_source_pin backend_source_pin frontend_source_pin model model_digest supervisor oldbranch newbranch oldlast repo_dir backup_root update_lock secret_file containerd_root data_volume backend_image frontend_image cpu_quota cpu_period primary_threads model_family model_size count_head count_total".split()
+keys="old oldtree review_head new tree diffpin old_backend_source_pin backend_source_pin old_frontend_source_pin frontend_source_pin model model_digest supervisor oldbranch newbranch oldlast repo_dir backup_root update_lock secret_file containerd_root data_volume backend_image frontend_image cpu_quota cpu_period primary_threads model_family model_size count_head count_total".split()
 v={}
 for line in data.decode("ascii").splitlines():
  k,sep,x=line.partition("=");assert sep and k in keys and k not in v and x and not any(c.isspace() for c in x)
  v[k]=x
 assert set(v)==set(keys)
 for k in "old oldtree review_head new tree".split():assert re.fullmatch(r"[a-f0-9]{40}",v[k])
-for k in "diffpin old_backend_source_pin backend_source_pin frontend_source_pin model_digest".split():assert re.fullmatch(r"[a-f0-9]{64}",v[k])
+for k in "diffpin old_backend_source_pin backend_source_pin old_frontend_source_pin frontend_source_pin model_digest".split():assert re.fullmatch(r"[a-f0-9]{64}",v[k])
 assert len({v[k] for k in ("old","review_head","new")})==3
+assert v["old"]=="003c057428b1621dfd227a1978976eefca44301d"
+assert v["oldtree"]=="a257d66b62b951cb2ad6520483272832c66999d6"
+assert v["old_frontend_source_pin"]!=v["frontend_source_pin"]
+assert v["diffpin"]=="c304392c491d39338d5d41c7fce36e063985e25adc2c48834f97f06aaf91b6eb"
 for k in ("model","supervisor"):assert re.fullmatch(r"[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*",v[k]) and "cloud" not in v[k].casefold()
 assert v["model"]==v["supervisor"]
 assert not re.search(r"(?:^|/)qwen2\.5:3b",v["model"])
@@ -87,7 +91,7 @@ PY_MANIFEST
 ) || fail
 mapfile -t pin_values <<< "$manifest"
 unset manifest
-pin_keys=(old oldtree review_head new tree diffpin old_backend_source_pin backend_source_pin frontend_source_pin model model_digest supervisor oldbranch newbranch oldlast repo_dir backup_root update_lock secret_file containerd_root data_volume backend_image frontend_image cpu_quota cpu_period primary_threads model_family model_size count_head count_total manifest_sha lock_identity)
+pin_keys=(old oldtree review_head new tree diffpin old_backend_source_pin backend_source_pin old_frontend_source_pin frontend_source_pin model model_digest supervisor oldbranch newbranch oldlast repo_dir backup_root update_lock secret_file containerd_root data_volume backend_image frontend_image cpu_quota cpu_period primary_threads model_family model_size count_head count_total manifest_sha lock_identity)
 [[ ${#pin_values[@]} = ${#pin_keys[@]} ]] || fail
 for i in "${!pin_keys[@]}";do printf -v "${pin_keys[i]}" '%s' "${pin_values[i]}";done
 unset pin_values pin_keys i
@@ -97,7 +101,7 @@ stage=PRE02_REF_FORMAT
 git check-ref-format --branch "$oldbranch" >/dev/null 2>&1 || fail
 git check-ref-format --branch "$newbranch" >/dev/null 2>&1 || fail
 stage=PRE03_INHERITED_ENV
-for key in PYTHONOPTIMIZE PYTHONHOME PYTHONPATH PYTHONUSERBASE PYTHONSTARTUP PYTHONINSPECT BASH_ENV ENV DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES GIT_DIR GIT_WORK_TREE GIT_CONFIG GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_COUNT GIT_SSH GIT_SSH_COMMAND WB_OLLAMA_PRIMARY_THREADS OLLAMA_MODEL OLLAMA_SUPERVISOR_MODEL WB_RELEASE_SHA WB_ENABLE_REAL_PUBLISH WB_LIVE_CANARY_ONLY WB_LIVE_CANARY_RELEASE_SINCE WB_LIVE_CANARY_MODEL_ATTESTATION; do [[ ! -v $key ]] || fail; done
+for key in PYTHONOPTIMIZE PYTHONHOME PYTHONPATH PYTHONUSERBASE PYTHONSTARTUP PYTHONINSPECT BASH_ENV ENV DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES GIT_DIR GIT_WORK_TREE GIT_CONFIG GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_COUNT GIT_SSH GIT_SSH_COMMAND WB_OLLAMA_PRIMARY_THREADS OLLAMA_MODEL OLLAMA_SUPERVISOR_MODEL WB_RELEASE_SHA WB_ENABLE_REAL_PUBLISH WB_LIVE_CANARY_ONLY WB_LIVE_CANARY_RELEASE_SINCE WB_LIVE_CANARY_MODEL_ATTESTATION WB_OZON_TEST_CANDIDATE_ONLY WB_OZON_TEST_CANDIDATE_SINCE WB_OZON_TEST_CANDIDATE_MODELS WB_OZON_TEST_APPROVAL_ONLY; do [[ ! -v $key ]] || fail; done
 stage=PRE04_REPOSITORY
 cd "$repo_dir"
 [[ "$(git rev-parse --show-toplevel)" = "$repo_dir" ]] || fail
@@ -122,17 +126,17 @@ tuple(){ local s c attested; attested=$(secret_metadata) || return 1; printf 'up
  c=$(dc ps -q "$s" 2>/dev/null); [[ $c =~ ^[a-f0-9]{64}$ ]]||return 1
  docker inspect --format "$s {{.Id}} {{.Image}} {{.State.StartedAt}}" "$c" 2>/dev/null || return 1
  done; }
-untouched(){ local s c; for s in postgres frontend ollama ollama-complaints;do
+untouched(){ local s c; for s in postgres ollama ollama-complaints;do
  c=$(dc ps -q "$s" 2>/dev/null); [[ $c =~ ^[a-f0-9]{64}$ ]] || return 1
  docker inspect --format "$s {{.Id}} {{.Image}} {{.State.StartedAt}}" "$c" 2>/dev/null || return 1
  done; }
 envsha(){ sha256sum .env | cut -d' ' -f1; }
-# The new release adds three canary env keys with blank defaults; never enable any.
+# All seven optional phase/canary env keys must stay off; no env edits.
 canary_env_file_blank(){
  python3 -I -c 'import pathlib,re
 b=pathlib.Path(".env").read_bytes()
 assert b.endswith(b"\n") and b"\r" not in b and b"\0" not in b
-for key in (b"WB_LIVE_CANARY_ONLY",b"WB_LIVE_CANARY_RELEASE_SINCE",b"WB_LIVE_CANARY_MODEL_ATTESTATION"):
+for key in (b"WB_LIVE_CANARY_ONLY",b"WB_LIVE_CANARY_RELEASE_SINCE",b"WB_LIVE_CANARY_MODEL_ATTESTATION",b"WB_OZON_TEST_CANDIDATE_ONLY",b"WB_OZON_TEST_CANDIDATE_SINCE",b"WB_OZON_TEST_CANDIDATE_MODELS",b"WB_OZON_TEST_APPROVAL_ONLY"):
  lines=[x for x in b.splitlines(keepends=True) if re.match(rb"^\s*(?:export\s+)?"+key+rb"(?:[^A-Za-z0-9_]|$)",x)]
  assert lines in ([],[key+b"=\n"])
 ' >/dev/null 2>&1
@@ -142,6 +146,9 @@ config_normal(){
 x=json.load(sys.stdin)
 for s in ("backend","worker"):
  e=x["services"][s]["environment"]; e.pop("WB_RELEASE_SHA",None)
+ for key in ("WB_OZON_TEST_CANDIDATE_ONLY","WB_OZON_TEST_CANDIDATE_SINCE","WB_OZON_TEST_CANDIDATE_MODELS","WB_OZON_TEST_APPROVAL_ONLY"):
+  assert key not in e or e[key]==""
+  e.pop(key,None)
 print(hashlib.sha256(json.dumps(x,sort_keys=True,separators=(",",":")).encode()).hexdigest())'
 }
 cfg(){ WB_RELEASE_SHA="$1" dc config --format json 2>/dev/null; }
@@ -157,12 +164,24 @@ for s in ("backend","worker"):
  assert e.get("WB_ENABLE_REAL_PUBLISH")=="0"
  for key in ("WB_LIVE_CANARY_ONLY","WB_LIVE_CANARY_RELEASE_SINCE","WB_LIVE_CANARY_MODEL_ATTESTATION"):
   assert key in e and e[key]==""
-' "$1" "$primary_threads" "$model" "$supervisor" >/dev/null 2>&1
+ for key in ("WB_OZON_TEST_CANDIDATE_ONLY","WB_OZON_TEST_CANDIDATE_SINCE","WB_OZON_TEST_CANDIDATE_MODELS","WB_OZON_TEST_APPROVAL_ONLY"):
+  assert (key not in e) if sys.argv[5]=="old" else (key in e and e[key]=="")
+' "$1" "$primary_threads" "$model" "$supervisor" "$([[ $1 = "$old" ]] && echo old || echo new)" >/dev/null 2>&1
 }
 psq(){ dc exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U wb_assistant -d wb_assistant -c "BEGIN READ ONLY; SET LOCAL statement_timeout='5s'; $1; ROLLBACK;" 2>/dev/null; }
 archive_idle(){ [[ "$(psq "SELECT count(*) FROM jobs WHERE kind='drafts' AND status IN ('queued','running') AND NOT cancel_requested AND COALESCE(NULLIF(result::jsonb->'archive','null'::jsonb),'false'::jsonb) IS DISTINCT FROM 'false'::jsonb")" = 0 ]]; }
 flag_state(){ psq "SELECT count(*)::text||':'||coalesce(max(value::text),'') FROM app_settings WHERE key='editorial_action_cards_enabled'"; }
+phase_unused(){
+ local mount path
+ [[ "$(docker volume inspect -f '{{.Driver}}' "$data_volume")" = local ]] || return 1
+ mount=$(docker volume inspect -f '{{.Mountpoint}}' "$data_volume") || return 1
+ [[ -d "$mount" && -r "$mount" && -x "$mount" ]] || return 1
+ path="$mount/ozon-candidate-provenance-v1"
+ [[ ! -e "$path" && ! -L "$path" ]] || return 1
+ [[ "$(psq "SELECT count(*) FROM app_settings WHERE key LIKE 'ozon-candidate-provenance%' OR key LIKE 'ozon-one-shot-%'")" = 0 ]]
+}
 safetystate(){
+ phase_unused || return 1
  [[ $mode != pins ]] || stage=PIN01B_TRIAL_FLAG
  [[ "$(flag_state)" =~ ^(0:|1:false)$ ]] || return 1
  [[ $mode != pins ]] || stage=PIN01C_TEST_MODE
@@ -295,6 +314,8 @@ walk("");const h=c.createHash("sha256");for(const rel of files.sort()){h.update(
 buildcode='const fs=require("fs"),c=require("crypto"),b=fs.readFileSync("/app/.next/BUILD_ID");if(!b.length)throw Error("missing build ID");console.log(c.createHash("sha256").update(b).digest("hex"));'
 frontsource(){ docker exec "$1" node -e "$frontcode" /app/app 2>/dev/null; }
 frontbuild(){ docker exec "$1" node -e "$buildcode" 2>/dev/null; }
+imagefrontsource(){ docker run --rm --network none --read-only --entrypoint node "$1" -e "$frontcode" /app/app 2>/dev/null; }
+imagefrontbuild(){ docker run --rm --network none --read-only --entrypoint node "$1" -e "$buildcode" 2>/dev/null; }
 frontsvc(){ local c
  c=$(dc ps -q frontend 2>/dev/null) || return 1
  [[ -n "$c" && "$(docker inspect -f '{{.State.Running}}' "$c")" = true && "$(docker inspect -f '{{.Image}}' "$c")" = "$1" ]] &&
@@ -321,9 +342,14 @@ from app.config import REAL_PUBLISH
 assert REAL_PUBLISH is False
 for key in ("WB_LIVE_CANARY_ONLY","WB_LIVE_CANARY_RELEASE_SINCE","WB_LIVE_CANARY_MODEL_ATTESTATION"):
  assert key in os.environ and os.environ[key]==""
+for key in ("WB_OZON_TEST_CANDIDATE_ONLY","WB_OZON_TEST_CANDIDATE_SINCE","WB_OZON_TEST_CANDIDATE_MODELS","WB_OZON_TEST_APPROVAL_ONLY"):
+ assert (key not in os.environ) if sys.argv[5]=="old" else (key in os.environ and os.environ[key]=="")
 from app import live_canary
 assert not live_canary.enabled() and live_canary.config() is None
-' "$rev" "$primary_threads" "$model" "$supervisor" >/dev/null 2>&1 && secret_container "$cid"
+if sys.argv[5]=="new":
+ from app import ozon_candidate_provenance, ozon_one_shot_proof
+ assert ozon_candidate_provenance.config() is None and not ozon_one_shot_proof.opted_in()
+' "$rev" "$primary_threads" "$model" "$supervisor" "$([[ $rev = "$old" ]] && echo old || echo new)" >/dev/null 2>&1 && secret_container "$cid"
 }
 router(){
  dc exec -T -e PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=5000' "$1" python -I -c 'import sys
@@ -349,6 +375,7 @@ waitsvc(){ local s=$1 n; for n in {1..90};do
  sleep 2
  done; return 1; }
 recreate(){ WB_RELEASE_SHA="$1" dc up -d --no-deps --no-build --force-recreate "$2" >/dev/null 2>&1 && waitsvc "$2"; }
+recreatefront(){ WB_RELEASE_SHA="$1" dc up -d --no-deps --no-build --force-recreate frontend >/dev/null 2>&1; }
 restore_source(){
  [[ "$(git symbolic-ref --short HEAD)" = "$newbranch" || "$(git symbolic-ref --short HEAD)" = "$oldbranch" ]] || return 1
  sourceclean || return 1
@@ -356,7 +383,9 @@ restore_source(){
  git switch "$oldbranch" >/dev/null 2>&1 &&
  [[ "$(git rev-parse HEAD)" = "$old" && "$(git rev-parse HEAD^{tree})" = "$oldtree" ]] &&
  [[ "$(docker image inspect -f '{{.Id}}' "$rollbacktag")" = "$oldimage" ]] &&
- docker image tag "$rollbacktag" "$backend_image" >/dev/null 2>&1
+ docker image tag "$rollbacktag" "$backend_image" >/dev/null 2>&1 &&
+ [[ "$(docker image inspect -f '{{.Id}}' "$frontrollbacktag")" = "$oldfrontimage" ]] &&
+ docker image tag "$frontrollbacktag" "$frontend_image" >/dev/null 2>&1
 }
 # Local model metadata only. No chat/generate/pull/delete; never print license/model lists.
 model_attest(){
@@ -420,12 +449,12 @@ maintenance_lock(){
 unlock_maintenance(){
  if [[ -e /proc/self/fd/7 ]];then flock -u 7 || true; exec 7<&-;fi
 }
-# Only the API/worker are replaced. Frontend and all stateful/model
+# Only API/worker/frontend are replaced. All stateful/model
 # containers remain in place. Old baseline is already disarmed and lawful;
 # a rollback may restart ONLY that exact verified baseline, never a different model.
 app_stopped(){
  local s c
- for s in backend worker;do
+ for s in backend worker frontend;do
   c=$(dc ps --all -q "$s" 2>/dev/null) || return 1
   if [[ -n "$c" ]];then [[ "$(docker inspect -f '{{.State.Running}}' "$c")" = false ]] || return 1;fi
  done
@@ -439,7 +468,7 @@ old_runtime(){
  [[ "$(containersource "$(dc ps -q backend)")" = "$old_backend_source_pin" &&
     "$(containersource "$(dc ps -q worker)")" = "$old_backend_source_pin" ]] &&
  router backend && router worker && [[ "$(model_attest)" = "$modelpin" ]] &&
- frontsvc "$oldfrontimage" "$frontend_source_pin" "$oldfrontbuild" && health "$old"
+ frontsvc "$oldfrontimage" "$old_frontend_source_pin" "$oldfrontbuild" && health "$old"
 }
 rollback(){
  local rc=$?; trap - EXIT INT TERM
@@ -461,19 +490,22 @@ rollback(){
  # recovery if any claim/job is active. Never cancel or mutate queue records.
  if ! app_stopped;then
   idle || { echo ROLLBACK_HOLD_BUSY;exit "$rc"; }
-  dc stop -t 90 worker >/dev/null 2>&1 && idle && dc stop -t 90 backend >/dev/null 2>&1 && app_stopped || { echo ROLLBACK_HOLD_STOP;exit "$rc"; }
+  dc stop -t 90 worker >/dev/null 2>&1 && idle && dc stop -t 90 backend >/dev/null 2>&1 && dc stop -t 90 frontend >/dev/null 2>&1 && app_stopped || { echo ROLLBACK_HOLD_STOP;exit "$rc"; }
  fi
  restore_source || { echo ROLLBACK_FAILED_SOURCE;exit "$rc"; }
  if ! (app_stopped && idle && safe_unchanged && [[ "$(cfgraw "$old")" = "$configpin" && "$(gitsource "$old")" = "$old_backend_source_pin" &&
-       "$(imagesource "$oldimage")" = "$old_backend_source_pin" ]] && cfg "$old"|config_safe "$old");then
+       "$(imagesource "$oldimage")" = "$old_backend_source_pin" &&
+        "$(gitsource "$old" frontend/app)" = "$old_frontend_source_pin" &&
+        "$(imagefrontsource "$oldfrontimage")" = "$old_frontend_source_pin" &&
+        "$(imagefrontbuild "$oldfrontimage")" = "$oldfrontbuild" ]] && cfg "$old"|config_safe "$old");then
   echo ROLLBACK_ARTIFACTS_RESTORED_APP_STOPPED_NOT_SAFE_TO_RESTART;exit "$rc"
  fi
  # The pinned old image uses the identical lawful local model and all
  # disarmed values; state/schema/config must still match before starting.
- if recreate "$old" backend && recreate "$old" worker && safe_unchanged && old_runtime;then
+ if recreate "$old" backend && recreate "$old" worker && recreatefront "$old" && safe_unchanged && old_runtime;then
   echo "ROLLBACK_SAFE_BASELINE_RESTORED $old"
  else
-  if idle;then dc stop -t 90 worker >/dev/null 2>&1 && idle && dc stop -t 90 backend >/dev/null 2>&1 && app_stopped || true;fi
+  if idle;then dc stop -t 90 worker >/dev/null 2>&1 && idle && dc stop -t 90 backend >/dev/null 2>&1 && dc stop -t 90 frontend >/dev/null 2>&1 && app_stopped || true;fi
   echo ROLLBACK_HOLD_BASELINE_HEALTH;
  fi
  exit "$rc"
@@ -509,7 +541,7 @@ if [[ $mode = pins ]];then
  cfg "$old"|config_safe "$old" || fail
  stage=PIN05_SOURCE_ARTIFACTS
  [[ "$(hostsource)" = "$old_backend_source_pin" && "$(gitsource "$old")" = "$old_backend_source_pin" &&
-    "$(hostsource frontend/app)" = "$frontend_source_pin" && "$(gitsource "$old" frontend/app)" = "$frontend_source_pin" ]] || fail
+    "$(hostsource frontend/app)" = "$old_frontend_source_pin" && "$(gitsource "$old" frontend/app)" = "$old_frontend_source_pin" ]] || fail
  stage=PIN06_RUNTIME_ENV
  expected_image=$(docker image inspect -f '{{.Id}}' "$backend_image") || fail
  for s in backend worker;do
@@ -522,7 +554,7 @@ if [[ $mode = pins ]];then
  front=$(dc ps -q frontend); [[ -n "$front" ]] || fail
  front_image=$(docker inspect -f '{{.Image}}' "$front") || fail
  front_build=$(frontbuild "$front") || fail
- [[ "$(docker image inspect -f '{{.Id}}' "$frontend_image")" = "$front_image" && "$front_build" =~ ^[0-9a-f]{64}$ ]] && frontsvc "$front_image" "$frontend_source_pin" "$front_build" || fail
+ [[ "$(docker image inspect -f '{{.Id}}' "$frontend_image")" = "$front_image" && "$front_build" =~ ^[0-9a-f]{64}$ ]] && frontsvc "$front_image" "$old_frontend_source_pin" "$front_build" || fail
  stage=PIN07_TUPLE
  t=$(tuple|sha) || fail
  stage=PIN08_CONFIG
@@ -560,11 +592,11 @@ oldfront=$(dc ps -q frontend); oldfrontimage=$(docker inspect -f '{{.Image}}' "$
 [[ "$(docker image inspect -f '{{.Id}}' "$backend_image")" = "$oldimage" ]] || fail
 [[ "$(docker image inspect -f '{{.Id}}' "$frontend_image")" = "$oldfrontimage" ]] || fail
 [[ "$(hostsource)" = "$old_backend_source_pin" && "$(gitsource "$old")" = "$old_backend_source_pin" &&
-   "$(hostsource frontend/app)" = "$frontend_source_pin" && "$(gitsource "$old" frontend/app)" = "$frontend_source_pin" ]] || fail
-frontsvc "$oldfrontimage" "$frontend_source_pin" "$oldfrontbuild" && cfg "$old"|config_safe "$old" || fail
+   "$(hostsource frontend/app)" = "$old_frontend_source_pin" && "$(gitsource "$old" frontend/app)" = "$old_frontend_source_pin" ]] || fail
+frontsvc "$oldfrontimage" "$old_frontend_source_pin" "$oldfrontbuild" && cfg "$old"|config_safe "$old" || fail
 [[ "$(settingspin)" = "$statepin" ]] && safetystate && old_runtime || fail
 publication=$(pubpin); schemapin=$(schema); flagpin=$(flag_state); raw_before=$(raw_settingspin)
-[[ -n "$schemapin" && "$publication" =~ ^[a-f0-9]{64}$ && "$flagpin" =~ ^(0:|1:false)$ && "$raw_before" =~ ^[a-f0-9]{64}$ && "$oldfrontbuild" =~ ^[a-f0-9]{64}$ ]] || fail
+[[ "$schemapin" = 0022 && "$publication" =~ ^[a-f0-9]{64}$ && "$flagpin" =~ ^(0:|1:false)$ && "$raw_before" =~ ^[a-f0-9]{64}$ && "$oldfrontbuild" =~ ^[a-f0-9]{64}$ ]] || fail
 [[ "$(dc exec -T ollama cat /sys/fs/cgroup/cpu.max 2>/dev/null)" = "$cpu_quota $cpu_period" ]] || fail
 disk_ok(){ local path free
  for path in "$repo_dir" "$backup_root" "$(docker info --format '{{.DockerRootDir}}')";do
@@ -581,17 +613,20 @@ disk_ok || fail
 stage=FETCH
 git fetch --no-tags origin main >/dev/null 2>&1 || fail
 [[ "$(git rev-parse origin/main)" = "$new" && "$(git rev-parse "$new^{tree}")" = "$tree" ]] || fail
-[[ "$(git rev-parse "$new^1")" = "$old" && "$(git rev-parse "$new^2")" = "$review_head" && "$(git rev-parse "$review_head^{tree}")" = "$tree" ]] || fail
+[[ "$(git rev-parse "$new^1")" = "6896aea53f963e7a1e497639e12bf6e7cdd49a7d" && "$(git rev-parse "$new^2")" = "$review_head" && "$(git rev-parse "$review_head^{tree}")" = "$tree" ]] || fail
+[[ "$(git rev-list --first-parent "$old..$new"|tail -n +2)" = "$(printf '%s\n' 6896aea53f963e7a1e497639e12bf6e7cdd49a7d 4a60b991613cac99630e55840c03cfc190d721fd 5b2a19720171494a818844b656b55dfd82f5703b b3bd548a13be2ab8ba9a7e498fcfd2730e59be56)" ]] || fail
+[[ "$(git rev-parse "$old:backend/migrations")" = 91f8c69ce81d152fd360bd83b3d158629f5ed001 && "$(git rev-parse "$new:backend/migrations")" = 91f8c69ce81d152fd360bd83b3d158629f5ed001 && "$(git rev-parse "$old:deploy")" = 7963f5e4a2072b3acf4495a6b7aa7268d7f62ee4 && "$(git rev-parse "$new:deploy")" = 7963f5e4a2072b3acf4495a6b7aa7268d7f62ee4 ]] || fail
+[[ "$(git rev-parse "$old:docker-compose.yml")" = 932399bfdcd2cf2988be0d8a87c7fa0037c3d4ab && "$(git rev-parse "$new:docker-compose.yml")" = 32ea3fe90fc6c298fe817ee9b369596be0c6b03c ]] || fail
+# Require exact merge commit independently authenticated and checked in CI by operator before manifest creation; fetched SHA and tree must match. No self-attestation of untrusted manifest.
 git merge-base --is-ancestor "$old" "$review_head" || fail
-[[ "$(git rev-list --count "$old..$review_head")" = "$count_head" && "$(git rev-list --count "$old..$new")" = "$count_total" && "$(git rev-list --first-parent --count "$old..$new")" = 1 ]] || fail
+[[ "$(git rev-list --count "$old..$review_head")" = "$count_head" && "$(git rev-list --count "$old..$new")" = "$count_total" && "$(git rev-list --first-parent --count "$old..$new")" = 5 ]] || fail
 [[ "$(git diff --name-only "$old" "$new"|sort|sha)" = "$diffpin" ]] || fail
-# Exact independently computed path-set hash plus scope whitelist. No Compose,
-# frontend, schema, environment, dependencies or deployment tooling changes.
+# Exact independently computed path-set hash plus scope. No migrations, deps or deploy tooling changed.
 git diff --name-only -z "$old" "$new"|python3 -I -c 'import sys,re
-p=sys.stdin.buffer.read().split(b"\0"); assert p[-1]==b"" and len(p)>1
+p=sys.stdin.buffer.read().split(b"\0"); assert p[-1]==b"" and len(p)==36
 for path in p[:-1]:
  v=path.decode("ascii");assert re.fullmatch(r"[A-Za-z0-9._/-]+",v) and ".." not in v
- assert v.startswith(("backend/app/","backend/tests/","backend/native_tests/")) or v==".github/workflows/review-workbench.yml"
+ assert v.startswith(("backend/app/","backend/tests/","backend/native_tests/","frontend/app/","frontend/tests/")) or v in ("docker-compose.yml","docs/OZON_ONE_SHOT_LOCAL_PROOF.md","docs/OZON_TEST_CANDIDATE_PROVENANCE.md")
 ' >/dev/null 2>&1 || fail
 [[ "$(gitsource "$new")" = "$backend_source_pin" && "$(gitsource "$new" frontend/app)" = "$frontend_source_pin" ]] || fail
 ! git show-ref --verify --quiet "refs/heads/$newbranch" || fail
@@ -628,9 +663,12 @@ with tarfile.open(root/(stamp+".config.tar.gz"),"r:gz") as tar:
 PY_BACKUP
 idle && safe_unchanged && [[ "$(tuple|sha)" = "$tuplepin" ]] || fail
 rollbacktag="$backend_image:test-update-rollback-$stamp"
+frontrollbacktag="$frontend_image:test-update-rollback-$stamp"
 docker image tag "$oldimage" "$rollbacktag" >/dev/null 2>&1 || fail
 [[ "$(docker image inspect -f '{{.Id}}' "$rollbacktag")" = "$oldimage" ]] || fail
-printf '%s\n' "$old" "$oldbranch" "$oldimage" "$oldfrontimage" "$oldfrontbuild" "$envpin" "$schemapin" "$publication" "$flagpin" "$statepin" "$modelpin" "$secretpin" "$otherpin" "$backup_stamp" "$manifest_sha" > "$backup/metadata"
+docker image tag "$oldfrontimage" "$frontrollbacktag" >/dev/null 2>&1 || fail
+[[ "$(docker image inspect -f '{{.Id}}' "$frontrollbacktag")" = "$oldfrontimage" ]] || fail
+printf '%s\n' "$old" "$oldbranch" "$oldimage" "$oldfrontimage" "$oldfrontbuild" "$rollbacktag" "$frontrollbacktag" "$old_frontend_source_pin" "$frontend_source_pin" "$envpin" "$schemapin" "$publication" "$flagpin" "$statepin" "$modelpin" "$secretpin" "$otherpin" "$backup_stamp" "$manifest_sha" > "$backup/metadata"
 stage=BUILD
 phase=source
 # Existing running containers are immutable; no app downtime until verified build.
@@ -643,20 +681,28 @@ WB_RELEASE_SHA="$new" dc build backend >/dev/null 2>&1 || fail
 newimage=$(docker image inspect -f '{{.Id}}' "$backend_image")
 newsource=$(hostsource)
 [[ "$newimage" != "$oldimage" && "$newsource" = "$backend_source_pin" && "$(gitsource "$new")" = "$newsource" && "$(imagesource "$newimage")" = "$newsource" ]] || fail
-[[ "$(hostsource frontend/app)" = "$frontend_source_pin" && "$(gitsource "$new" frontend/app)" = "$frontend_source_pin" ]] || fail
+disk_ok || fail
+WB_RELEASE_SHA="$new" dc build frontend >/dev/null 2>&1 || fail
+newfrontimage=$(docker image inspect -f '{{.Id}}' "$frontend_image")
+newfrontsource=$(hostsource frontend/app); newfrontbuild=$(imagefrontbuild "$newfrontimage")
+[[ "$newfrontimage" != "$oldfrontimage" && "$newfrontsource" = "$frontend_source_pin" &&
+   "$(gitsource "$new" frontend/app)" = "$newfrontsource" &&
+   "$(imagefrontsource "$newfrontimage")" = "$newfrontsource" &&
+   "$newfrontbuild" =~ ^[a-f0-9]{64}$ && "$newfrontbuild" != "$oldfrontbuild" ]] || fail
 idle && safe_unchanged && [[ "$(tuple|sha)" = "$tuplepin" && "$(model_attest)" = "$modelpin" ]] || fail
 stage=STOP_OLD_APP
 phase=stopping
 dc stop -t 90 worker >/dev/null 2>&1 || fail
 idle && safe_unchanged || fail
 dc stop -t 90 backend >/dev/null 2>&1 || fail
+dc stop -t 90 frontend >/dev/null 2>&1 || fail
 app_stopped && idle && safe_unchanged || fail
 stage=RECREATE
 phase=replacing
-[[ "$(cfgraw "$new")" = "$prospective" ]] && cfg "$new"|config_safe "$new" || fail
-recreate "$new" backend && recreate "$new" worker || fail
+[[ "$(cfgraw "$new")" = "$prospective" && "$(cfg "$new"|config_normal)" = "$normalpin" ]] && cfg "$new"|config_safe "$new" || fail
+recreate "$new" backend && recreate "$new" worker && recreatefront "$new" || fail
 stage=VERIFY
-svc backend "$newimage" "$new" && svc worker "$newimage" "$new" && frontsvc "$oldfrontimage" "$frontend_source_pin" "$oldfrontbuild" || fail
+svc backend "$newimage" "$new" && svc worker "$newimage" "$new" && frontsvc "$newfrontimage" "$newfrontsource" "$newfrontbuild" || fail
 [[ "$(containersource "$(dc ps -q backend)")" = "$newsource" && "$(containersource "$(dc ps -q worker)")" = "$newsource" ]] || fail
 router backend && router worker && [[ "$(model_attest)" = "$modelpin" ]] && health "$new" || fail
 [[ "$(git rev-parse HEAD)" = "$new" && "$(git rev-parse HEAD^{tree})" = "$tree" && "$(cfgraw "$new")" = "$prospective" ]] && safe_unchanged && canary_env_file_blank || fail
@@ -667,6 +713,6 @@ if [[ "$raw_before" != "$raw_after" ]];then echo "NORMAL_SCHEDULER_RUNTIME_METAD
 phase=none
 trap - EXIT INT TERM
 unlock_maintenance
-echo "TEST_BACKEND_WORKER_UPDATE_OK $new $stamp $backup_stamp"
-echo "MODEL_UNCHANGED PUBLICATION_DISABLED ARCHIVE_PAUSED FRONTEND_UNCHANGED"
+echo "TEST_BACKEND_WORKER_FRONTEND_UPDATE_OK $new $stamp $backup_stamp"
+echo "MODEL_UNCHANGED PUBLICATION_DISABLED ARCHIVE_PAUSED FRONTEND_REBUILT"
 echo "POSTCHECK_REQUIRED_AFTER_UNLOCK; NO_MODEL_GENERATION_PERFORMED"
