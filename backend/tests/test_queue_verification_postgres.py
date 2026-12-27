@@ -348,8 +348,16 @@ class QueueVerificationPostgres(unittest.TestCase):
         from app.db import GenerationClaim
         from test_recent_targeted_queue import populate
         from test_fresh_text_proof_lane import pending,saturated
-        engine=self.engine();factory=sessionmaker(engine)
+        # A real commit is required for the second session to see the writer.
+        # Do not let those committed jobs leak into public.jobs: queue ordering
+        # deliberately consults global handoff/direct/cooldown markers.
+        admin=self.engine();schema='race_completion_'+uuid4().hex;engine=None
         try:
+            with admin.begin() as connection:
+                connection.exec_driver_sql('CREATE SCHEMA '+schema)
+            engine=create_engine(admin.url,connect_args={'options':'-csearch_path='+schema})
+            Base.metadata.create_all(engine,checkfirst=False)
+            factory=sessionmaker(engine)
             with factory() as setup:
                 current,store,_,(job,review,draft),target=populate(setup,prefix='race-completion-'+uuid4().hex,count=0)
                 gen,minion=saturated(setup,current,store);pending(draft)
@@ -402,7 +410,13 @@ class QueueVerificationPostgres(unittest.TestCase):
                 self.assertEqual(calls,[None,None,None])
                 self.assertEqual(queue_policy.reserve_fresh_text_check(selector,statement,baseline,current,due_at,[store]).id,job_id)
         finally:
-            engine.dispose()
+            if engine is not None:
+                engine.dispose()
+            try:
+                with admin.begin() as connection:
+                    connection.exec_driver_sql('DROP SCHEMA IF EXISTS '+schema+' CASCADE')
+            finally:
+                admin.dispose()
 
     def test_retirement_keeps_current_checks_and_explicit_requests(self):
         engine = self.engine()
