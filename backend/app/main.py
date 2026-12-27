@@ -3887,9 +3887,10 @@ def review_library_similarity(auth: OWNER, db: DB, kind: Literal['templates', 'r
 
 @app.get('/review-library/editorial-templates')
 def editorial_template_catalog(auth: OWNER, db: DB):
-    from .review_action_cards import owner_approved_catalog
+    from .review_action_cards import owner_approved_catalog,contextual_instruction_examples
     from .editorial_trial import enabled_for
-    return {'items':owner_approved_catalog(),'enabled':enabled_for(db),'test_only':True,'publication_allowed':False}
+    return {'items':owner_approved_catalog(),'contextual_examples':contextual_instruction_examples(),
+            'enabled':enabled_for(db),'test_only':True,'publication_allowed':False}
 
 
 @app.get('/review-library/templates')
