@@ -383,7 +383,7 @@ async def _recheck_one(job_id, session_factory=Session):
                         and proof.get('status') == 'verified'
                         and not proof.get('continuation')
                         and not quality.get('text_issues')
-                        and context_current(review, answer, proof)
+                        and context_current(review, answer, proof, product=product)
                         and saved_rule_quality(answer, rules, proof, review=review).get('passed') is True):
                     record_evidence(quality, review, product, rules, facts, answer)
             if owner_candidate and answer==owner_candidate:

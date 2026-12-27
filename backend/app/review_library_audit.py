@@ -175,7 +175,7 @@ async def inspect_review(job_id,rid,session_factory,*,templates_only=False, live
             from .review_context import context_current
             cached=bool(not defects and saved_proof.get('input_key')==key
                 and saved_proof.get('fingerprint')==fingerprint(rules)
-                and completed_rule_proof(saved_proof) and context_current(review,answer,saved_proof))
+                and completed_rule_proof(saved_proof) and context_current(review,answer,saved_proof,product=product))
             # The exact, current saved proof wins before any library lookup.
             # A different valid variant is not a reason to rewrite this draft.
             learned=(answer,saved_proof) if cached else (

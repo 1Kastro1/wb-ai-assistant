@@ -185,6 +185,8 @@ def rule_reply(review, product, revision=0, facts=None):
     # Full generation may use verified product instructions; no generic praise
     # or generic complaint template should substitute for this observed defect.
     if partition_observation(message)[0]:return None
+    from .quality_review_concern import scoped_review as vague_quality_review
+    if vague_quality_review(review):return None  # ordinary full-context generation, not an automatic template
     guidance = product_usage_reply(review, product, facts if facts is not None else (getattr(product, 'facts', None) or []), revision)
     if guidance:
         return guidance
@@ -232,6 +234,9 @@ def safe_fallback_reply(review, product, revision=0, facts=None):
         return specific['answer']
     if getattr(review,'risk','NORMAL') in ('HIGH', 'CAUTION'):
         return rule_reply(review, product, revision, facts)
+    from .quality_review_concern import scoped_review as vague_quality_review, CLARIFICATION
+    if vague_quality_review(review):
+        return 'Здравствуйте! Спасибо за отзыв. Нам жаль, что качество товара Вас не устроило. ' + CLARIFICATION
     from .partition_review_concern import fallback as partition_fallback
     if detailed:=partition_fallback(review):return detailed
     guidance = product_usage_reply(review, product, facts if facts is not None else (getattr(product, 'facts', None) or []), revision)

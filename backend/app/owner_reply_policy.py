@@ -157,8 +157,11 @@ def apply_local_preferences(reply, review, rules, style_only=False):
     reply = normalize_reply_opening(plain_text(reply), review)
     applied = []
     if config['no_reask'] and review.text.strip() and not style_only:
-        reply = REASK.sub('', reply)
-        reply = remove_redundant_clarification(reply, review.text)
+        from .review_context import buyer_message
+        from .quality_review_concern import preserve_clarification
+        message=buyer_message(review)
+        reply = REASK.sub(lambda m: m.group() if preserve_clarification(m.group(), reply, message) else '', reply)
+        reply = remove_redundant_clarification(reply, message)
         applied.append('не переспрашивать описанную проблему')
     for phrase in ([] if style_only else config['banned']):
         # Whole phrases, not fragments inside another word or an OEM number.
@@ -229,7 +232,8 @@ def local_issues(reply, rules, review=None):
         issues.append('Не просить фотографии или видео')
     if config['no_order_support'] and re.search(r'через\s+(?:полученный\s+)?заказ', reply, re.I):
         issues.append('Не направлять через полученный заказ')
-    if config['no_reask'] and review is not None and has_redundant_clarification(reply, review.text):
+    from .review_context import buyer_message
+    if config['no_reask'] and review is not None and has_redundant_clarification(reply, buyer_message(review)):
         issues.append('Не переспрашивать уже описанную проблему')
     if any(re.search(r'одн[ау]\s+благодарность|не\s+повторяй\s+благодарность', rule, re.I) for rule in rules):
         if len(re.findall(r'\b(?:спасибо|благодарим|благодарю|благодарны)\b', reply, re.I)) > 1:
@@ -240,6 +244,10 @@ def local_issues(reply, rules, review=None):
             issues.append('Не учтено замечание покупателя: ' + COMPLAINT_LABELS.get(topic, topic))
     from .partition_review_concern import issues as partition_issues
     issues.extend(partition_issues(review,reply))
+    from .quality_review_concern import issues as vague_quality_issues, scoped_review as vague_quality_review, closing_signature
+    issues.extend(vague_quality_issues(review,reply))
+    if vague_quality_review(review) and closing_signature(reply) and not config['signature']:
+        issues.append('Не добавлять неподтверждённую подпись магазина')
     return issues
 
 
@@ -353,7 +361,7 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
         cached = None if force_full_rule_model else cached_verdict(key)
         if cached:
             value, verdict = cached
-            if ((not check_only or value == reply) and (not verify_context or context_current(review, value, verdict))
+            if ((not check_only or value == reply) and (not verify_context or context_current(review, value, verdict, product=product))
                     and validate_reply(mask_vin(value)) == value and not local_issues(value, rules, review)
                     and assess(value)['passed']):
                 verdict.update(cache_hit=True, verification_method='exact_input_cache',

@@ -303,6 +303,9 @@ def analyze_customer_message(text, rating=None):
             return any(not re.search(r'(?<!\w)(?:не|без)\s*$', value[:match.start()]) for match in re.finditer(r'(?<!\w)' + re.escape(marker), value))
         return bool(re.search(r'(?<!\w)' + re.escape(marker), value)) if marker.startswith('не ') else marker in value
     complaints = [kind for kind, markers in COMPLAINT_PATTERNS.items() if any(matches(x) for x in markers)]
+    from .quality_review_concern import quality_clause
+    if 'QUALITY_ISSUE' not in complaints and quality_clause(text):
+        complaints.append('QUALITY_ISSUE')
     from .explicit_review_concerns import extract as explicit_concerns, TOPICS as EXPLICIT_TOPICS
     explicit = explicit_concerns(text, complete=True)
     if len({EXPLICIT_TOPICS[key] for key in explicit if key in EXPLICIT_TOPICS}) < 2:
@@ -392,11 +395,14 @@ REDUNDANT_CLARIFICATION = re.compile(
 
 
 def has_redundant_clarification(reply, buyer_text):
-    return bool(analyze_customer_message(buyer_text)['complaints'] and REDUNDANT_CLARIFICATION.search(reply))
+    from .quality_review_concern import preserve_clarification
+    return bool(analyze_customer_message(buyer_text)['complaints'] and any(
+        not preserve_clarification(m.group(), reply, buyer_text) for m in REDUNDANT_CLARIFICATION.finditer(reply)))
 
 
 def remove_redundant_clarification(reply, buyer_text):
-    return REDUNDANT_CLARIFICATION.sub('', reply) if analyze_customer_message(buyer_text)['complaints'] else reply
+    from .quality_review_concern import preserve_clarification
+    return REDUNDANT_CLARIFICATION.sub(lambda m: m.group() if preserve_clarification(m.group(), reply, buyer_text) else '', reply) if analyze_customer_message(buyer_text)['complaints'] else reply
 
 
 def acknowledges_no_result(value):
@@ -482,6 +488,8 @@ def semantic_reply_issues(review, product, reply):
     issues.extend(handle_polarity_issues(review,reply))
     from .partition_review_concern import issues as partition_issues
     issues.extend(partition_issues(review, reply))
+    from .quality_review_concern import issues as vague_quality_issues
+    issues.extend(vague_quality_issues(review, reply, product))
     if not matches_review_tone(review, reply, analysis):
         issues.append(NEGATIVE_RATING_MISMATCH if not message.strip() and review.rating>=4 and RATING_NEGATIVE.search(reply) else POSITIVE_MISMATCH)
     details = review_details(message)

@@ -69,7 +69,7 @@ def needs_verification(db, draft, review, product, rules, *, input_key=None):
     from .owner_reply_policy import fingerprint, saved_rule_quality
     verdict = (draft.quality or {}).get('owner_rules') or {}
     from .review_context import context_current
-    if verdict.get('passed') is True and not context_current(review, draft.text, verdict):
+    if verdict.get('passed') is True and not context_current(review, draft.text, verdict, product=product):
         return True
     if verdict.get('fingerprint') != fingerprint(rules):
         return True
