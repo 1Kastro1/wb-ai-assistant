@@ -1,5 +1,6 @@
 'use client';
 
+import ClearableSearch from './ClearableSearch';
 import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {api} from './client';
 import {createBackgroundPoller} from './background-work.mjs';
@@ -201,7 +202,7 @@ export default function ReviewComplaintsList({assistantEnabled}:{assistantEnable
     </div>
     <div className="review-complaints-toolbar">
       <form className="complaint-search" role="search" onSubmit={e=>{e.preventDefault();setArticle(input.trim());setOffset(0)}}>
-        <input type="search" inputMode="numeric" maxLength={80} aria-label="Поиск по артикулам WB" placeholder="Поиск по артикулам WB" value={input} onChange={e=>{const value=e.target.value;setInput(value);if(!value){setArticle('');setOffset(0)}}}/>
+        <ClearableSearch inputMode="numeric" maxLength={80} aria-label="Поиск по артикулам WB" placeholder="Поиск по артикулам WB" value={input} onChange={value=>{setInput(value);if(!value){setArticle('');setOffset(0)}}}/>
         <button type="submit" aria-label="Найти по артикулу"><AppIcon name="search"/></button>
       </form>
       <button className={'complaint-filter-trigger '+(filterCount?'has-filters':'')} type="button" aria-expanded={filterOpen} aria-controls={filterId} onClick={()=>{setDraft({...filters});setFilterOpen(v=>!v)}}><AppIcon name="filters"/>Фильтры{filterCount>0&&<b>{filterCount}</b>}</button>

@@ -298,3 +298,65 @@
 }
 .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme][data-glass-motion=off] .body .batch-draft-panel.batch-workspace :is(button,summary,.app-icon,.batch-details-content) {animation:none!important;transition:none!important}
 .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme][data-glass-motion=off] .body .batch-draft-panel.batch-workspace progress::-webkit-progress-value {transition:none!important}
+
+/* Search clear controls stay inside the field, not on a separate square layer. */
+.clearable-search {position:relative;display:block;min-width:0;width:100%;flex:1 1 auto}
+.clearable-search>input {display:block;width:100%;min-width:0;margin:0}
+.clearable-search>input::-webkit-search-cancel-button {appearance:none}
+.shell.experience-shell .clearable-search:has(>.search-clear)>input {padding-inline-end:43px!important}
+.shell.experience-shell .clearable-search>.search-clear {
+ position:absolute;z-index:1;inset:0 4px 0 auto;
+ display:grid;place-items:center;width:34px;height:34px;min-width:34px;min-height:34px;
+ padding:0;margin-block:auto;margin-inline:0;border:1px solid transparent;border-radius:999px;
+ background:transparent;color:var(--theme-muted,#58647a);box-shadow:none;
+}
+.shell.experience-shell .clearable-search>.search-clear .app-icon {width:17px;height:17px;flex:none}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .clearable-search>.search-clear {
+ background:transparent!important;color:var(--theme-muted)!important;border-color:transparent!important;box-shadow:none!important;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .clearable-search>.search-clear:hover:not(:disabled) {
+ background:var(--theme-soft)!important;color:var(--theme-ink)!important;border-color:var(--theme-line)!important
+}
+.shell.experience-shell .clearable-search>.search-clear:focus-visible {outline:2px solid var(--theme-focus,#6750a4);outline-offset:1px}
+.template-search-field {display:grid;gap:6px;min-width:0;margin:12px 0}
+.template-search-field>label {margin:0}
+/* Keep the question disclosure's background on the small control, not on its full-width row. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .question-card .review-expand[open]>summary,
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .question-card .review-expand[open]>summary:hover {
+ background:transparent;box-shadow:none;color:var(--theme-ink);padding:4px 0;min-height:36px;
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .question-card .review-open-label {
+ display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:5px 12px;
+ border:1px solid var(--theme-line);border-radius:999px;background:var(--theme-soft);color:var(--theme-ink)
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .question-card .review-expand>summary:hover .review-open-label {
+ border-color:var(--theme-focus);background:var(--disclosure-hover)
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .question-card .primary-actions {
+ padding:8px 0 0;background:transparent;border:0;box-shadow:none;backdrop-filter:none
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .question-card .primary-actions>button,
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .questions-workspace .workbench-detail .compact-review.question-card .draft-actions.primary-actions>button {border-radius:999px}
+/* Library masthead uses the active glass material; no fixed white/lilac banner. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .template-intro {
+ color:var(--theme-ink);border-color:var(--glass-edge);border-radius:var(--glass-radius);
+ background:linear-gradient(125deg,color-mix(in srgb,var(--theme-paper) 92%,var(--theme-accent)),var(--theme-paper) 62%,var(--theme-soft));
+ box-shadow:inset 0 1px 0 var(--glass-edge)
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .template-intro p {color:var(--theme-muted)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .template-intro .template-count {background:var(--theme-soft);border-color:var(--theme-line);color:var(--theme-ink)}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .saved-templates :is(.template-meta,.template-status,.template-complaint,.template-meta summary) {color:var(--theme-muted)}
+/* The complaint field already has an inset submit icon; keep both controls separate. */
+.shell.experience-shell .complaint-search .clearable-search>.search-clear {right:43px}
+.shell.experience-shell .complaint-search .clearable-search:has(>.search-clear)>input {padding-inline-end:84px!important}
+.shell.experience-shell .catalog-inline-search .clearable-search>input {width:100%}
+
+/* Centering uses block insets and auto margins, so motion-off/reduced-motion
+   transforms never move the clear target relative to the input. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .clearable-search>.search-clear:active {scale:none;transform:none}
+@media (max-width:760px), (pointer:coarse) {
+ .shell.experience-shell .clearable-search>input {min-height:44px}
+ .shell.experience-shell .clearable-search>.search-clear {width:44px;height:44px;min-width:44px;min-height:44px}
+ .shell.experience-shell .clearable-search:has(>.search-clear)>input {padding-inline-end:53px!important}
+ .shell.experience-shell .complaint-search .clearable-search:has(>.search-clear)>input {padding-inline-end:94px!important}
+}

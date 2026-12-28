@@ -1,15 +1,16 @@
 'use client';
 import type {ReactNode} from 'react';
+import ClearableSearch from './ClearableSearch';
 import AppIcon from './AppIcon';
 import ActionButton from './ActionButton';
 
 type Filter='all'|'unanswered'|'draft'|'answered';
 type Row=Record<string,any>;
 const tabs:[Filter,string,string][]=[['all','Все','total'],['unanswered','Ждут ответа','unanswered'],['draft','С черновиком','drafts'],['answered','Есть ответ','answered']];
-export function QuestionFilters({stats,value,query,topic,busy,onChange,onQuery,onTopic,onSearch}:{stats:Row;value:string;query:string;topic:string;busy:boolean;onChange:(value:Filter)=>void;onQuery:(value:string)=>void;onTopic:(value:string)=>void;onSearch:()=>Promise<boolean>}){
+export function QuestionFilters({stats,value,query,topic,busy,onChange,onQuery,onTopic,onSearch,onClearSearch}:{stats:Row;value:string;query:string;topic:string;busy:boolean;onChange:(value:Filter)=>void;onQuery:(value:string)=>void;onTopic:(value:string)=>void;onSearch:()=>Promise<boolean>;onClearSearch?:()=>void}){
  return <div className="feedback-filter-panel questions-filter-panel" role="region" aria-label="Поиск и фильтры вопросов">
   <div className="question-view-tabs" role="group" aria-label="Состояние ответа">{tabs.map(([key,label,field])=><button type="button" className={value===key?'selected':''} key={key} aria-pressed={value===key} disabled={busy} onClick={()=>onChange(key)}><span>{label}</span><b>{typeof stats[field]==='number'?stats[field].toLocaleString('ru-RU'):'—'}</b></button>)}</div>
-  <div className="question-search-row"><label className="feedback-search"><AppIcon name="search"/><input aria-label="Поиск вопросов" placeholder="Текст вопроса, товар или бренд" value={query} onChange={e=>onQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!busy)void onSearch()}}/></label><select aria-label="Тема вопроса" value={topic} disabled={busy} onChange={e=>onTopic(e.target.value)}><option value="">Все темы</option>{['применение','совместимость','комплектность','размер','состав','наличие','общее'].map(item=><option key={item}>{item}</option>)}</select><ActionButton label="Найти" pendingLabel="Ищем…" successLabel="Найдено" disabled={busy} onAction={onSearch}/></div>
+  <div className="question-search-row"><div className="feedback-search"><AppIcon name="search"/><ClearableSearch aria-label="Поиск вопросов" placeholder="Текст вопроса, товар или бренд" value={query} onChange={onQuery} clearDisabled={busy} onClear={onClearSearch} onKeyDown={e=>{if(e.key==='Enter'&&!busy)void onSearch()}}/></div><select aria-label="Тема вопроса" value={topic} disabled={busy} onChange={e=>onTopic(e.target.value)}><option value="">Все темы</option>{['применение','совместимость','комплектность','размер','состав','наличие','общее'].map(item=><option key={item}>{item}</option>)}</select><ActionButton label="Найти" pendingLabel="Ищем…" successLabel="Найдено" disabled={busy} onAction={onSearch}/></div>
  </div>;
 }
 
