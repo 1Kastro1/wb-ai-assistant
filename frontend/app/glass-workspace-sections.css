@@ -360,3 +360,37 @@
  .shell.experience-shell .clearable-search:has(>.search-clear)>input {padding-inline-end:53px!important}
  .shell.experience-shell .complaint-search .clearable-search:has(>.search-clear)>input {padding-inline-end:94px!important}
 }
+
+/* Quick jump retains its Esc shortcut badge; the clear control only resets
+   the search and restores focus, without closing or selecting a section. */
+.shell.experience-shell.workspace-design .workspace-command-input input[type=search] {
+ flex:1 1 0;min-width:0;width:0
+}
+.shell.experience-shell.workspace-design .workspace-command-input input[type=search]::-webkit-search-cancel-button {appearance:none}
+.shell.experience-shell.workspace-design .workspace-command-input kbd {flex:none}
+.shell.experience-shell.workspace-design .workspace-command-input>.workspace-command-clear {
+ display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;min-width:34px;min-height:34px;
+ padding:0;margin:0;border:1px solid transparent;border-radius:999px;
+ background:transparent!important;color:var(--theme-muted,#58647a)!important;border-color:transparent!important;box-shadow:none!important
+}
+.shell.experience-shell.workspace-design .workspace-command-input>.workspace-command-clear .app-icon {width:17px;height:17px;flex:none}
+.shell.experience-shell.workspace-design .workspace-command-input>.workspace-command-clear:hover:not(:disabled) {
+ background:var(--theme-paper,#fff)!important;color:var(--theme-ink,#25302e)!important;border-color:var(--theme-line,#d4d8de)!important
+}
+.shell.experience-shell.workspace-design .workspace-command-input>.workspace-command-clear:focus-visible {outline:2px solid var(--theme-focus,#6750a4);outline-offset:1px}
+.shell.experience-shell.workspace-design .workspace-command-input>.workspace-command-clear:active {scale:none;transform:none}
+@media (max-width:760px), (pointer:coarse) {
+ .shell.experience-shell.workspace-design .workspace-command-input>.workspace-command-clear {flex-basis:44px;width:44px;height:44px;min-width:44px;min-height:44px}
+}
+/* The summary stays the native keyboard-operated control. Only its visible
+   open-state pill receives the focus perimeter, rather than a full-width ring. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .question-card .review-expand[open]>summary:focus-visible {outline:none}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .question-card .review-expand[open]>summary:focus-visible>.review-open-label {
+ outline:2px solid var(--theme-focus);outline-offset:2px
+}
+@media (forced-colors:active) {
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .question-card .review-expand[open]>summary {outline:none}
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .question-card .review-expand[open]>summary>.review-open-label {outline:1px solid CanvasText;outline-offset:0}
+ .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .question-card .review-expand[open]>summary:focus-visible>.review-open-label {outline:2px solid Highlight;outline-offset:2px}
+ .shell.experience-shell.workspace-design .workspace-command-input>.workspace-command-clear:focus-visible {outline-color:Highlight}
+}

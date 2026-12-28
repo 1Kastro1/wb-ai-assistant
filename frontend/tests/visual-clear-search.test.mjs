@@ -38,3 +38,21 @@ test('clear button remains geometrically centered with motion disabled; detail a
  assert.match(workbench,/\.draft-actions>button,& \.feedback-actions>button \{border-radius:12px/);
  assert.match(css,/\.body \.questions-workspace \.workbench-detail \.compact-review\.question-card \.draft-actions\.primary-actions>button \{border-radius:999px\}/);
 });
+
+test('Quick Jump clear only resets query and cursor, retains modal and keyboard navigation',()=>{
+ const calls=[],nav=[['home','Главная'],['reviews','Отзывы'],['analytics','Аналитика'],['library','Библиотека ответов']];
+ const props={nav,role:'employee',section:'Отзывы',onSelect:name=>calls.push(['select',name]),onClose:()=>calls.push(['close'])};
+ function fixture(search,cursor){let state=0,ref=0;const api={...React,useState:()=>state++===0?[search,v=>calls.push(['search',v])]:[cursor,v=>calls.push(['cursor',typeof v==='function'?v(cursor):v])],useRef:()=>({current:ref++===1?{focus:opts=>calls.push(['focus',opts])}:null}),useEffect:()=>{}};return component(path.resolve('app/WorkspaceCommandPalette.tsx'),api).default(props)}
+ const tree=fixture('Отзывы',2),section=tree.props.children,row=section.props.children[1];assert.equal(row.type,'div');assert.equal(row.props.className,'workspace-command-input');
+ const [icon,input,clear,kbd]=row.props.children;assert.equal(input.props['aria-label'],'Найти раздел');assert.equal(clear.type,'button');assert.equal(clear.props.type,'button');assert.equal(clear.props['aria-label'],'Очистить поиск');assert.equal(kbd.props.children,'Esc');
+ clear.props.onClick();assert.deepEqual(calls,[['search',''],['cursor',0],['focus',{preventScroll:true}]]);calls.length=0;
+ const empty=fixture('',0),emptyRow=empty.props.children.props.children[1];assert.equal(emptyRow.props.children[2],false);const options=empty.props.children.props.children[2].props.children[0];assert.deepEqual(options.map(x=>x.key),['Главная','Отзывы','Аналитика']);
+ const keys=emptyRow.props.children[1].props.onKeyDown,preventDefault=()=>calls.push(['prevent']);keys({key:'ArrowDown',preventDefault});assert.deepEqual(calls,[['prevent'],['cursor',1]]);calls.length=0;
+ const selected=fixture('',1).props.children.props.children[1].props.children[1];selected.props.onKeyDown({key:'Enter',preventDefault});assert.deepEqual(calls,[['prevent'],['close'],['select','Отзывы']]);calls.length=0;
+ empty.props.onCancel({preventDefault});assert.deepEqual(calls,[['prevent'],['close']]);
+});
+test('open question native summary remains keyboard-operable while its pill owns the focus outline, including forced colors',()=>{
+ const source=read('QuestionCard.tsx'),css=read('glass-workspace-sections.css');assert.match(source,/<details className="review-expand"[^\n]*><summary><span className="review-preview"/);assert.match(source,/className="review-open-label"/);
+ assert.match(css,/\.question-card \.review-expand\[open\]>summary:focus-visible \{outline:none\}/);assert.match(css,/\.question-card \.review-expand\[open\]>summary:focus-visible>\.review-open-label \{\s*outline:2px solid var\(--theme-focus\);outline-offset:2px/);assert.match(css,/@media \(forced-colors:active\) \{[^}]*\.question-card \.review-expand\[open\]>summary \{outline:none\}[^}]*CanvasText[^}]*\}[^}]*outline:2px solid Highlight/);
+ assert.match(css,/\.workspace-command-input input\[type=search\]::-webkit-search-cancel-button \{appearance:none\}/);assert.match(css,/\.workspace-command-input>\.workspace-command-clear \{[^}]*flex:0 0 34px/);assert.match(css,/\.workspace-command-input>\.workspace-command-clear \{flex-basis:44px;width:44px;height:44px/);assert.match(css,/\.workspace-command-clear:focus-visible \{outline:2px solid var\(--theme-focus/);
+});
