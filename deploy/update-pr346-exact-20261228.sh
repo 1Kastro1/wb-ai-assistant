@@ -2,7 +2,8 @@
 # Source-only exact PR346 staging and controlled maintenance; run only after CI passes.
 set -Eeuo pipefail
 umask 077
-[[ ${1:-} = --ci-green ]] || { echo "HOLD: run only after independent exact-release CI approval" >&2; exit 2; }
+[[ ${1:-} = --ci-green && $# -le 2 ]] || { echo "HOLD: run only after independent exact-release CI approval; optional second argument is an exact fresh backup timestamp" >&2; exit 2; }
+reuse_stamp=${2:-}
 APP=/srv/wb-ai-assistant
 OLD=e3af9af55b633496763d6be67b018ceb70fe51b2
 NEW=cbf66307b0bbe5382cf9b080215ca9b1abaa1ef1
@@ -12,7 +13,7 @@ FALLTREE=80885c6c4687e9c440a519242afde43745f91e6b
 FALLTAG=wb-ai-assistant-backend:e3-graph-0024-recovery
 G23=0023_editorial_audit_receipts.py; G24=0024_editorial_evidence_fence.py
 cd "$APP"; test "$(pwd -P)" = "$APP"
-exec 8>/var/lock/wb-assistant-update.lock; flock -n 8
+exec 8>/var/lock/wb-assistant-update.lock; flock -n 8 || { echo "HOLD: another assistant backup or update is still running" >&2; exit 1; }
 C=(docker compose --project-name wb-ai-assistant -f "$APP/docker-compose.yml" --env-file "$APP/.env")
 fail(){ printf 'HOLD: %s\n' "$1" >&2; exit 1; }
 space(){ local n; n=$(df -Pk "$1" | awk 'END{print $4}'); [[ "$n" =~ ^[0-9]+$ ]] && ((n >= $2*1024*1024)) || fail "disk reserve insufficient: $1"; }
@@ -129,6 +130,19 @@ health(){ python3 deploy/check_release_health.py --origin "http://$localaddr" --
 checkenv "$OLD" || fail 'effective runtime configuration does not match Compose'
 idle
 up_help=$(docker compose up --help); for flag in --no-start --force-recreate --no-deps --no-build --pull; do grep -Fq -- "$flag" <<<"$up_help" || fail 'required Compose create option unavailable'; done
+# Detect available builder and supported flags BEFORE taking the worker offline.
+command -v timeout >/dev/null || fail 'GNU timeout unavailable'
+if build_help=$(docker buildx build --help 2>/dev/null); then
+  buildcmd=(docker buildx build --builder default --pull=false --load --progress=plain)
+  if grep -Fq -- '--resource' <<<"$build_help"; then buildcmd+=(--resource memory=2g --resource memory-swap=2g --resource cpu-quota=100000 --resource cpu-period=100000); fi
+  echo 'Builder: existing Buildx'
+else
+  build_help=$(DOCKER_BUILDKIT=0 docker build --help 2>/dev/null) || fail 'no supported existing Docker builder'
+  for flag in --memory --memory-swap --cpu-quota --cpu-period --network --pull; do grep -Fq -- "$flag" <<<"$build_help" || fail 'legacy builder lacks required resource option'; done
+  buildcmd=(env DOCKER_BUILDKIT=0 docker build --pull=false --memory=2g --memory-swap=2g --cpu-quota=100000 --cpu-period=100000)
+  echo 'Builder: existing bounded legacy Docker; cached layers retained'
+fi
+run_build(){ timeout --signal=INT --kill-after=30s 20m "${buildcmd[@]}" "$@"; }
 docker_root=$(docker info --format '{{.DockerRootDir}}'); checkdisk
 # The exact PR branch is deliberately pinned; do not pull main or deploy unrelated changes.
 git fetch --no-tags origin refs/pull/346/head
@@ -149,10 +163,32 @@ for m in "$G23" "$G24"; do
 done
 [[ $(git write-tree) = "$FALLTREE" ]] || fail 'fallback source tree mismatch'; unset GIT_INDEX_FILE
 ( cd "$stage/fallback"; printf '%s  %s\n%s  %s\n' 2e68688f724d6b374e6ebbc9d703e717def55582551d31f0b6f2a8bc417b8ff4 "$G23" 8d23b1db6de42e86db73949dc6cc82945bc17f0a01409672074cb87f927b07f1 "$G24" | sha256sum -c - )
-backup_before=$(cat /var/backups/wb-ai-assistant/latest-verified 2>/dev/null || true)
-WB_ASSISTANT_UPDATE_LOCK_HELD=1 /usr/local/sbin/wb-assistant-backup --prepare-only
-stamp=$(cat /var/backups/wb-ai-assistant/latest-verified)
-[[ "$stamp" =~ ^[0-9]{8}T[0-9]{6}Z$ && "$stamp" != "$backup_before" ]] || fail 'fresh verified backup missing'
+if [[ -n "$reuse_stamp" ]]; then
+  # Explicitly selected backup from this same update session, never an arbitrary old one.
+  stamp=$reuse_stamp
+  [[ "$stamp" =~ ^[0-9]{8}T[0-9]{6}Z$ && $(cat /var/backups/wb-ai-assistant/latest-verified) = "$stamp" ]] || fail 'selected backup is not latest verified'
+  python3 - "$stamp" <<'PY'
+import datetime,hashlib,runpy,sys,tarfile
+from pathlib import Path
+stamp=sys.argv[1]; root=Path('/var/backups/wb-ai-assistant'); t=datetime.datetime.strptime(stamp,'%Y%m%dT%H%M%SZ').replace(tzinfo=datetime.timezone.utc)
+assert 0 <= (datetime.datetime.now(datetime.timezone.utc)-t).total_seconds() <= 900,'backup not fresh (15 min maximum)'
+runpy.run_path('/srv/wb-ai-assistant/deploy/backup_retention.py')['verify'](root,stamp)
+# Compare config component to the unchanged current config without printing or extracting secrets.
+with tarfile.open(root/(stamp+'.config.tar.gz'),'r:gz') as archive:
+    for member,path in (('.env','/srv/wb-ai-assistant/.env'),('fernet.key','/etc/wb-ai-assistant/fernet.key')):
+        f=archive.extractfile(member); assert f is not None
+        with f,open(path,'rb') as current:assert hashlib.file_digest(f,'sha256').digest()==hashlib.file_digest(current,'sha256').digest(),'backup configuration differs'
+PY
+  "${C[@]}" exec -T postgres pg_restore --list < "/var/backups/wb-ai-assistant/$stamp.postgres.dump" >/dev/null
+  tar -tzf "/var/backups/wb-ai-assistant/$stamp.data.tar.gz" >/dev/null
+  tar -tzf "/var/backups/wb-ai-assistant/$stamp.config.tar.gz" >/dev/null
+  echo "Re-verified exact fresh backup: $stamp"
+else
+  backup_before=$(cat /var/backups/wb-ai-assistant/latest-verified 2>/dev/null || true)
+  WB_ASSISTANT_UPDATE_LOCK_HELD=1 /usr/local/sbin/wb-assistant-backup --prepare-only
+  stamp=$(cat /var/backups/wb-ai-assistant/latest-verified)
+  [[ "$stamp" =~ ^[0-9]{8}T[0-9]{6}Z$ && "$stamp" != "$backup_before" ]] || fail 'fresh verified backup missing'
+fi
 checkdisk; idle
 old_backend=$(docker inspect --format '{{.Image}}' "$("${C[@]}" ps -q backend)")
 old_worker=$(docker inspect --format '{{.Image}}' "$("${C[@]}" ps -q worker)")
@@ -228,15 +264,14 @@ idle
 if ! hasmem 4096; then "${C[@]}" stop -t 90 frontend backend; idle; fi
 checkdisk; mem 4096
 # Use ordinary cache-aware BuildKit exactly once per service; never prune or pull a newer base deliberately.
-limits=(); build_help=$(docker buildx build --help); if grep -Fq -- '--resource' <<<"$build_help"; then limits=(--resource memory=2g --resource memory-swap=2g --resource cpu-quota=100000 --resource cpu-period=100000); fi
 for svc in backend frontend; do
   checkdisk; mem 4096
-  docker buildx build --builder default --pull=false --load --progress=plain "${limits[@]}" --label "org.opencontainers.image.revision=$NEW" --label "io.blackmindworks.git-tree=$TREE" -t "wb-ai-assistant-$svc:release-cbf66307" "$stage/$svc"
+  run_build --label "org.opencontainers.image.revision=$NEW" --label "io.blackmindworks.git-tree=$TREE" -t "wb-ai-assistant-$svc:release-cbf66307" "$stage/$svc"
   [[ $(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "wb-ai-assistant-$svc:release-cbf66307") = "$NEW" && $(docker image inspect -f '{{index .Config.Labels "io.blackmindworks.git-tree"}}' "wb-ai-assistant-$svc:release-cbf66307") = "$TREE" ]] || fail 'candidate image revision/tree mismatch'
 done
 # Tiny graph-only fallback from the exact validated local image. No package install or new runtime code.
 printf 'FROM wb-ai-assistant-backend:rollback-e3af9af55\nCOPY %s %s /app/migrations/versions/\n' "$G23" "$G24" > "$stage/fallback/Dockerfile"
-docker buildx build --builder default --pull=false --network none --load --progress=plain "${limits[@]}" --label "org.opencontainers.image.revision=$OLD" --label "io.blackmindworks.git-tree=$FALLTREE" --label 'io.blackmindworks.recovery-mode=e3-graph-only-already-0024' -t "$FALLTAG" "$stage/fallback"
+run_build --network none --label "org.opencontainers.image.revision=$OLD" --label "io.blackmindworks.git-tree=$FALLTREE" --label 'io.blackmindworks.recovery-mode=e3-graph-only-already-0024' -t "$FALLTAG" "$stage/fallback"
 # Exact old layers plus one COPY layer; verify runtime environment and graph bytes.
 python3 - "$old_backend" "$FALLTAG" "$FALLTREE" "$OLD" <<'PY'
 import json,subprocess,sys
