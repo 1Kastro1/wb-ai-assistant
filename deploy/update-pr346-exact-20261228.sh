@@ -30,15 +30,20 @@ checkenv(){ python3 - "$APP" "$@" <<'PY'
 import json,subprocess,sys,os
 app,release,*selected=sys.argv[1:];c=['docker','compose','--project-name','wb-ai-assistant','-f',app+'/docker-compose.yml','--env-file',app+'/.env']
 env=os.environ.copy();env['WB_RELEASE_SHA']=release
-cfg=json.loads(subprocess.check_output(c+['config','--format','json'],env=env))
+cfg=json.loads(subprocess.check_output(c+['config','--format','json'],env=env)); mismatches=[]
 for svc in selected or ('backend','worker','frontend','ollama','ollama-complaints','postgres'):
     cid=subprocess.check_output(c+['ps','-aq',svc],text=True).strip();assert cid and '\n' not in cid
     obj=json.loads(subprocess.check_output(['docker','inspect',cid]))[0]['Config'];labels=obj['Labels'];assert labels['com.docker.compose.project.working_dir']==app and labels['com.docker.compose.project']=='wb-ai-assistant'
     actual=dict(x.split('=',1) for x in obj['Env'] if '=' in x)
+    # Models are never recreated, only their exact original containers are restarted.
+    # Their complete actual immutable configuration is checked by fullenv instead.
+    if svc in ('ollama','ollama-complaints'):continue
     wanted=cfg['services'][svc].get('environment',{}) or {}
-    for key,value in wanted.items():
-        if key!='WB_RELEASE_SHA':assert actual.get(key)==str(value),f'{svc}: environment mismatch {key}'
-    if svc in ('backend','worker'):assert actual.get('WB_RELEASE_SHA')==release
+    keys=[key for key,value in wanted.items() if key!='WB_RELEASE_SHA' and actual.get(key)!=str(value)]
+    if svc in ('backend','worker') and actual.get('WB_RELEASE_SHA')!=release:keys.append('WB_RELEASE_SHA')
+    if keys:mismatches.append((svc,sorted(set(keys))))
+for svc,keys in mismatches:print(svc+': environment mismatch keys: '+', '.join(keys),file=sys.stderr)
+assert not mismatches,'effective Compose environment mismatches listed by key only'
 PY
 }
 # Hash complete effective env privately; compare ALL keys, not only Compose-declared
@@ -51,8 +56,9 @@ env=os.environ.copy();env['WB_RELEASE_SHA']=rev
 services=('backend','worker','frontend','ollama','ollama-complaints','postgres')
 def inspect(kind,name):return json.loads(subprocess.check_output(['docker',kind,'inspect',name]))[0]
 def dictionary(values):return dict(x.split('=',1) for x in values or [] if '=' in x)
-def digest(values):
-    values=dict(values);values.pop('WB_RELEASE_SHA',None)
+def digest(values,svc):
+    values=dict(values)
+    if svc in ('backend','worker'):values.pop('WB_RELEASE_SHA',None)
     return hashlib.sha256(json.dumps(values,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 def runtime(svc):
     cid=subprocess.check_output(c+['ps','-aq',svc],text=True).strip();assert cid and '\n' not in cid
@@ -63,23 +69,47 @@ def invariants(obj):
     networks=sorted(obj['NetworkSettings']['Networks'])
     state={'mounts':mounts,'networks':networks,'host':{key:h.get(key) for key in ('NetworkMode','PortBindings','RestartPolicy','Privileged','ReadonlyRootfs','SecurityOpt','CapAdd','CapDrop','LogConfig')},'config':{key:c.get(key) for key in ('User','WorkingDir','Cmd','Entrypoint')}}
     return hashlib.sha256(json.dumps(state,sort_keys=True,separators=(',',':')).encode()).hexdigest()
-def snapshot(obj):return {'env':digest(dictionary(obj['Config']['Env'])),'runtime':invariants(obj)}
+def snapshot(svc,obj):
+    result={'env':digest(dictionary(obj['Config']['Env']),svc),'runtime':invariants(obj)}
+    if svc in ('ollama','ollama-complaints','postgres'):
+        immutable={key:obj[key] for key in ('Id','Image','Config','HostConfig')}
+        result['original_container']=hashlib.sha256(json.dumps(immutable,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    return result
 if mode=='capture':
-    with open(file,'x') as out:json.dump({svc:snapshot(runtime(svc)) for svc in services},out)
+    with open(file,'x') as out:json.dump({svc:snapshot(svc,runtime(svc)) for svc in services},out)
 else:
     with open(file) as data:expected=json.load(data)
     if mode=='predict':
         tags={'backend':selected[0],'worker':selected[0],'frontend':selected[1]}
-        cfg=json.loads(subprocess.check_output(c+['config','--format','json'],env=env))
+        cfg=json.loads(subprocess.check_output(c+['config','--format','json'],env=env)); mismatches=[]
         for svc in services:
+            if svc in ('ollama','ollama-complaints'):continue # exact existing IDs retained, never recreated
             tag=tags.get(svc) or runtime(svc)['Image']
             values=dictionary(inspect('image',tag)['Config']['Env']); wanted=cfg['services'][svc].get('environment',{}) or {}
             values.update({key:str(value) for key,value in wanted.items()})
-            assert digest(values)==expected[svc]['env'],f'{svc}: full environment prediction mismatch'
+            actual=dictionary(runtime(svc)['Config']['Env'])
+            if svc in ('backend','worker'):
+                values.pop('WB_RELEASE_SHA',None);actual.pop('WB_RELEASE_SHA',None)
+            if digest(values,svc)!=expected[svc]['env'] or digest(actual,svc)!=expected[svc]['env']:
+                keys=sorted(key for key in values.keys()|actual.keys() if values.get(key)!=actual.get(key))
+                mismatches.append((svc,keys or ['<runtime fingerprint drift>']))
+        for svc,keys in mismatches:print(svc+': full environment mismatch keys: '+', '.join(keys),file=sys.stderr)
+        assert not mismatches,'full effective environment mismatches listed by key only'
     elif mode=='actual':
-        for svc in selected or services:assert snapshot(runtime(svc))==expected[svc],f'{svc}: full environment or container invariants changed'
+        for svc in selected or services:assert snapshot(svc,runtime(svc))==expected[svc],f'{svc}: full environment or container invariants changed'
     else:raise ValueError('unknown environment verification mode')
 PY
+}
+# Existing model containers are resumed, never recreated or reconfigured.
+# Compare actual IDs/image IDs, complete Config/HostConfig and mounts/networks both sides.
+start_models(){
+  fullenv actual "$OLD" ollama ollama-complaints postgres || return 1
+  "${C[@]}" start ollama || return 1
+  if ((complaint)); then "${C[@]}" start ollama-complaints || return 1; fi
+  fullenv actual "$OLD" ollama ollama-complaints postgres || return 1
+  active ollama && active postgres || return 1
+  if ((complaint)); then active ollama-complaints || return 1
+  else if active ollama-complaints; then return 1; else [[ $? = 1 ]] || return 1; fi; fi
 }
 # Create only the three stopped app containers. Verify their actual config and
 # immutable image IDs BEFORE the API can migrate or the worker can publish.
@@ -119,7 +149,7 @@ start_api(){ local cid status i
 [[ $(git remote get-url origin) =~ ^(https://github\.com/1Kastro1/wb-ai-assistant(\.git)?|git@github\.com:1Kastro1/wb-ai-assistant(\.git)?)$ ]] || fail 'unexpected repository origin'
 for svc in backend worker frontend postgres ollama; do active "$svc" || fail "service not running: $svc"; done
 # Optional complaint model must be kept in its prior running/stopped state.
-complaint=0; if active ollama-complaints; then complaint=1; fi
+complaint=0; if active ollama-complaints; then complaint=1; else [[ $? = 1 ]] || fail 'complaint model running state unreadable'; fi
 # Compose environment validation expects all configured containers to exist; stopped optional complaint model is still checked below.
 oldref=$(git symbolic-ref --quiet --short HEAD || true)
 [[ $(schema) = 0022 ]] || fail 'unexpected database revision'
@@ -183,6 +213,11 @@ for m in "$G23" "$G24"; do
 done
 [[ $(git write-tree) = "$FALLTREE" ]] || fail 'fallback source tree mismatch'; unset GIT_INDEX_FILE
 ( cd "$stage/fallback"; printf '%s  %s\n%s  %s\n' 2e68688f724d6b374e6ebbc9d703e717def55582551d31f0b6f2a8bc417b8ff4 "$G23" 8d23b1db6de42e86db73949dc6cc82945bc17f0a01409672074cb87f927b07f1 "$G24" | sha256sum -c - )
+old_backend=$(docker inspect --format '{{.Image}}' "$("${C[@]}" ps -q backend)")
+old_worker=$(docker inspect --format '{{.Image}}' "$("${C[@]}" ps -q worker)")
+old_frontend=$(docker inspect --format '{{.Image}}' "$("${C[@]}" ps -q frontend)")
+[[ "$old_backend" = "$old_worker" ]] || fail 'worker image differs from backend'
+fullenv predict "$OLD" "$old_backend" "$old_frontend" || fail 'current runtime has nonreproducible environment overrides'
 if [[ -n "$reuse_stamp" ]]; then
   # Explicitly selected backup from this same update session, never an arbitrary old one.
   stamp=$reuse_stamp
@@ -212,11 +247,6 @@ else
   [[ "$stamp" =~ ^[0-9]{8}T[0-9]{6}Z$ && "$stamp" != "$backup_before" ]] || fail 'fresh verified backup missing'
 fi
 checkdisk; idle
-old_backend=$(docker inspect --format '{{.Image}}' "$("${C[@]}" ps -q backend)")
-old_worker=$(docker inspect --format '{{.Image}}' "$("${C[@]}" ps -q worker)")
-old_frontend=$(docker inspect --format '{{.Image}}' "$("${C[@]}" ps -q frontend)")
-[[ "$old_backend" = "$old_worker" ]] || fail 'worker image differs from backend'
-fullenv predict "$OLD" "$old_backend" "$old_frontend" || fail 'current runtime has nonreproducible environment overrides'
 # Verify old image runtime code matches exact old tracked source, not only env revision.
 # Read the image without mounts, network or production secrets; print digest only.
 manifest_py='import hashlib,pathlib,sys; p=pathlib.Path(sys.argv[1]); dirs=[p/"app",p/"migrations"]; fs=sorted([f for d in dirs for f in d.rglob("*") if f.is_file() and "__pycache__" not in f.parts and f.suffix!=".pyc"]+[p/"alembic.ini",p/"requirements.lock.txt"]); h=hashlib.sha256(); [(h.update(str(f.relative_to(p)).encode()+b"\0"),h.update(hashlib.sha256(f.read_bytes()).digest())) for f in fs]; print(h.hexdigest())'
@@ -245,11 +275,10 @@ recover(){ local rc=$? ver; trap - EXIT INT TERM HUP; set +e; if ((done_ok)); th
         if [[ -n "$oldref" ]]; then git checkout "$oldref" >/dev/null 2>&1; else git checkout --detach "$OLD" >/dev/null 2>&1; fi
         [[ $(git rev-parse HEAD) = "$OLD" ]] || { echo 'HOLD: rollback checkout failed' >&2; exit 1; }
         export WB_RELEASE_SHA="$OLD"
-        "${C[@]}" start ollama >/dev/null; if ((complaint)); then "${C[@]}" start ollama-complaints >/dev/null; fi
+        start_models >/dev/null || { echo 'HOLD: model identity/configuration mismatch' >&2; exit 1; }
         create_checked "$OLD" "$old_backend" "$old_frontend" && start_api && start_rest "$OLD" "$old_backend" "$old_frontend" >/dev/null || { echo 'HOLD: rollback service recreation failed' >&2; exit 1; }
       else
-        "${C[@]}" start ollama >/dev/null || { echo 'HOLD: original model did not restart' >&2; exit 1; }
-        if ((complaint)); then "${C[@]}" start ollama-complaints >/dev/null; fi
+        start_models >/dev/null || { echo 'HOLD: original model identity/configuration or restart failed' >&2; exit 1; }
         fullenv actual "$OLD" && "${C[@]}" start backend frontend worker >/dev/null || { echo 'HOLD: original services did not restart' >&2; exit 1; }
       fi
       health "$OLD" >/dev/null && echo 'Original release restarted; no data restored.' || echo 'HOLD: original release needs operator health check.' >&2
@@ -259,7 +288,7 @@ recover(){ local rc=$? ver; trap - EXIT INT TERM HUP; set +e; if ((done_ok)); th
       [[ $(sha256sum .env | cut -d' ' -f1) = "$env_hash" ]] || { echo 'HOLD: configuration changed; no fallback' >&2; exit 1; }
       docker image tag "$FALLTAG" wb-ai-assistant-backend && docker image tag "$old_frontend" wb-ai-assistant-frontend || { echo 'HOLD: fallback tag failed' >&2; exit 1; }
       export WB_RELEASE_SHA="$OLD"
-      if "${C[@]}" start ollama >/dev/null && { if ((complaint)); then "${C[@]}" start ollama-complaints >/dev/null; else true; fi; } &&
+      if start_models >/dev/null &&
          create_checked "$OLD" "$FALLTAG" "$old_frontend" && start_api && [[ $(schema) = 0024 ]] && editor_off && checkenv "$OLD" backend && fullenv actual "$OLD" backend &&
          start_rest "$OLD" "$FALLTAG" "$old_frontend" >/dev/null && checkenv "$OLD" && fullenv actual "$OLD" && health "$OLD"; then
         echo "RECOVERED: old runtime + exact graph $FALLTREE on preserved schema0024. Source checkout remains $NEW. Future updates require reviewed forward recovery; no DB restored." >&2
@@ -280,7 +309,9 @@ trap recover EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HU
 paused=1
 "${C[@]}" stop -t 90 worker
 idle
+fullenv actual "$OLD" ollama ollama-complaints postgres || fail 'original model/container configuration changed'
 "${C[@]}" stop -t 90 ollama; if ((complaint)); then "${C[@]}" stop -t 90 ollama-complaints; fi
+fullenv actual "$OLD" ollama ollama-complaints postgres || fail 'original model/container identity changed after stop'
 # Keep old website reachable during build if RAM permits; stop it
 # before staging switch to prevent concurrent manual sends and DB writers.
 if ! hasmem 4096; then "${C[@]}" stop -t 90 frontend backend; idle; fi
@@ -319,7 +350,7 @@ git checkout --detach "$NEW"
 [[ $(git rev-parse HEAD) = "$NEW" ]] || fail 'checkout failed'
 export WB_RELEASE_SHA="$NEW"
 for svc in backend frontend; do docker image tag "wb-ai-assistant-$svc:release-cbf66307" "wb-ai-assistant-$svc"; done
-"${C[@]}" start ollama; if ((complaint)); then "${C[@]}" start ollama-complaints; fi
+start_models || fail 'original model/container identity or restart failed'
 # Start API first, migrate and verify the exact additive revision before worker is started.
 create_checked "$NEW" wb-ai-assistant-backend:release-cbf66307 wb-ai-assistant-frontend:release-cbf66307 || fail 'stopped candidate configuration/image mismatch'
 start_api || fail 'candidate API health failed'
