@@ -123,3 +123,119 @@ def test_r90_stale_catalog_and_non_catalog(client):
         p.facts=[old,current,stale,missing,generic];assert stale['text'] not in [f['text'] for f in local_product_facts(db,p)]
         assert generic['text'] in [f['text'] for f in local_product_facts(db,p)]
         p.facts=[*p.facts,{'text':'Артикул производителя: A69','source':'Карточка WB: характеристики','verification_status':'VERIFIED'}];assert not exact_catalog_fact_current(p,same)
+
+
+def test_scoped_exact_completed_model_proof_only(client, monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from app.integrations import ollama
+    from app.owner_reply_policy import enforce_owner_rules
+    from app.learned_reply_templates import load_template, remember_template
+    from app.rule_execution import clear_verdicts
+    from app.db import VerifiedReplyContext, Account, StoreProfile, Memory, Draft
+    from app.scoped_template_proof import KIND
+    from sqlalchemy import select
+    with Session() as db:
+        add(db,product('172177650'))
+        db.add(StoreProfile(id='synthetic-store',provider='wb',name='Synthetic'))
+        db.add(Account(id='synthetic-store',encrypted_token='never-used-fake-token'))
+        db.commit()
+    created=client.post(URL,json={'text':ANSWER,'brand':'POLLY ROLLY','category':COMPLAINT_CATEGORY,
+        'complaint':'Не очень чистит','product_id':'172177650','product_marketplace':'wb'})
+    assert created.status_code==201
+    checker=AsyncMock(return_value={'compliant':True,'violations':[],'revised_answer':''})
+    monkeypatch.setattr(ollama,'structured',checker)
+    clear_verdicts()
+    # Synthetic rule requires a real completed (mock provider) model group.
+    rules=['Пиши по существу жалобы и не выдумывай причину.']
+    assess=lambda _: {'passed':True}
+    with Session() as db:
+        db.add(Memory(id='synthetic-rule',kind='REVIEW_RULE',text=rules[0]));db.flush()
+        p=db.get(Product,'172177650');source=review(p)
+        source.wb_account_id='synthetic-store'
+        db.add(source);db.flush()
+        facts=review_verified_facts(db,source,p,rules)
+        assert not load_template(db,source,p,rules,facts,assess,exact_answer=ANSWER)
+        answer, proof=asyncio.run(enforce_owner_rules(ANSWER,source,p,rules,facts,assess,
+            check_only=True,force_full_rule_model=True,group_limit=1))
+        assert answer==ANSWER and proof['passed'] and proof['verification_method']=='model',proof
+        # Independently test exact proof boundaries, not sentiment-model quality.
+        from app import services
+        actual_assess=services.assess_reply
+        monkeypatch.setattr(services,'assess_reply',lambda *args:{**actual_assess(*args),'passed':True,'issues':[],'text_issues':[]})
+        draft=SimpleNamespace(text=answer,quality={'passed':True,'owner_rules':proof,'scoped_owner_template':True})
+        assert remember_template(db,source,p,rules,facts,draft)
+        db.flush()
+        target=review(p);target.id='synthetic-2';target.wb_review_id='synthetic2';target.wb_account_id=source.wb_account_id
+        db.add(target);db.flush()
+        for changes in ({'text':'Не очень чистит, упаковка порвана'},{'rating':5},{'wb_account_id':'different-store'},{'sections':{'supplement':'Уже всё исправилось'}}):
+            altered=review(p);altered.wb_account_id=source.wb_account_id
+            for key,value in changes.items():setattr(altered,key,value)
+            assert not load_template(db,altered,p,rules,facts,assess,exact_answer=ANSWER)
+        assert not load_template(db,target,p,rules+['Новое правило'],facts,assess,exact_answer=ANSWER)
+        assert not load_template(db,target,p,rules,[],assess,exact_answer=ANSWER)
+        assert not load_template(db,target,p,rules,facts,assess,exact_answer=ANSWER+' Изменение.')
+        learned=load_template(db,target,p,rules,facts,assess,exact_answer=ANSWER)
+        assert learned and learned[0]==ANSWER and learned[1]['verification_method']=='learned_scoped_exact_context'
+        assert 'group_progress' not in learned[1] and learned[1]['verified_groups']==0
+        assert learned[1]['scoped_source_group_count']==proof['semantic_groups']
+        assert not remember_template(db,target,p,rules,facts,SimpleNamespace(text=answer,
+            quality={'passed':True,'owner_rules':learned[1],'scoped_owner_template':True}))
+        rows=list(db.scalars(select(VerifiedReplyContext).where(VerifiedReplyContext.kind==KIND)))
+        assert len(rows)==1 and rows[0].source_review_id==source.id
+        # Actual ordinary draft entrypoint, no model call for the exact certified
+        # context. Use the existing fast lane to make unexpected calls fail.
+        db.commit()
+        generated=asyncio.run(services.generate_draft(db,target.id,fast_only=True))
+        assert generated['text']==ANSWER
+        saved=db.get(Draft,generated['id'])
+        assert saved.quality['owner_rules']['verification_method']=='learned_scoped_exact_context'
+        from app.editorial_audit_gate import issue
+        from app.scheduled_publication import eligibility_reason
+        assert not issue(db,target,saved,lock=True)
+        schedule={'publication_low_ratings':True,'publication_all_low_ratings':True}
+        assert not eligibility_reason(db,target,saved,schedule)
+        did=saved.id
+        # SQLite TEST may simulate but never send a reused proof live.
+        from app.db import set_setting
+        set_setting(db,'test_mode',False);db.flush()
+        assert issue(db,target,saved,lock=True)
+        set_setting(db,'test_mode',True);set_setting(db,'safe_mode',False)
+        monkeypatch.setattr(services,'REAL_PUBLISH',True)
+        calls=[]
+        class FakeProvider:
+            def __init__(self,store):self.store=store
+            async def publish(self, db, review, text):
+                calls.append((review.id,text))
+        monkeypatch.setattr(services,'provider_for',FakeProvider)
+        db.commit()
+        pending=services.propose_publish(db,[target.id])
+        third=review(p);third.id='synthetic-3';third.wb_review_id='synthetic3';third.wb_account_id=source.wb_account_id
+        db.add(third);db.commit()
+        third_result=asyncio.run(services.generate_draft(db,third.id,fast_only=True))
+        good=services.propose_publish(db,[third.id])
+        outcome=asyncio.run(services.confirm_action(db,good['id']))
+        assert outcome['status']=='completed'
+        assert not calls
+        import pytest
+        with pytest.raises(ValueError):
+            asyncio.run(services.confirm_action(db,good['id']))
+        db.rollback()
+        db.commit()
+    assert checker.await_count==1
+    assert client.patch(URL+'/'+created.json()['id'],json={'text':ANSWER,'revision':0,'complaint':'Упаковка порвана'}).status_code==200
+    with Session() as db:
+        p=db.get(Product,'172177650');target=db.get(Review,'synthetic-2')
+        assert not load_template(db,target,p,rules,facts,assess,exact_answer=ANSWER)
+        from app.review_autonomy import EVIDENCE_STALE
+        from app.editorial_audit_gate import issue
+        from app.scheduled_publication import eligibility_reason
+        saved=db.get(Draft,did)
+        assert issue(db,target,saved,lock=True)==EVIDENCE_STALE
+        assert eligibility_reason(db,target,saved,schedule)==EVIDENCE_STALE
+        from app.rule_change_recheck import needs_verification
+        assert needs_verification(db,saved,target,p,rules)
+        with pytest.raises(ValueError):
+            asyncio.run(services.confirm_action(db,pending['id']))
+        db.rollback()
+        assert not calls

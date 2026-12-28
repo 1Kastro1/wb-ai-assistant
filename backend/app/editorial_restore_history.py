@@ -50,6 +50,18 @@ def prepare_staged(path,previous):
     from .editorial_action_index import install_immutability
     try:
         with closing(sqlite3.connect(path)) as incoming:
+            # Restored source certificates cannot provide current live proof.
+            # Preserve the copied rows, quarantine only their reuse authority.
+            if incoming.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='verified_reply_contexts'").fetchone():
+                from .scoped_template_proof import KIND
+                cursor=incoming.execute('SELECT id,verdict FROM verified_reply_contexts WHERE kind=?',(KIND,))
+                for identifier,raw in cursor:
+                    verdict=json.loads(raw)
+                    if not isinstance(verdict,dict):
+                        raise ValueError('Некорректная история проверки шаблона в резервной копии')
+                    verdict['library_quarantine']={'reasons':['Восстановленная проверка требует нового доказательства'], 'kind':'scoped_restore_requires_fresh_model_proof'}
+                    incoming.execute('UPDATE verified_reply_contexts SET verdict=? WHERE id=?',(json.dumps(verdict,ensure_ascii=False),identifier))
+                incoming.commit()
             source=snapshot(incoming)
         merged=_merged(source,previous)
         if not (source['has_config'] or previous['has_config'] or any(merged.values())):return

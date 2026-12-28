@@ -42,7 +42,7 @@ def verification_route(quality):
     if quality.get('passed') is not True or not complete_verdict(proof):
         return 'unconfirmed'
     method = proof.get('verification_method')
-    if method in ('learned_exact_context', 'learned_equivalent_context', 'learned_positive_group'):
+    if method in ('learned_exact_context', 'learned_equivalent_context', 'learned_positive_group', 'learned_scoped_exact_context'):
         return 'library'
     if method == 'exact_input_cache':
         return 'exact_cache'

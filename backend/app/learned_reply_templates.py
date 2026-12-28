@@ -81,6 +81,12 @@ def load_template(db, review, product, rules, facts, assess, *, previous='', exa
     from .rule_execution import complete_verdict, verified_positive_reply
     from .review_context import context_current
     from .lid_contact_guard import issues as lid_contact_issues
+    # Article-scoped templates use a separate exact proof namespace. Never
+    # search scoped replies through legacy/shared wording or fuzzy groups.
+    if exact_answer is not None and not same_answer(exact_answer, previous):
+        from .scoped_template_proof import load_scoped
+        if scoped := load_scoped(db, review, product, rules, facts, assess, exact_answer):
+            return scoped
     for kind in ('exact', 'positive', 'equivalent'):
         grouped = kind == 'positive'
         key = context_key(review, product, rules, facts, praise_group=grouped, equivalent_group=kind=='equivalent')
@@ -365,8 +371,11 @@ def remember_template(db, review, product, rules, facts, draft):
     from .editorial_trial import draft_trial
     from .ozon_candidate_provenance import learning_blocked
     from .scoped_review_templates import scoped_body
-    if draft_trial(draft) or learning_blocked(db, review) or (draft.quality or {}).get('scoped_owner_template') or scoped_body(db,draft.text,rules=rules):
+    if draft_trial(draft) or learning_blocked(db, review):
         return False
+    if (draft.quality or {}).get('scoped_owner_template') or scoped_body(db,draft.text,rules=rules):
+        from .scoped_template_proof import remember_scoped
+        return remember_scoped(db, review, product, rules, facts, draft)
     from .lid_contact_guard import issues as lid_contact_issues
     if lid_contact_issues(review,product,facts,draft.text):
         return False
