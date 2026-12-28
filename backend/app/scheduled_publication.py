@@ -57,6 +57,22 @@ def authorized_job(db, job_id, *, lock=False):
     return schedule, job
 
 
+RESTORE_WINDOW = 'Отзыв вне периода возобновлённой выгрузки.'
+RESTORE_QUALITY = 'Для выгрузки нужна актуальная проверка с оценкой не ниже порога магазина.'
+RESTORE_PAUSE = 15
+
+
+def _restore_window(review, schedule):
+    """Compare provider instants, not the import time of an archive page."""
+    lower = schedule.get('publication_review_since')
+    if lower is None or review.marketplace.endswith('_question'):
+        return True
+    try:
+        return datetime.fromisoformat(review.created_at) >= datetime.fromisoformat(lower)
+    except (ValueError, TypeError):
+        return False
+
+
 def candidate_query(store_id, schedule, cursor=None):
     question = Review.marketplace.like('%_question')
     kinds = []
@@ -83,6 +99,10 @@ def candidate_query(store_id, schedule, cursor=None):
     # Exclude known unsupported cases before scanning, not thousands of times
     # in the send loop. The provider's actual publication guard remains intact.
     query = query.where(~and_(Review.marketplace == 'ozon', func.trim(Review.text) == ''))
+    lower = schedule.get('publication_review_since')
+    if isinstance(lower, str) and lower:
+        # Coarse index bound. Recheck the exact instant even on priority handoffs.
+        query = query.where(or_(question, Review.created_at >= lower[:10]))
     if cursor:
         query = query.where(or_(Review.created_at < cursor[0],
             and_(Review.created_at == cursor[0], Review.id < cursor[1])))
@@ -133,6 +153,13 @@ def eligibility_reason(db, review, draft, schedule):
     low = bool(review and not review.marketplace.endswith('_question') and 1 <= review.rating <= 3)
     if not review or not draft or review.is_answered or review.status not in (('draft_ready', 'manual_review') if low else ('draft_ready',)):
         return 'Ответ больше не готов к отправке.'
+    if schedule.get('publication_review_since') is not None and not review.marketplace.endswith('_question'):
+        from .live_canary import SOURCE
+        from .pending_canary import MARKER
+        if any(tag in (draft.quality or {}) for tag in (SOURCE, MARKER)):
+            return TRIAL_BLOCKED
+    if not _restore_window(review, schedule):
+        return RESTORE_WINDOW
     from .publication_constraints import publication_restriction
     restriction = publication_restriction(review)
     if restriction:
@@ -218,10 +245,17 @@ def eligibility_reason(db, review, draft, schedule):
                 from .review_autonomy import enabled, CONTENT_STALE
                 return CONTENT_STALE if enabled(schedule, review.marketplace) else 'Ответ не соответствует содержанию отзыва.'
             from .review_autonomy import delivery_issue, enabled, CONTENT_STALE
-            if not assess_reply(review, product, draft.text, facts)['passed']:
+            assessment = assess_reply(review, product, draft.text, facts)
+            if not assessment['passed']:
                 return CONTENT_STALE if enabled(schedule, review.marketplace) else 'Текст не прошёл актуальную оценку качества.'
             if issue := delivery_issue(review, product, draft, rules, facts, schedule):
                 return issue
+            if schedule.get('publication_review_since') is not None:
+                minimum = schedule.get('min_quality', 96)
+                if (previous.get('checked') is not True or not previous.get('checked_at')
+                        or any(type(score) not in (int, float) or not minimum <= score <= 100
+                               for score in (quality.get('score'), assessment.get('score')))):
+                    return RESTORE_QUALITY
     except ValueError:
         from .review_autonomy import CONTENT_STALE
         return CONTENT_STALE if not question and enabled(schedule, review.marketplace) else 'Текст требует проверки.'
@@ -448,6 +482,10 @@ async def run_step(job_id, session_factory=Session):
                 from .rule_change_recheck import enqueue_draft
                 enqueue_draft(db, draft, review, actor_id=schedule.get('publication_authorized_by', ''))
             aid = None
+            backlog = (not reason and not review.marketplace.endswith('_question')
+                       and schedule.get('publication_review_since') is not None
+                       and schedule.get('publication_resume_at')
+                       and datetime.fromisoformat(review.created_at) < datetime.fromisoformat(schedule['publication_resume_at']))
             if not reason:
                 action = Action(id=str(uuid4()), kind='publish', payload={
                     'scheduled_job_id': job_id, 'items': [{'review_id': review.id, 'draft_id': draft.id,
@@ -463,8 +501,9 @@ async def run_step(job_id, session_factory=Session):
                     if action and action.status == 'pending':
                         action.status = 'cancelled'; db.commit()
                     reason = str(error)
-            db.expire_all()
-            job = db.scalar(select(Job).where(Job.id == job_id).with_for_update())
+            # Keep pending updates to an existing repair worker and audit row.
+            job = db.scalar(select(Job).where(Job.id == job_id).with_for_update()
+                .execution_options(populate_existing=True))
             if priority:
                 consume_priority(job, *priority)
             outcome = db.scalar(select(Publication.status).where(Publication.review_id == review_id,
@@ -490,6 +529,11 @@ async def run_step(job_id, session_factory=Session):
                     and not job.result.get('priority_reviews') and not job.result.get('retry_at')):
                 retry_at = time.time() + ARCHIVE_BACKOFF_SECONDS
                 job.result = {**job.result, 'retry_at': retry_at, 'archive_retry_at': retry_at}
+            if backlog and aid and job.status == 'queued':
+                # Yield between backlog sends. New approvals do not clear this delay.
+                job.result = {**job.result, 'retry_at': max(time.time() + RESTORE_PAUSE,
+                              float(job.result.get('retry_at') or 0))}
+                slice_done = True
             db.commit()
             if job.status in ('completed', 'cancelled') or slice_done:
                 return
