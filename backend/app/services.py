@@ -607,7 +607,7 @@ def assess_reply(review, product, reply, verified_facts=None):
         if not facts_text or not any(x in facts_text for x in ('распыл', 'выдерж', '30 секунд', 'потоку воздуха')):
             score = min(score, 75)
             issues.append('способ применения не подтверждён сведениями о товаре')
-    contradictions = semantic_reply_issues(review, product, reply)
+    contradictions = semantic_reply_issues(review, product, reply, verified_facts=verified_facts)
     if verified_facts is not None:
         from .reply_text_integrity import fact_issues
         contradictions.extend(fact_issues(reply, verified_facts, product))
@@ -1690,11 +1690,14 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         draft.quality = quality
     else:
         draft = Draft(id=str(uuid4()), review_id=review_id, text=reply, original=reply, model=model, quality=quality)
-        if canary_before and canary_after and not is_trial and setting(db,'test_mode',False) is True:
-            if not pending_claim:
-                quality=canary_gate.stamp(quality,draft,review,model,canary_before,canary_after,canary_candidate_sha)
-            elif canary_before==canary_after:
+        if pending_claim:
+            if canary_before and canary_before==canary_after and not is_trial and setting(db,'test_mode',False) is True:
                 quality=pending_canary.seal(db,draft,review,product,memories,verified_facts,quality,model,canary_before,pending_claim,pending_input,canary_candidate_sha)
+            else:
+                pending_canary.record_failure(db,pending_claim,'mode_or_attestation_changed')
+            draft.quality=quality
+        elif canary_before and canary_after and not is_trial and setting(db,'test_mode',False) is True:
+            quality=canary_gate.stamp(quality,draft,review,model,canary_before,canary_after,canary_candidate_sha)
             draft.quality=quality
         if provenance_after:
             provenance.seal(db, draft, review, quality, provenance_claim, provenance_before, provenance_after,
@@ -1857,7 +1860,9 @@ def propose_publish(db, review_ids):
         if not is_question:
             from .reply_policy import semantic_reply_issues
             from .reply_text_integrity import technical_claims, fact_issues
-            semantic_issues = semantic_reply_issues(review, product, draft.text)
+            from .quality_review_concern import trusted_guidance_context
+            facts=trusted_guidance_context(db,review,product,rules)
+            semantic_issues = semantic_reply_issues(review, product, draft.text, verified_facts=facts)
             from .lid_contact_guard import candidate_scope as lid_contact_scope,issues as lid_contact_issues
             claims=technical_claims(draft.text)
             from .fitment_review_template import template_like, publication_issue as fitment_review_issue
@@ -1865,7 +1870,7 @@ def propose_publish(db, review_ids):
                 if issue := fitment_review_issue(review,product,draft,rules,review_verified_facts(db,review,product,rules)):
                     raise ValueError(issue)
             if claims or lid_contact_scope(review):
-                facts=review_verified_facts(db,review,product,rules)
+                if facts is None:facts=review_verified_facts(db,review,product,rules)
                 if claims:semantic_issues.extend(fact_issues(draft.text,facts,product))
                 semantic_issues.extend(lid_contact_issues(review,product,facts,draft.text))
             if semantic_issues:
@@ -2034,7 +2039,8 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
                 if claims:lid_bad.extend(fact_issues(draft.text,facts,product))
             elif claims:
                 lid_bad=fact_issues(draft.text,review_verified_facts(db,review,product,rules),product)
-            if content_check(review,product,draft.text) or lid_bad:
+            from .quality_review_concern import trusted_guidance_context
+            if content_check(review,product,draft.text,verified_facts=trusted_guidance_context(db,review,product,rules)) or lid_bad:
                 raise ValueError('Ответ не соответствует отзыву или подтверждённым характеристикам. Подготовьте ответ и подтверждение заново.')
         # Scheduled protected replies have passed the exact fixed-text gate
         # above under current owner authorization. Other actions keep acknowledgement.

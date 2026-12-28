@@ -72,10 +72,14 @@ def context_proof(review, answer):
     # No review identifier: an exact-context template can reuse the same proof.
     payload = [CONTEXT_RULE, review.marketplace, review.rating, buyer_message(review),
                getattr(review, 'sections', None) or {}, answer]
+    # Only this formerly misclassified vague-quality context needs a new
+    # proof. Do not globally invalidate unrelated templates or checks.
+    from .quality_review_concern import scoped_review, CONTEXT_VERSION
+    if scoped_review(review):payload.append(CONTEXT_VERSION)
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
-def context_current(review, answer, verdict):
+def context_current(review, answer, verdict, *, product=None, facts=None):
     # Invalidate an existing exact proof only for this known semantic reversal.
     # No global version bump or unrelated recheck flood.
     from .directional_review_guard import issues as directional_issues
@@ -90,8 +94,12 @@ def context_current(review, answer, verdict):
     if receipt_modality_issues(review,answer):return False
     from .handle_polarity_guard import issues as handle_polarity_issues
     if handle_polarity_issues(review,answer):return False
+    from .quality_review_concern import issues as vague_quality_issues, scoped_review as vague_quality_review
+    # Structural content is independently rechecked even for a historical
+    # model pass; product-aware callers can additionally bind current card.
+    if (vague_quality_issues(review,answer,product,facts) if product is not None else vague_quality_issues(review,answer)):return False
     proof = verdict.get('review_context_proof')
     if not proof:
-        return not needs_context_check(review)
+        return not vague_quality_review(review) and not needs_context_check(review)
     return (verdict.get('checked') is True and verdict.get('passed') is True
             and proof == context_proof(review, answer))

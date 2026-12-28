@@ -515,3 +515,132 @@ def test_scoped_active_store_locked_at_final_egress(env,monkeypatch):
     with c.db.Session() as s:
         c.db.set_setting(s,'active_store:'+OWNER,'synthetic-other');s.commit()
         assert c.db.setting(s,'active_store:'+OWNER)=='synthetic-other'
+
+
+def test_native_preparation_race_and_failed_rotation_never_replace(env,monkeypatch):
+    from app import pending_canary as pending
+    c=Scenario(env,monkeypatch,'wb',2)
+    monkeypatch.setattr(c.config,'REAL_PUBLISH',False)
+    monkeypatch.setattr(c.services,'REAL_PUBLISH',False)
+    with c.db.Session() as s:
+        schedule=c.db.setting(s,'automation_schedule')
+        c.db.set_setting(s,'automation_schedule',{**schedule,'publication_enabled':False,'publication_markets':dict(pending.OFF_MARKETS)})
+        c.db.set_setting(s,'active_store:'+OWNER,c.store);s.commit()
+        cfg=c.g.config()
+        pin=pending.preview(s,OWNER,c.store,cfg)['prepare']['review_pin']
+    barrier=Barrier(2)
+    def prepare():
+        with c.db.Session() as s:
+            barrier.wait(timeout=10)
+            try:return pending.create_job(s,OWNER,c.rid,cfg,pin)
+            except ValueError:s.rollback();return 'denied'
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        out=[f.result(timeout=20) for f in [pool.submit(prepare),pool.submit(prepare)]]
+    assert out.count({'state':'preparing'})==1 and out.count('denied')==1
+    with c.db.Session() as s:
+        prior=pending.state(s);s.get(c.db.Job,prior['claim']['job_id']).status='failed';s.commit()
+        assert pending.preview(s,OWNER,c.store,cfg)['failure_code']=='legacy_unknown'
+    monkeypatch.setenv('WB_RELEASE_SHA','c'*40)
+    rotated=c.g.config()
+    with c.db.Session() as s:
+        assert pending.preview(s,OWNER,c.store,rotated)=={'state':'unavailable'}
+        with pytest.raises(ValueError):pending.create_job(s,OWNER,c.rid,rotated,pin)
+        s.rollback();assert pending.state(s)==prior
+        assert s.query(c.db.Job).count()==1
+        assert s.query(c.db.Action).count()==0 and s.query(c.db.Publication).count()==0
+    assert not c.writes and not c.ollama and not c.reads
+
+
+@pytest.mark.parametrize('market',['wb','ozon'])
+def test_native_failed_selection_blocks_refreshed_generic_source(env,monkeypatch,market):
+    from app import pending_canary as pending
+    c=Scenario(env,monkeypatch,market,2)
+    did,rev=c.generate()
+    with c.db.Session() as s:
+        prior={'claim':{'review_id':'different-failed-review'},'config':'a'*64,'completed':[]}
+        c.db.set_setting(s,pending.KEY,prior);s.commit()
+        r=s.get(c.db.Review,c.rid);d=s.get(c.db.Draft,did)
+        assert c.g.source_current(d,r,c.g.config())
+        with pytest.raises(ValueError):c.g.exact_proof(s,r,d,c.g.config())
+        with pytest.raises(ValueError):c.g.arm(s,OWNER,c.rid,did,rev,c.g.digest(c.answer),c.g.config())
+        s.rollback()
+        assert pending.state(s)==prior and s.query(c.db.Action).count()==0 and s.query(c.db.Publication).count()==0
+    assert not c.writes
+
+
+def test_native_successor_authorization_and_claim_races_preserve_old_attempt(env,monkeypatch,tmp_path):
+    import hashlib
+    from app import pending_canary as pending,canary_successor as successor
+    from app.generation_control import batch_context
+    c=Scenario(env,monkeypatch,'wb',2)
+    monkeypatch.setattr(c.config,'REAL_PUBLISH',False)
+    monkeypatch.setattr(c.services,'REAL_PUBLISH',False)
+    old=c.g.config()
+    with c.db.Session() as s:
+        schedule=c.db.setting(s,'automation_schedule')
+        c.db.set_setting(s,'automation_schedule',{**schedule,'publication_enabled':False,'publication_markets':dict(pending.OFF_MARKETS)})
+        c.db.set_setting(s,'active_store:'+OWNER,c.store);s.commit()
+        pin=pending.preview(s,OWNER,c.store,old)['prepare']['review_pin'];pending.create_job(s,OWNER,c.rid,old,pin)
+        prior=pending.state(s);j=s.get(c.db.Job,prior['claim']['job_id']);j.status='completed';j.attempts=1
+        j.result={**j.result,'finished_at':now()}
+        s.add(c.db.Draft(id='old-first',review_id=c.rid,text=c.answer,original=c.answer,model=MODEL,quality={}))
+        s.commit();snapshot=successor.old_snapshot(s,prior,old)
+    monkeypatch.setenv('WB_ENABLE_REAL_PUBLISH','0')
+    monkeypatch.setenv('WB_RELEASE_SHA','c'*40)
+    monkeypatch.setenv('WB_LIVE_CANARY_RELEASE_SINCE',now())
+    cfg=c.g.config()
+    m={'version':1,'old_config':old,'old_snapshot_sha256':c.g.fingerprint(snapshot),'new_release':cfg['release'],
+       'new_tree':'d'*40,'new_config_sha256':c.g.fingerprint(cfg),'coverage_from':old['cutoff'],
+       'coverage_until':now(),'verified_at':now(),'coverage':{k:True for k in successor.COVERAGE}}
+    monkeypatch.setattr(successor,'FENCE_ROOT',tmp_path/'fence')
+    path=tmp_path/'synthetic-manifest';raw=json.dumps(m).encode();path.write_bytes(raw);path.chmod(0o444)
+    pin=hashlib.sha256(raw).hexdigest();monkeypatch.setattr(successor,'PATH',path)
+    monkeypatch.setenv('WB_CANARY_SUCCESSOR_ATTESTATION_SHA256',pin);monkeypatch.setenv('WB_CANARY_SUCCESSOR_TREE',m['new_tree'])
+    barrier=Barrier(3)
+    def authorize():
+        with c.db.Session() as s:
+            barrier.wait(timeout=10)
+            try:return successor.authorize(s,OWNER,c.store,cfg,cfg['release'],m['new_tree'],pin,True)['state']
+            except ValueError:s.rollback();return 'denied'
+    def arm_old():
+        with c.db.Session() as s:
+            barrier.wait(timeout=10)
+            try:return c.g.arm(s,OWNER,c.rid,'old-first',1,c.g.digest(c.answer),cfg)
+            except ValueError:s.rollback();return 'denied'
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        out=[f.result(timeout=30) for f in [pool.submit(authorize),pool.submit(authorize),pool.submit(arm_old)]]
+    assert out.count('successor_waiting')==1 and out.count('denied')==2
+    with c.db.Session() as s:
+        auth=successor.row(s,successor.AUTH).value
+        assert auth['old_snapshot']['selection']==prior and pending.state(s)==prior
+        old_r=s.get(c.db.Review,c.rid);t=now()
+        s.add(c.db.Review(id='fresh-successor',wb_account_id=c.store,wb_review_id='fresh-ext',product_id=c.pid,
+            rating=2,text=c.text,sections=old_r.sections,marketplace='wb',status='unanswered',
+            risk='NORMAL',manual=False,safety_critical=False,created_at=t,received_at=t));s.commit()
+        p=pending.preview(s,OWNER,c.store,cfg);assert p['state']=='prepare_candidate'
+    barrier=Barrier(2)
+    def select_new():
+        with c.db.Session() as s:
+            barrier.wait(timeout=10)
+            try:return pending.create_job(s,OWNER,'fresh-successor',cfg,p['prepare']['review_pin'])['state']
+            except ValueError:s.rollback();return 'denied'
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        out=[f.result(timeout=30) for f in [pool.submit(select_new),pool.submit(select_new)]]
+    assert out.count('preparing')==1 and out.count('denied')==1
+    with c.db.Session() as s:
+        selected=pending.state(s);claim=selected['claim'];job=s.get(c.db.Job,claim['job_id']);job.status='running';s.commit()
+        token=batch_context.set({'job_id':job.id,'requested_by':OWNER,'interactive':True})
+        try:asyncio.run(c.services.generate_draft(s,'fresh-successor'))
+        finally:batch_context.reset(token)
+        draft=s.scalar(select(c.db.Draft).where(c.db.Draft.review_id=='fresh-successor'))
+        review=s.get(c.db.Review,'fresh-successor')
+        assert pending.origin(s,draft,review,cfg),draft.quality
+        assert not pending.final_origin(s,draft,review,cfg)
+        assert successor.row(s,successor.AUTH).value==auth
+        assert successor.row(s,successor.CLAIM).value['claim']==claim
+        assert s.get(c.db.Draft,'old-first').text==c.answer
+        assert s.get(c.db.Job,prior['claim']['job_id']).status=='completed'
+        assert s.query(c.db.Action).count()==0 and s.query(c.db.Publication).count()==0
+        assert c.db.setting(s,'test_mode') is True
+        assert c.db.setting(s,'automation_schedule')['publication_markets']==pending.OFF_MARKETS
+    assert not c.writes and not c.reads

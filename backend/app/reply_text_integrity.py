@@ -167,7 +167,9 @@ def fact_issues(reply, facts, product=None):
 
 
 def reusable_context_issues(review, reply):
-    """Do not learn the old apology-only fallback as a solution to a concrete defect."""
+    """Do not learn old content that fails current independent context checks."""
+    from .quality_review_concern import issues as vague_quality_issues
+    if issues := vague_quality_issues(review,reply):return issues
     from .review_context import buyer_message
     from .reply_policy import analyze_customer_message, contextual_complaint_reply
     analysis = analyze_customer_message(buyer_message(review), review.rating)
