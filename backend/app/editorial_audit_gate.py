@@ -69,15 +69,15 @@ def scope(db,review,*,lock=False):
     return 'on',value
 
 
-def _context(db,review,draft,*,lock=False):
+def _context(db,review,draft,*,lock=False,nonblocking=False):
     from .owner_reply_rules import matching_owner_rules
     from .services import review_verified_facts
-    product=db.scalar(select(Product).where(Product.id==review.product_id).with_for_update().execution_options(populate_existing=True)) if lock else db.get(Product,review.product_id)
+    product=db.scalar(select(Product).where(Product.id==review.product_id).with_for_update(nowait=nonblocking).execution_options(populate_existing=True)) if lock else db.get(Product,review.product_id)
     if not product or product.marketplace!=review.marketplace:return None
     if lock:
         # Bind the actual marketplace connection as well as local store id.
-        db.scalar(select(StoreProfile).where(StoreProfile.id==review.wb_account_id).with_for_update().execution_options(populate_existing=True))
-        db.scalar(select(Account).where(Account.id==review.wb_account_id).with_for_update().execution_options(populate_existing=True))
+        db.scalar(select(StoreProfile).where(StoreProfile.id==review.wb_account_id).with_for_update(nowait=nonblocking).execution_options(populate_existing=True))
+        db.scalar(select(Account).where(Account.id==review.wb_account_id).with_for_update(nowait=nonblocking).execution_options(populate_existing=True))
         from .rule_duplicates import try_rules_lock
         if db.bind.dialect.name=='postgresql':
             if not db.scalar(sql_text('SELECT pg_try_advisory_xact_lock_shared(73124,1)')):return None
@@ -124,6 +124,9 @@ def issue(db,review,draft,*,lock=False,allow_reserved=False):
     Call under existing review→draft locks at a final reservation/write fence.
     The ordinary rule/consent/reconciliation/canary/provider checks stay intact.
     """
+    from .scoped_template_proof import publication_issue as scoped_issue
+    if reason := scoped_issue(db, review, draft, lock=lock):
+        return reason
     state,_=scope(db,review,lock=lock)
     if state=='off':return ''
     if state!='on':return CONFIG

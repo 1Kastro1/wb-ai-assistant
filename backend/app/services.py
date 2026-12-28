@@ -1277,7 +1277,7 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     forced_model = None
     comparison_texts = []
     candidates_evaluated = max(1, len(rule_candidates))
-    selection_note = f'Выбран лучший из {len(rule_candidates)} проверенных вариантов' if len(rule_candidates) > 1 else 'Использован проверенный сценарий ответа'
+    selection_note = f'Выбран лучший из {len(rule_candidates)} вариантов по исходной оценке' if len(rule_candidates) > 1 else 'Ответ подготовлен по сценарию'
     if instruction.strip() and review.risk == 'NORMAL' and intent not in structured_intents and not specific_case:
         # Directed improvements should reach the model even when a local rule exists.
         reply = None
@@ -1300,7 +1300,9 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         selection_note = 'Краткая благодарность без выдуманных свойств; правила проверены программно'
     if learned:
         reply, forced_model = learned[0], 'verified-template-1.0'
-        selection_note = 'Использован успешно проверенный ответ для совпавшего контекста и текущих правил'
+        selection_note = ('Повторно использована полная проверка текущего артикула и идентичного отзыва; новых обращений к модели нет'
+                          if learned[1].get('verification_method')=='learned_scoped_exact_context'
+                          else 'Использован успешно проверенный ответ для совпавшего контекста и текущих правил')
     elif edited:
         reply, forced_model = edited, 'owner-template-1.0'
         selection_note = 'Использована правка владельца. Ответ проверяется по актуальным правилам.'
@@ -1982,6 +1984,7 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
     from .editorial_audit_gate import lock_action_stores
     lock_action_stores(db,[item['review_id'] for item in action.payload['items']])
     editorial_required=set()
+    scoped_required=set()
     for item in sorted(action.payload['items'], key=lambda entry: entry['review_id']):
         review = db.scalar(select(Review).where(Review.id == item['review_id']).with_for_update().execution_options(populate_existing=True))
         draft = db.scalar(select(Draft).where(Draft.id == item['draft_id']).with_for_update().execution_options(populate_existing=True))
@@ -1993,6 +1996,8 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
         from .editorial_audit_gate import issue as editorial_issue,scope as editorial_scope
         if reason:=editorial_issue(db,review,draft,lock=True):raise ValueError(reason)
         if editorial_scope(db,review)[0]=='on':editorial_required.add(review.id)
+        from .scoped_template_proof import claimed as scoped_claimed
+        if scoped_claimed(draft):scoped_required.add(review.id)
         from .confirmed_reply_repair import BLOCKED, UNCHECKED, confirmed_issue, repair_unverified
         if confirmed_issue(review, draft.text):
             raise ValueError(BLOCKED)
@@ -2111,7 +2116,7 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
                 # Re-read after the initial scope probe; native PG additionally
                 # holds the common transition lock across both reads and egress.
                 final_scope=editorial_scope(db,review,lock=True)[0]
-                if item['review_id'] in editorial_required or first_scope!='off' or final_scope!='off':
+                if item['review_id'] in editorial_required or item['review_id'] in scoped_required or first_scope!='off' or final_scope!='off':
                     # Existing reservation is immutable. Re-read all exact
                     # local identities and current receipt before provider.
                     from .publication_errors import PublicationError
@@ -2122,6 +2127,7 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
                     if fresh_review:review=fresh_review
                     if (not fresh_review or not current_draft or not reserved or current_draft.revision!=item['revision'] or current_draft.text!=item['text']
                             or reserved.action_id!=action.id or reserved.status!='in_flight'
+                            or (item['review_id'] in scoped_required and not scoped_claimed(current_draft))
                             or (item['review_id'] in editorial_required and editorial_scope(db,review,lock=True)[0]!='on')
                             or editorial_issue(db,review,current_draft,lock=True,allow_reserved=True)):
                         raise PublicationError('Текущая автоматическая проверка ответа не подтверждена.',outcome='not_sent',retryable=False)

@@ -14,7 +14,7 @@ export function OwnerRuleStatus({quality}:{quality:Row}){
  const technical=rules.technical_error||rules.status==='error';
  const blocked=rules.status==='blocked'||rules.retryable===false;
  const pending=!rules.passed&&!technical&&!blocked&&(rules.status==='pending'||rules.checked===false);
- const label=rules.continuation?('Проверено этапов: '+rules.verified_groups+' из '+rules.semantic_groups):rules.passed?'Правила магазина выполнены':blocked?'Нужна настройка проверки':technical?'Проверка продолжится в фоне':pending?'Ожидает проверки правил':'Найдены замечания по правилам';
+ const label=rules.passed&&rules.verification_method==='learned_scoped_exact_context'?'Использована сохранённая полная проверка шаблона':rules.continuation?('Проверено этапов: '+rules.verified_groups+' из '+rules.semantic_groups):rules.passed?'Правила магазина выполнены':blocked?'Нужна настройка проверки':technical?'Проверка продолжится в фоне':pending?'Ожидает проверки правил':'Найдены замечания по правилам';
  const defects=rules.violations||(technical||pending||blocked?[]:rules.issues||[]);
  return <div className={rules.passed?'muted':'orange'} role="status"><p>{label} · Правил: {rules.matched}</p>{blocked?<p>Ответ сохранён. Проверка остановлена из-за ошибки настройки или ограничений сервиса. Это не означает нарушение правил в тексте.</p>:technical?<p>Текст сохранён. Проверка правил продолжится автоматически; публикация начнётся после успешной проверки.</p>:pending?<p>Проверка всех этапов ещё не завершена. Пройденные этапы и текст ответа сохранены.</p>:null}{!rules.passed&&defects.length>0&&<div><b>Замечания к тексту</b><ul>{defects.map((issue:string,i:number)=><li key={i}>{issue}</li>)}</ul></div>}</div>;
 }
