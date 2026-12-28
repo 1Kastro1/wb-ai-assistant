@@ -214,6 +214,9 @@ for s in ("backend","worker"):
 ' "$1" "$primary_threads" "$model" "$supervisor" "$([[ $1 = "$old" ]] && echo old || echo new)" >/dev/null 2>&1
 }
 psq(){ dc exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U wb_assistant -d wb_assistant -c "BEGIN READ ONLY; SET LOCAL statement_timeout='5s'; $1; ROLLBACK;" 2>/dev/null; }
+# Only the two exact no-send and immutable-history SELECTs below use the bounded scan timeout.
+# All other SQL guards keep the original 5s timeout; no retry or fallback on errors.
+psq_history_guard(){ dc exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U wb_assistant -d wb_assistant -c "BEGIN READ ONLY; SET LOCAL statement_timeout='60s'; $1; ROLLBACK;" 2>/dev/null; }
 archive_idle(){ [[ "$(psq "SELECT count(*) FROM jobs WHERE kind='drafts' AND status IN ('queued','running') AND NOT cancel_requested AND COALESCE(NULLIF(result::jsonb->'archive','null'::jsonb),'false'::jsonb) IS DISTINCT FROM 'false'::jsonb")" = 0 ]]; }
 flag_state(){ psq "SELECT count(*)::text||':'||coalesce(max(value::text),'') FROM app_settings WHERE key='editorial_action_cards_enabled'"; }
 phase_unused(){
@@ -309,7 +312,7 @@ SELECT
    OR timestamp::timestamptz>='2026-12-27 18:16:18+00'))
 SQL_NO_SEND
 )
- x=$(psq "$q") || return 1
+ x=$(psq_history_guard "$q") || return 1
  [[ $x = t ]]
 }
 historypin(){
@@ -324,7 +327,7 @@ SELECT encode(sha256(convert_to(jsonb_build_array(
  FROM app_settings s WHERE key LIKE 'publication-attempt:%'))::text,'UTF8')),'hex')
 SQL_HISTORY
 )
- x=$(psq "$q") || return 1
+ x=$(psq_history_guard "$q") || return 1
  [[ $x =~ ^[a-f0-9]{64}$ ]] || return 1
  printf '%s' "$x"
 }
