@@ -25,7 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError, InvalidHashError
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, StrictBool
 from sqlalchemy import select, delete, text, func, case
 from sqlalchemy.exc import IntegrityError
 from .db import *
@@ -861,6 +861,21 @@ async def live_canary_preview(auth: OWNER, db: DB, response: Response):
     response.headers['Cache-Control'] = 'no-store'
     cfg = await live_canary.attest() if live_canary.enabled() else None
     return live_canary_view.preview(db, auth['user_id'], active_store(db, auth), cfg)
+
+
+class LiveCanarySuccessor(Payload):
+    release: str = Field(pattern=r'^[0-9a-f]{40}$')
+    tree: str = Field(pattern=r'^[0-9a-f]{40}$')
+    attestation_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    authorize_new_preparation: StrictBool
+
+
+@app.post('/settings/live-canary/successor/authorize')
+async def live_canary_successor(body: LiveCanarySuccessor, auth: OWNER, db: DB):
+    from . import live_canary, canary_successor
+    cfg=await live_canary.attest()
+    return canary_successor.authorize(db,auth['user_id'],active_store(db,auth),cfg,body.release,body.tree,
+        body.attestation_sha256,body.authorize_new_preparation)
 
 
 class LiveCanaryPrepare(Payload):

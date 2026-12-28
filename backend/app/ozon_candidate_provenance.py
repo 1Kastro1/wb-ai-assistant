@@ -108,12 +108,13 @@ def config():
 
 def disarmed(db):
     from .live_canary import enabled as v1_enabled
+    from .pending_canary import fence_exists
     def current(key, default=None):
         row = db.get(Setting, key, populate_existing=True)
         return row.value if row else default
     schedule = current('automation_schedule', {})
     markets = schedule.get('publication_markets') if isinstance(schedule, dict) else None
-    return (not appconfig.REAL_PUBLISH and not v1_enabled()
+    return (not appconfig.REAL_PUBLISH and not v1_enabled() and not fence_exists(db)
             and current('test_mode', False) is True
             and current('editorial_action_cards_enabled', False) is False
             and current('assistant_enabled', True) is True

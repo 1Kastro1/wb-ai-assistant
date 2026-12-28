@@ -238,19 +238,21 @@ def exclusion_reason(db, review, draft, rules):
     try:
         if not saved_rule_quality(draft.text, rules, previous, review=review)['passed']:
             return 'rules_violation'
-        if semantic_reply_issues(review, db.get(Product, review.product_id), draft.text) or validate_reply(draft.text) != draft.text:
+        from .quality_review_concern import trusted_guidance_context
+        product=db.get(Product,review.product_id)
+        if not product or semantic_reply_issues(review, product, draft.text, verified_facts=trusted_guidance_context(db,review,product,rules)) or validate_reply(draft.text) != draft.text:
             return 'content_check'
     except ValueError:
         return 'content_check'
     return ''
 
 
-def owner_content_issues(review, product, reply):
+def owner_content_issues(review, product, reply, *, verified_facts=None):
     """An owner may retain existing wording; factual and usage conflicts stay blocked."""
     style_only = {'убрать повторную благодарность', 'исправить согласование частей предложения'}
     if not re.search(r'по инструкции|распылите|дозировк|время выдержки', reply.lower()):
         style_only.add('для оценки без текста нужна краткая благодарность без инструкции и полного названия')
-    return [issue for issue in semantic_reply_issues(review, product, reply) if issue not in style_only]
+    return [issue for issue in semantic_reply_issues(review, product, reply, verified_facts=verified_facts) if issue not in style_only]
 
 
 def owner_review_reason(db, review, draft, rules):
@@ -273,7 +275,8 @@ def owner_review_reason(db, review, draft, rules):
         if review_contact_issues(draft.text, rules, review):
             return 'content_check'
         product=db.get(Product,review.product_id)
-        if validate_reply(draft.text) != draft.text or owner_content_issues(review,product,draft.text):
+        from .quality_review_concern import trusted_guidance_context
+        if not product or validate_reply(draft.text) != draft.text or owner_content_issues(review,product,draft.text,verified_facts=trusted_guidance_context(db,review,product,rules)):
             return 'content_check'
         from .lid_contact_guard import candidate_scope as lid_contact_scope,issues as lid_contact_issues
         if lid_contact_scope(review):
