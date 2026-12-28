@@ -10,10 +10,11 @@ const pageSize = 20;
 const complaintCategory = 'По описанию жалобы';
 const positiveCategory = 'Положительный отзыв';
 const topicHint = 'Варианты формулировки можно добавить с новой строки.';
+type ProductScope = {product_id:string;marketplace:string;article:string;brand:string;category:string;name:string};
 type Template = {
  id:string; text:string; marketplaces:string[]; verified_at:string|null;
  revision:number; categories:string[]; products:string[]; ratings:number[]; brands?:string[]; manual?:boolean; scope_warning?:string;
- complaint?:string; fixedComplaint?:boolean; topics?:string[];
+ complaint?:string; fixedComplaint?:boolean; topics?:string[]; product_scope?:ProductScope|null;
 };
 type Options = {brands:string[];categories:string[];topics?:string[]};
 type TemplatePage = {items:Template[];total:number;filters?:Options};
@@ -21,7 +22,7 @@ type EditorialItem = {id:string;title:string;scope:string;body:string;approval_k
 type EditorialCatalog = {items:EditorialItem[];contextual_examples?:EditorialItem[];enabled:boolean;test_only:true;publication_allowed:false};
 type IntegrityReport = {checked_at?:string;templates_checked:number;contexts_checked:number;quarantined_contexts:number;fully_quarantined_templates:number;items:{id:string;text:string;checked:number;quarantined:number;active:number;reasons:Record<string,number>}[];manual_issues:{id:string;text:string;reasons:string[]}[];similar_families:{name:string;variants:number}[];repaired_builtin_templates:{id:string;before:string;after:string}[]};
 
-function NewTemplate({onCancel,onSaved}:{onCancel:()=>void;onSaved:()=>void}){
+export function NewTemplate({onCancel,onSaved}:{onCancel:()=>void;onSaved:()=>void}){
  const [options,setOptions]=useState<Options|null>(null);
  const [brand,setBrand]=useState('');
  const [category,setCategory]=useState('');
@@ -29,6 +30,12 @@ function NewTemplate({onCancel,onSaved}:{onCancel:()=>void;onSaved:()=>void}){
  const [complaint,setComplaint]=useState('');
  const [saving,setSaving]=useState(false),[error,setError]=useState('');
  const [attempt,setAttempt]=useState(0);
+ const [articleMode,setArticleMode]=useState(false),[article,setArticle]=useState(''),[articleMarket,setArticleMarket]=useState('wb'),[scope,setScope]=useState<ProductScope|null>(null),[checking,setChecking]=useState(false);
+ async function verifyArticle(){
+  setScope(null);setError('');setChecking(true);
+  try{const item:ProductScope=await api('/review-library/template-product?'+new URLSearchParams({product_id:article.trim(),marketplace:articleMarket}));setScope(item);setBrand(item.brand);setCategory(complaintCategory)}
+  catch(error){setError(error instanceof Error?error.message:'Точный товар не найден.')}finally{setChecking(false)}
+ }
  useEffect(()=>{
   let active=true;
   api('/review-library/template-options')
@@ -37,9 +44,9 @@ function NewTemplate({onCancel,onSaved}:{onCancel:()=>void;onSaved:()=>void}){
   return()=>{active=false};
  },[attempt]);
  async function save(){
-  if(!category||!text.trim()||(category===complaintCategory&&!complaint.trim())||saving)return;
+  if(!category||!text.trim()||(category===complaintCategory&&!complaint.trim())||saving||checking||(articleMode&&!scope))return;
   setSaving(true);setError('');
-  try{await api('/review-library/templates','POST',{brand,category,text,complaint});onSaved()}
+  try{await api('/review-library/templates','POST',{brand,category,text,complaint,product_id:articleMode?scope?.product_id:'',product_marketplace:articleMode?scope?.marketplace:''});onSaved()}
   catch(error){setError(error instanceof Error?error.message:'Не удалось добавить шаблон.')}
   finally{setSaving(false)}
  }
@@ -55,19 +62,26 @@ function NewTemplate({onCancel,onSaved}:{onCancel:()=>void;onSaved:()=>void}){
     {options?.categories.map(value=><option key={value}>{value}</option>)}
    </select></label>
   </div>
+  <label><input type="checkbox" checked={articleMode} disabled={checking||saving} onChange={event=>{setArticleMode(event.target.checked);setScope(null);setArticle('')}}/> Только для конкретного артикула (необязательно)</label>
+  {articleMode&&<div className="template-create-fields">
+   <label>Площадка<select value={articleMarket} disabled={checking||saving} onChange={event=>{setArticleMarket(event.target.value);setScope(null)}}>{Object.entries(markets).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+   <label>Артикул на площадке<input value={article} disabled={checking||saving} onChange={event=>{setArticle(event.target.value);setScope(null)}} placeholder="Например, 172177650"/></label>
+   <button type="button" disabled={checking||saving||!article.trim()} onClick={()=>void verifyArticle()}>{checking?'Проверяем…':'Проверить товар'}</button>
+   {scope&&<p role="status">{scope.name} · Артикул производителя: {scope.article}</p>}
+  </div>}
   <label>{category===positiveCategory?'Что понравилось покупателю':'На что жалуется покупатель'}
    <textarea rows={2} value={complaint} required={category===complaintCategory} maxLength={240} disabled={saving} aria-describedby="new-template-topic-hint"
     placeholder={category===positiveCategory?'Например, быстрая доставка':'Например, не хватает крепления'} onChange={event=>setComplaint(event.target.value)}/>
    <small className="muted" id="new-template-topic-hint">{topicHint}</small>
   </label>
   <label>Текст ответа<textarea rows={5} maxLength={5000} required value={text} disabled={saving} onChange={event=>setText(event.target.value)}/></label>
-  <p className="muted">Шаблон доступен на Wildberries, Ozon и Яндекс Маркете. Перед публикацией ответ проверяется по правилам магазина.</p>
+  <p className="muted">{articleMode?'Шаблон подходит только для подтверждённого артикула на выбранной площадке.':'Шаблон доступен на Wildberries, Ozon и Яндекс Маркете.'} Перед публикацией ответ проверяется по правилам магазина.</p>
   {error&&<p role="alert" className="save-error">{error} {!options&&<button type="button" onClick={()=>{setError('');setAttempt(value=>value+1)}}>Повторить</button>}</p>}
   <div className="template-footer">
    <small className="muted">{text.length.toLocaleString('ru-RU')} / 5 000</small>
    <div className="button-row">
     <button type="button" disabled={saving} onClick={onCancel}>Отмена</button>
-    <button className="primary" type="submit" disabled={saving||!category||!text.trim()||(category===complaintCategory&&!complaint.trim())}>{saving?'Добавляем…':'Добавить шаблон'}</button>
+    <button className="primary" type="submit" disabled={saving||checking||(articleMode&&!scope)||!category||!text.trim()||(category===complaintCategory&&!complaint.trim())}>{saving?'Добавляем…':'Добавить шаблон'}</button>
    </div>
   </div>
  </form>
@@ -181,6 +195,7 @@ export default function ReplyTemplates(){
    </header>
    <div className="template-meta">
     <span>{item.brands?.length?<><strong>{item.brands.length===1?'Бренд':'Бренды'}</strong> {item.brands.join(' · ')}</>:item.manual?'Все бренды':'Бренд не указан'}</span>
+    {item.product_scope&&<span>{markets[item.product_scope.marketplace]} · {item.product_scope.product_id} · Артикул производителя: {item.product_scope.article}</span>}
     {!item.manual&&<span>Проверен на {item.marketplaces.map(id=>markets[id]||id).join(' · ')}</span>}
     {item.products.length>0&&<details><summary>Категории товаров ({item.products.length})</summary>{item.products.join(' · ')}</details>}
    </div>

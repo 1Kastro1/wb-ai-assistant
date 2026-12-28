@@ -149,6 +149,8 @@ def eligibility_reason(db, review, draft, schedule):
     from .editorial_trial import draft_trial,BLOCKED as TRIAL_BLOCKED
     if draft_trial(draft):
         return TRIAL_BLOCKED
+    from .editorial_audit_gate import issue as editorial_issue
+    if reason:=editorial_issue(db,review,draft):return reason
     from .services import matching_owner_rules, saved_rule_quality, validate_reply
     low = bool(review and not review.marketplace.endswith('_question') and 1 <= review.rating <= 3)
     if not review or not draft or review.is_answered or review.status not in (('draft_ready', 'manual_review') if low else ('draft_ready',)):
@@ -481,6 +483,17 @@ async def run_step(job_id, session_factory=Session):
             elif not priority and reason and ('правил' in reason or 'проверку текста' in reason):
                 from .rule_change_recheck import enqueue_draft
                 enqueue_draft(db, draft, review, actor_id=schedule.get('publication_authorized_by', ''))
+            if not reason and review.marketplace in ('wb','ozon'):
+                from .editorial_audit_gate import lock_transition,scope as editorial_scope
+                lock_transition(db,review.wb_account_id)
+                if editorial_scope(db,review)[0]!='off':
+                    current_review=db.scalar(select(Review).where(Review.id==review_id).with_for_update().execution_options(populate_existing=True))
+                    current_draft=db.scalar(select(Draft).where(Draft.review_id==review_id).with_for_update().execution_options(populate_existing=True))
+                    if (not current_review or not current_draft or current_review.wb_account_id!=state['account_id']
+                            or (priority and current_draft.revision!=priority[1])):reason='Черновик или магазин изменился; нужна новая проверка.'
+                    else:
+                        review,draft=current_review,current_draft
+                        reason=eligibility_reason(db,review,draft,schedule)
             aid = None
             backlog = (not reason and not review.marketplace.endswith('_question')
                        and schedule.get('publication_review_since') is not None

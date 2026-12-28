@@ -155,14 +155,14 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
         for key, item in manual.items():
             counts[key] = {'brands': {item['brand']} if item['brand'] else set(),
                            'categories': {item['category']}, 'topics': manual_topics(item),
-                           'products': ({'Автозапчасти'} if item.get('scenario') == 'auto_part_bare_fitment_v1' else {'Аккумуляторы'}) if item.get('scenario') else set()}
+                           'products': ({item['product_scope']['category']} if item.get('product_scope') else set()) or ({'Автозапчасти'} if item.get('scenario') == 'auto_part_bare_fitment_v1' else {'Аккумуляторы'}) if item.get('scenario') else set()}
             if item['brand']:
                 extra_brands.add(item['brand'])
             extra_categories.add(item['category'])
             matching.discard(key)
             shared_matching.discard(key)
             scoped_topics.pop(key, None)
-            if ((not brand.strip() or not item['brand'] or brand.strip().casefold() == item['brand'].casefold())
+            if ((not market or not item.get('product_scope') or market==item['product_scope']['marketplace']) and (not brand.strip() or not item['brand'] or brand.strip().casefold() == item['brand'].casefold())
                     and (not category.strip() or category.strip() == item['category'])):
                 matching.add(key)
                 scoped_topics[key] = counts[key]['topics']
@@ -189,6 +189,7 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
         invalid_market = positive - {key for key, item in counts.items() if market in item.get('markets', ())}
         query = query.where(or_(and_(grouped.c[market] == 1, VerifiedReplyText.id.not_in(invalid_market)),
                                 grouped.c.shared == 1, manual_id))
+        query=query.where(VerifiedReplyText.id.not_in([key for key,item in manual.items() if item.get('product_scope') and item['product_scope']['marketplace']!=market]))
     if brand.strip() or category.strip():
         query = query.where(or_(VerifiedReplyText.id.in_(matching),
                                 and_(grouped.c.shared == 1, VerifiedReplyText.id.in_(shared_matching))))
@@ -217,6 +218,8 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
             needle, fold = search.strip().lower(), func.lower
         text_match = fold(text).contains(needle, autoescape=True)
         topic_match = matching_topic(search.strip())
+        scope_match=VerifiedReplyText.id.in_([key for key,item in manual.items() if item.get('product_scope') and needle in ' '.join((item['product_scope']['article'],item['product_scope']['product_id'])).casefold()])
+        text_match=or_(text_match,scope_match)
         query = query.where(or_(text_match, topic_match, fold(complaint).contains(needle, autoescape=True))
                             if complaint is not None else or_(text_match, topic_match))
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
@@ -231,8 +234,9 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
     rows = db.execute(query.order_by(sort_time.desc(), VerifiedReplyText.id).offset(offset).limit(limit)).mappings().all()
     return {'total': total, 'filters': filters, 'items': [
         {'id': row['id'], 'text': mask_vin(row['text']), 'contexts': row['contexts'] or 0,
-         'marketplaces': [value for value in REVIEW_MARKETS if row['id'] in manual or (
-             value in counts.get(row['id'], {}).get('markets', ()) if row['id'] in positive else row[value])],
+         'marketplaces': ([manual[row['id']]['product_scope']['marketplace']] if manual.get(row['id'],{}).get('product_scope') else [value for value in REVIEW_MARKETS if row['id'] in manual or (
+             value in counts.get(row['id'], {}).get('markets', ()) if row['id'] in positive else row[value])]),
+         'product_scope': manual.get(row['id'],{}).get('product_scope'),
          'verified_at': _iso(row['verified_at']) if row['verified_at'] is not None else None,
          'revision': edits.get(row['id'], {}).get('revision', 0), 'manual': row['id'] in manual,
          'complaint': manual.get(row['id'], {}).get('complaint', ''),
@@ -315,7 +319,7 @@ def install_default_complaint_templates(db):
         row.value = edits
 
 
-def create_template(db, answer, brand, category, complaint=''):
+def create_template(db, answer, brand, category, complaint='', product_id='', product_marketplace=''):
     answer = _validated_template_text(answer)
     options = template_creation_options(db)
     brands = {item.casefold(): item for item in options['brands']}
@@ -326,18 +330,25 @@ def create_template(db, answer, brand, category, complaint=''):
     if positive_only(answer) and category not in POSITIVE_CATEGORIES:
         raise ValueError(POSITIVE_MISMATCH)
     complaint = _validated_complaint(complaint, category)
+    from .scoped_review_templates import selected_product,validate_creation,requires_scope,presentation_metadata,scoped_body
+    from .owner_reply_rules import matching_owner_rules
+    scope=selected_product(db,product_id,product_marketplace) if product_id else None
+    if bool(product_id)!=bool(product_marketplace):raise ValueError('Выберите площадку и точный артикул.')
+    if scope:validate_creation(db,scope,answer,brand,category,complaint)
+    elif requires_scope(answer):raise ValueError('Для конкретной инструкции выберите точный артикул.')
     row = _lock_edits(db)
     edits = row.value or {}
     template_id = text_id(answer)
     template_id = _template_aliases(edits).get(template_id, template_id)
     prior = edits.get(template_id, {})
-    if prior.get('manual'):
+    if prior.get('manual') or scoped_body(db,answer,template_id) or (scope and db.get(VerifiedReplyText,template_id)):
         raise TemplateConflict('Шаблон с таким текстом уже есть в библиотеке.')
     db.execute(insert()(VerifiedReplyText).values(id=template_id, text=answer)
                .on_conflict_do_nothing(index_elements=['id']))
     row.value = {**edits, template_id: {**prior, 'text': answer, 'revision': prior.get('revision', -1) + 1,
                                        'manual': True, 'brand': brand, 'category': category,
-                                       'complaint': complaint, 'created_at': time.time()}}
+                                       'complaint': complaint, 'created_at': time.time(),
+                                       **({'product_scope':scope,**presentation_metadata(answer,matching_owner_rules(db,db.get(Product,scope['product_id'])))} if scope else {})}}
     return {'id': template_id, 'text': answer}
 
 
@@ -363,6 +374,11 @@ def edit_template(db, template_id, answer, revision, complaint=None):
         complaint = _validated_complaint(complaint, current['category'])
         if current.get('scenario') and complaint != current.get('complaint', ''):
             raise ValueError('У этого шаблона задана жалоба на гарантийный талон.')
+    from .scoped_review_templates import validate_creation,presentation_metadata,scoped_body,requires_scope
+    from .owner_reply_rules import matching_owner_rules
+    scope=current.get('product_scope')
+    if scope:validate_creation(db,scope,answer,current['brand'],current['category'],complaint if complaint is not None else current.get('complaint',''))
+    elif answer!=current['text'] and (scoped_body(db,answer) or current.get('manual') and requires_scope(answer)):raise ValueError('Для конкретной инструкции создайте шаблон точного артикула.')
     if answer == current['text'] and (complaint is None or complaint == current.get('complaint', '')):
         return current
     target = text_id(answer)
@@ -374,6 +390,7 @@ def edit_template(db, template_id, answer, revision, complaint=None):
                'aliases': sorted(previous_ids - {template_id, target})}
     if complaint is not None:
         updated['complaint'] = complaint
+    if scope:updated.update(presentation_metadata(answer,matching_owner_rules(db,db.get(Product,scope['product_id'])),current))
     row.value = {**edits, template_id: updated}
     return updated
 
@@ -424,6 +441,8 @@ def _blocked_source(db,source,marketplace):
 
 
 def remember_shared(db, key, answer, verdict, *, source, marketplace, verified_at=None):
+    from .scoped_review_templates import scoped_body
+    if scoped_body(db,answer):return ''
     if _blocked_source(db,source,marketplace):
         return ''
     tid = text_id(answer)
@@ -507,7 +526,8 @@ def variants(db,key,kind,*,exclude_marketplace=''):
     for entry,text in rows:
         if entry.kind=='legacy' and time.time()-entry.verified_at>MAX_AGE:continue
         answer = render(text, entry.presentation)
-        if text_issues(answer):
+        from .scoped_review_templates import scoped_body
+        if text_issues(answer) or scoped_body(db,answer,entry.template_id):
             continue
         result.append({'answer':answer,'verdict':deepcopy(entry.verdict),
             'at':entry.verified_at,'source':entry.source_review_id,'template_id':entry.template_id,'durable':entry.kind!='legacy'})

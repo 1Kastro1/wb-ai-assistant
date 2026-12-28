@@ -209,6 +209,8 @@ def exclusion_reason(db, review, draft, rules):
     from .editorial_trial import draft_trial
     if draft_trial(draft):
         return 'not_ready'
+    from .editorial_audit_gate import issue as editorial_issue
+    if editorial_issue(db,review,draft):return 'editorial_pending'
     from .publication_constraints import publication_restriction
     if publication_restriction(review):
         return 'not_ready'
@@ -256,6 +258,8 @@ def owner_review_reason(db, review, draft, rules):
     from .editorial_trial import draft_trial
     if draft_trial(draft):
         return 'not_ready'
+    from .editorial_audit_gate import issue as editorial_issue
+    if editorial_issue(db,review,draft):return 'editorial_pending'
     from .publication_constraints import publication_restriction
     if publication_restriction(review):
         return 'not_ready'
@@ -329,9 +333,17 @@ def prepare_step(job_id):
             cursor = job.result.get('cursor', '')
             if 'exclusion_legacy_cursor' not in parent.payload:
                 parent.payload = {**parent.payload, 'exclusion_legacy_cursor': cursor}
-            rows = db.execute(select(Review, Draft).join(Draft, Draft.review_id == Review.id).where(
-                Review.wb_account_id == parent.payload['account_id'], Review.marketplace == parent.payload.get('provider', 'wb'),
-                Review.is_answered == False, Review.id > cursor).order_by(Review.id).limit(PAGE_SIZE)).all()
+            from .editorial_audit_gate import lock_transition,scope as editorial_scope
+            from types import SimpleNamespace
+            market=parent.payload.get('provider','wb');account=parent.payload['account_id']
+            if market in ('wb','ozon'):lock_transition(db,account)
+            query=select(Review,Draft).join(Draft,Draft.review_id==Review.id).where(
+                Review.wb_account_id==account,Review.marketplace==market,Review.is_answered==False,Review.id>cursor).order_by(Review.id).limit(PAGE_SIZE)
+            if editorial_scope(db,SimpleNamespace(marketplace=market,wb_account_id=account))[0]!='off':
+                # CAS and active manifest creation share the exact row locks.
+                query=query.with_for_update(of=(Review,Draft)).execution_options(populate_existing=True)
+                rules_cache.clear()
+            rows=db.execute(query).all()
             if not rows:
                 db.refresh(parent, with_for_update=True); db.refresh(job)
                 if job.cancel_requested or parent.status != 'preparing':

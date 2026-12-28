@@ -22,7 +22,7 @@ def product_identity(product):
     return str(product.brand).strip().casefold(), next(iter(articles))
 
 
-def equivalent_products(db, product):
+def equivalent_products(db, product, *, fresh=False):
     identity = product_identity(product)
     if not identity:
         return [product] if product else []
@@ -31,9 +31,13 @@ def equivalent_products(db, product):
     brand=brand_lookup_key(Product.brand)==identity[0]
     # Keep the indexed manufacturer-article path separate from legacy JSON
     # lookup. A single OR forced a full catalog scan for every review card.
-    direct=list(db.scalars(select(Product).where(brand,article_lookup_key(Product.part_number)==identity[1])))
-    legacy=list(db.scalars(select(Product).where(brand,Product.part_number=='',or_(
-        *(Product.facts.cast(String).contains(article) for article in {*raw_articles,identity[1]})))))
+    direct_query=select(Product).where(brand,article_lookup_key(Product.part_number)==identity[1])
+    legacy_query=select(Product).where(brand,Product.part_number=='',or_(
+        *(Product.facts.cast(String).contains(article) for article in {*raw_articles,identity[1]})))
+    if fresh:
+        direct_query=direct_query.execution_options(populate_existing=True)
+        legacy_query=legacy_query.execution_options(populate_existing=True)
+    direct=list(db.scalars(direct_query));legacy=list(db.scalars(legacy_query))
     candidates=[*direct,*legacy]
     matches = [candidate for candidate in candidates if product_identity(candidate) == identity]
     return [product, *(candidate for candidate in matches if candidate.id != product.id)]

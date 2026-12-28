@@ -42,9 +42,12 @@ def local_product_facts(db, product):
     """Only product-card facts and owner-approved manufacturer-domain facts reach the model."""
     official = str(setting(db, f'official_domain:{product.id}', '') or '').lower()
     result = []
+    from .verified_instructions import exact_catalog_fact_current,reviewed_supplier_fact_current
     for fact in product.facts or []:
-        if fact.get('verification_status') != 'VERIFIED':
+        if fact.get('verification_status') != 'VERIFIED' or not exact_catalog_fact_current(product,fact):
             continue
+        if reviewed_supplier_fact_current(product,fact):
+            result.append(fact);continue
         source = str(fact.get('source', ''))
         if source == 'Карточка товара' or source.startswith('Карточка WB:'):
             result.append(fact)
@@ -74,6 +77,8 @@ def trusted_product_facts(db, product):
         for fact in local_product_facts(db, counterpart):
             key = (str(fact.get('text','')), str(fact.get('source','')))
             if fact.get('kind') == 'instruction' and fact.get('source_type') in ('manufacturer', 'supplier') and key not in seen:
+                from .verified_instructions import exact_catalog_fact_current
+                if not exact_catalog_fact_current(product,fact):continue
                 facts.append({**fact, 'shared_from_product': counterpart.id})
                 seen.add(key)
     return prefer_manufacturer_instructions(facts)
@@ -107,7 +112,7 @@ def review_verified_facts(db, review, product, rules=None):
     return list(unique.values())
 
 
-def draft_public(db, draft, actors=None, rules=None):
+def draft_public(db, draft, actors=None, rules=None, *, editorial_hint=None):
     if not draft:
         return None
     item = public(draft)
@@ -121,6 +126,9 @@ def draft_public(db, draft, actors=None, rules=None):
         rule_quality = saved_rule_quality(item['text'], rules, quality.get('owner_rules'), review=review)
         if rules or quality.get('owner_rules'):
             item['quality'] = attach_rule_quality(quality, rule_quality)
+    if review and not review.is_answered and editorial_hint is not False:
+        from .editorial_audit_gate import status as editorial_status
+        if editorial:=editorial_status(db,review,draft):item['editorial_gate']=editorial
     for key in ('created_by', 'updated_by'):
         actor = (actors.get(item[key]) if actors is not None else db.get(User, item[key])) if item[key] else None
         item[key + '_name'] = actor.display_name if actor else ('Автоматизация' if not item[key] else 'Бывший сотрудник')
@@ -396,7 +404,16 @@ def review_items(db, rows):
     if not rows:
         return []
     products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_({r.product_id for r in rows})))}
-    drafts = {d.review_id: d for d in db.scalars(select(Draft).where(Draft.review_id.in_([r.id for r in rows])))}
+    # Keep the existing default-OFF page query budget: an absent activation
+    # history and absent configuration are observed in this same SELECT. This
+    # is only a display hint, never a mandatory publication-scope cache.
+    from .editorial_audit_gate import KEY as EDITORIAL_KEY
+    history=select(EditorialGateActivation.id).where(EditorialGateActivation.store_id==Review.wb_account_id).exists()
+    configured=select(Setting.key).where(Setting.key==EDITORIAL_KEY).exists()
+    queried=db.execute(select(Draft,or_(history,configured)).join(Review,Review.id==Draft.review_id)
+        .where(Draft.review_id.in_([r.id for r in rows]))).all()
+    drafts={d.review_id:d for d,_ in queried}
+    editorial_hints={d.review_id:bool(hint) for d,hint in queried}
     actor_ids = {actor for d in drafts.values() for actor in (d.created_by, d.updated_by) if actor}
     actor_ids.update(edit.get('by') for d in drafts.values() for edit in d.edits or [] if edit.get('by') not in (None, '', 'automation'))
     actors = {u.id: u for u in db.scalars(select(User).where(User.id.in_(actor_ids)))} if actor_ids else {}
@@ -416,7 +433,7 @@ def review_items(db, rows):
         if draft and key not in rule_cache:
             rule_cache[key] = matching_owner_rules(db, products[row.product_id], for_questions=key[1], rule_rows=rule_rows,
                 counterpart_products=counterparts.get(row.product_id))
-        item['draft'] = draft_public(db, draft, actors, rule_cache.get(key,[]))
+        item['draft'] = draft_public(db, draft, actors, rule_cache.get(key,[]),editorial_hint=editorial_hints.get(row.id))
         result.append(item)
     return result
 
@@ -1611,6 +1628,8 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
     quality['analysis_summary'] = f'Определена ситуация: {quality["intent_label"]}. Ответ проверен на безопасность, соответствие отзыву, полезность и повторы. Правил магазина в контексте: {len(memories)}.'
     quality['sources'] = [{'text': f.get('text', ''), 'source': f.get('source', ''), 'verification_status': 'VERIFIED'} for f in verified_facts]
     quality['policy_version'] = POLICY_VERSION
+    from .scoped_review_templates import scoped_body
+    if edited and scoped_body(db,edited,rules=memories):quality['scoped_owner_template']=True
     if fitment_edited and reply == edited:
         quality['fitment_owner_template'] = True
     quality['unverified_sources_count'] = len(web_sources)
@@ -1803,6 +1822,8 @@ def propose_publish(db, review_ids):
     ids = list(dict.fromkeys(review_ids))
     if not 1 <= len(ids) <= 100:
         raise ValueError('Выберите от 1 до 100 отзывов')
+    from .editorial_audit_gate import lock_action_stores
+    lock_action_stores(db,ids)
     # Keep the same review lock order as confirmation so an old preparation
     # cannot overwrite the status of an outgoing or accepted reply.
     reviews = {review.id: review for review in db.scalars(
@@ -1822,6 +1843,8 @@ def propose_publish(db, review_ids):
         from .editorial_trial import draft_trial,BLOCKED as TRIAL_BLOCKED
         if draft_trial(draft):
             raise ValueError(TRIAL_BLOCKED)
+        from .editorial_audit_gate import issue as editorial_issue
+        if reason:=editorial_issue(db,review,draft):raise ValueError(reason)
         publication = publications.get(rid)
         if publication and not can_retry(db, publication, review):
             if len(ids) == 1:
@@ -1956,6 +1979,9 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
         if (action.payload.get('scheduled_job_id') != scheduled_job_id or
             scheduled_config.get('publication_authorized_by') != actor_id):
             raise ValueError('Расписание не разрешает эту отправку.')
+    from .editorial_audit_gate import lock_action_stores
+    lock_action_stores(db,[item['review_id'] for item in action.payload['items']])
+    editorial_required=set()
     for item in sorted(action.payload['items'], key=lambda entry: entry['review_id']):
         review = db.scalar(select(Review).where(Review.id == item['review_id']).with_for_update().execution_options(populate_existing=True))
         draft = db.scalar(select(Draft).where(Draft.id == item['draft_id']).with_for_update().execution_options(populate_existing=True))
@@ -1964,6 +1990,9 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
         from .editorial_trial import draft_trial,BLOCKED as TRIAL_BLOCKED
         if draft_trial(draft):
             raise ValueError(TRIAL_BLOCKED)
+        from .editorial_audit_gate import issue as editorial_issue,scope as editorial_scope
+        if reason:=editorial_issue(db,review,draft,lock=True):raise ValueError(reason)
+        if editorial_scope(db,review)[0]=='on':editorial_required.add(review.id)
         from .confirmed_reply_repair import BLOCKED, UNCHECKED, confirmed_issue, repair_unverified
         if confirmed_issue(review, draft.text):
             raise ValueError(BLOCKED)
@@ -2072,6 +2101,36 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
             from .publication_reconciliation import record_outcome
             publication_error = None
             try:
+                from .editorial_audit_gate import scope as editorial_scope,issue as editorial_issue,lock_transition
+                if review.marketplace in ('wb','ozon'):
+                    # Even an OFF decision is serialized with future native-PG
+                    # activation. The lock is held through ordinary provider
+                    # outcome commit; rollout must use this same lock.
+                    lock_transition(db,review.wb_account_id)
+                first_scope=editorial_scope(db,review)[0]
+                # Re-read after the initial scope probe; native PG additionally
+                # holds the common transition lock across both reads and egress.
+                final_scope=editorial_scope(db,review,lock=True)[0]
+                if item['review_id'] in editorial_required or first_scope!='off' or final_scope!='off':
+                    # Existing reservation is immutable. Re-read all exact
+                    # local identities and current receipt before provider.
+                    from .publication_errors import PublicationError
+                    from .publication_reconciliation import key as publication_key,account_identity
+                    fresh_review=db.scalar(select(Review).where(Review.id==item['review_id']).with_for_update().execution_options(populate_existing=True))
+                    current_draft=db.scalar(select(Draft).where(Draft.id==item['draft_id']).with_for_update().execution_options(populate_existing=True))
+                    reserved=db.scalar(select(Publication).where(Publication.review_id==item['review_id']).with_for_update().execution_options(populate_existing=True))
+                    if fresh_review:review=fresh_review
+                    if (not fresh_review or not current_draft or not reserved or current_draft.revision!=item['revision'] or current_draft.text!=item['text']
+                            or reserved.action_id!=action.id or reserved.status!='in_flight'
+                            or (item['review_id'] in editorial_required and editorial_scope(db,review,lock=True)[0]!='on')
+                            or editorial_issue(db,review,current_draft,lock=True,allow_reserved=True)):
+                        raise PublicationError('Текущая автоматическая проверка ответа не подтверждена.',outcome='not_sent',retryable=False)
+                    job=reserved;attempt=setting(db,publication_key(job),{})
+                    current_store=db.get(StoreProfile,review.wb_account_id)
+                    if (not current_store or attempt.get('identity')!=account_identity(db,current_store)
+                            or attempt.get('action_id')!=action.id or attempt.get('review_id')!=review.id
+                            or attempt.get('draft_id')!=current_draft.id or attempt.get('revision')!=item['revision'] or attempt.get('text')!=item['text']):
+                        raise PublicationError('Подключение или сохранённый ответ изменились.',outcome='not_sent',retryable=False)
                 store = db.get(StoreProfile, review.wb_account_id)
                 provider = provider_for(store) if store else None
                 if not provider: raise ValueError('Провайдер магазина не поддерживается')

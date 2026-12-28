@@ -18,7 +18,7 @@ from .db import Session, Setting, setting, set_setting, IS_SQLITE, engine, Gener
 PORTABLE_MAGIC = b'WBAIPORT1'
 PORTABLE_HEADER = len(PORTABLE_MAGIC) + 16 + 12
 
-SUPPORTED_BACKUP_REVISIONS=tuple(f'{number:04d}' for number in range(1,23))
+SUPPORTED_BACKUP_REVISIONS=tuple(f'{number:04d}' for number in range(1,25))
 AUTH_TABLES=('wb_accounts','sessions','users','registration_requests','team_invites')
 
 
@@ -165,12 +165,15 @@ def portable_restore(source_path, password):
         _check_backup_database(temp_path)
         backup()
         from .ozon_candidate_provenance import restore_snapshot, block_restore
+        from .editorial_restore_history import snapshot as editorial_snapshot,prepare_staged
         with closing(sqlite3.connect(DATABASE)) as target:
             previous_phase1 = restore_snapshot(target)
+            previous_editorial = editorial_snapshot(target)
             password_row = target.execute("SELECT value FROM app_settings WHERE key='password_hash'").fetchone()
             users = target.execute('SELECT id,username,display_name,password_hash,role,position,permissions,store_ids,enabled,must_change_password,created_at FROM users').fetchall() if target.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone() else []
             sessions = target.execute('SELECT id,expires,csrf,user_id FROM sessions').fetchall()
             enrollment = _enrollment_snapshot(target)
+        prepare_staged(temp_path,previous_editorial)
         with closing(sqlite3.connect(temp_path)) as source, closing(sqlite3.connect(DATABASE)) as target:
             source.backup(target)
             block_restore(target,previous_phase1)
@@ -227,17 +230,26 @@ def restore(name):
     source_path = (DATA / 'backups' / name).resolve()
     if source_path.parent != (DATA / 'backups').resolve() or source_path.suffix != '.db' or not source_path.is_file():
         raise ValueError('Выберите существующую локальную резервную копию .db')
-    with closing(sqlite3.connect(source_path)) as source:
-        if source.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-            raise ValueError('Резервная копия повреждена')
-        if not source.execute("SELECT 1 FROM sqlite_master WHERE name='alembic_version'").fetchone():
-            raise ValueError('Неизвестный формат резервной копии')
-        if source.execute('SELECT version_num FROM alembic_version').fetchone()[0] not in SUPPORTED_BACKUP_REVISIONS:
-            raise ValueError('Версия резервной копии не поддерживается')
+    staged_path=DATA/'temp'/('local-restore-'+secrets.token_hex(12)+'.db')
+    try:
+        with closing(sqlite3.connect(source_path)) as source:
+            if source.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                raise ValueError('Резервная копия повреждена')
+            if not source.execute("SELECT 1 FROM sqlite_master WHERE name='alembic_version'").fetchone():
+                raise ValueError('Неизвестный формат резервной копии')
+            if source.execute('SELECT version_num FROM alembic_version').fetchone()[0] not in SUPPORTED_BACKUP_REVISIONS:
+                raise ValueError('Версия резервной копии не поддерживается')
+            # Never modify the original backup. The complete editorial history
+            # merge and invalidation must succeed before overwriting the target.
+            with closing(sqlite3.connect(staged_path)) as staged:source.backup(staged)
         backup()
         from .ozon_candidate_provenance import restore_snapshot, block_restore
+        from .editorial_restore_history import snapshot as editorial_snapshot,prepare_staged
         with closing(sqlite3.connect(DATABASE)) as target:
             previous_phase1 = restore_snapshot(target)
+            previous_editorial = editorial_snapshot(target)
+        prepare_staged(staged_path,previous_editorial)
+        with closing(sqlite3.connect(staged_path)) as source,closing(sqlite3.connect(DATABASE)) as target:
             source.backup(target)
             block_restore(target,previous_phase1)
             _strip_authentication(target)
@@ -250,9 +262,8 @@ def restore(name):
             target.execute("DELETE FROM app_settings WHERE key LIKE 'owner-auto-part-type-v2:%'")
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('safe_mode','true')")
             target.commit()
-
-
-    _ensure_queue_tables()
+        _ensure_queue_tables()
+    finally:staged_path.unlink(missing_ok=True)
 
 
 def setup():

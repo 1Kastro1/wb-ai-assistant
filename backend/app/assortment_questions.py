@@ -4,13 +4,14 @@ from sqlalchemy import select
 from .db import Product, StoreListing, StoreProfile
 
 
-def store_products(db, store_id):
+def store_products(db, store_id, *, fresh=False):
     store = db.get(StoreProfile, store_id)
     query = select(Product).where(Product.brand.ilike('EIKOSHA'))
     if store and store.provider != 'wb':
         query = query.where(Product.marketplace == store.provider, Product.id.startswith(f'{store.provider}:{store_id}:'))
     else:
         query = query.join(StoreListing, StoreListing.product_id == Product.id).where(StoreListing.store_id == store_id, Product.marketplace == 'wb')
+    if fresh:query=query.execution_options(populate_existing=True)
     return list(db.scalars(query.order_by(Product.id)))
 
 

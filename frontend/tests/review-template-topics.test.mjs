@@ -13,7 +13,7 @@ function component(file){
  const localRequire=name=>name.endsWith('.css')?{}:!name.startsWith('.')?require(name):component([name,name+'.tsx',name+'.ts',name+'.mjs'].map(value=>path.resolve(path.dirname(file),value)).find(value=>fs.existsSync(value)));
  new Function('require','module','exports',compiled)(localRequire,module,module.exports);return module.exports;
 }
-const {default:ReplyTemplates,TemplateTopics}=component(path.resolve('app/ReplyTemplates.tsx'));
+const {default:ReplyTemplates,TemplateTopics,NewTemplate}=component(path.resolve('app/ReplyTemplates.tsx'));
 const render=(C,props)=>renderToStaticMarkup(React.createElement(C,props));
 test('actual topic card labels each concern and distinguishes owner description',()=>{
  const html=render(TemplateTopics,{topics:['Смешанный отзыв','Нет результата очистки'],ownerTopic:'Указано владельцем'});
@@ -24,4 +24,11 @@ test('actual topic card labels each concern and distinguishes owner description'
 test('actual library entry renders topic search and sorting',()=>{
  const html=render(ReplyTemplates,{});
  for(const label of ['Ответ или тема отзыва','Все темы','Сортировка','По теме отзыва (А–Я)'])assert(html.includes(label));
+});
+
+test('new template article scope is opt-in and general scope stays visible',()=>{
+ const html=render(NewTemplate,{onCancel:()=>{},onSaved:()=>{}});
+ assert.match(html,/Только для конкретного артикула \(необязательно\)/);
+ assert.match(html,/Шаблон доступен на Wildberries, Ozon и Яндекс Маркете/);
+ assert(!html.includes('Проверить товар'));
 });
