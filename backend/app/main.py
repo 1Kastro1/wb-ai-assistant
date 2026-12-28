@@ -3972,9 +3972,11 @@ def review_library_templates(auth: OWNER, db: DB, marketplace: Literal['', 'wb',
                              q: str = Query(default='', max_length=120),
                              offset: int = Query(default=0, ge=0), limit: int = Query(default=20, ge=1, le=50),
                              brand: str = Query(default='', max_length=160),
-                             category: str = Query(default='', max_length=160)):
+                             category: str = Query(default='', max_length=160),
+                             sort: Literal['recent', 'topic'] = 'recent',
+                             topic: str = Query(default='', max_length=160)):
     from .verified_reply_library import saved_review_templates
-    return saved_review_templates(db, marketplace, q, offset, limit, brand=brand, category=category)
+    return saved_review_templates(db, marketplace, q, offset, limit, brand=brand, category=category, sort=sort, topic=topic)
 
 
 class ReviewTemplateEdit(Payload):

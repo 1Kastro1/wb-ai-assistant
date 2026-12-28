@@ -75,12 +75,14 @@ def template_creation_options(db):
 
 
 def _template_facets(db, aliases, edits, market, brand, category):
+    from .review_template_topics import source_topics
     proof = VerifiedReplyContext
     from .template_integrity import active
-    sources = select(proof.template_id, proof.source_review_id).where(
+    sources = select(proof.template_id, proof.source_review_id, proof.source_marketplace).where(
         active(proof), proof.source_review_id != '',
         proof.source_marketplace.in_(('', *REVIEW_MARKETS))).distinct().subquery()
-    examples = (select(sources.c.template_id, Review, Product.category, Product.brand, VerifiedReplyText.text)
+    examples = (select(sources.c.template_id, Review, Product.category, Product.brand, VerifiedReplyText.text,
+                       Product.name, Product.marketplace, sources.c.source_marketplace)
                 .join(Review, Review.id == sources.c.source_review_id)
                 .join(VerifiedReplyText, VerifiedReplyText.id == sources.c.template_id)
                 .outerjoin(Product, Product.id == Review.product_id)
@@ -89,8 +91,9 @@ def _template_facets(db, aliases, edits, market, brand, category):
     alias_text = dict(db.execute(select(VerifiedReplyText.id, VerifiedReplyText.text)
                       .where(VerifiedReplyText.id.in_(set(aliases.values())))).all()) if aliases else {}
     counts, categories_by_review, positive_by_body, eligible_by_review = {}, {}, {}, {}
+    topics_by_review, scoped_topics = {}, {}
     brands, categories, matching, shared_matching, seen = set(), set(), set(), set(), set()
-    for key, review, product_category, product_brand, stored in db.execute(examples):
+    for key, review, product_category, product_brand, stored, product_name, product_market, source_market in db.execute(examples):
         template_id = aliases.get(key, key)
         seen.add(template_id)
         if template_id not in positive_by_body:
@@ -102,12 +105,17 @@ def _template_facets(db, aliases, edits, market, brand, category):
             if not eligible_by_review[review.id]:
                 continue
         fields = counts.setdefault(template_id, {
-            'categories': set(), 'products': set(), 'ratings': set(), 'brands': set(), 'markets': set()})
+            'categories': set(), 'products': set(), 'ratings': set(), 'brands': set(), 'markets': set(), 'topics': set()})
         fields['markets'].add(review.marketplace)
         if review.id not in categories_by_review:
             categories_by_review[review.id] = _review_categories(review)
         review_categories = categories_by_review[review.id]
         fields['categories'].update(review_categories)
+        if source_market in ('', review.marketplace):
+            if review.id not in topics_by_review:
+                topics_by_review[review.id] = source_topics(review, product_category if product_market == review.marketplace else '',
+                                                            product_name if product_market == review.marketplace else '')
+            fields['topics'].update(topics_by_review[review.id])
         categories.update(review_categories)
         if product_category:
             fields['products'].add(product_category)
@@ -122,12 +130,15 @@ def _template_facets(db, aliases, edits, market, brand, category):
             shared_matching.add(template_id)
             if not market or review.marketplace == market:
                 matching.add(template_id)
+                if source_market in ('', review.marketplace) and (not brand or product_market == review.marketplace):
+                    scoped_topics.setdefault(template_id, set()).update(topics_by_review[review.id])
     filters = {'brands': _brand_options(brands), 'categories': sorted(categories, key=str.casefold)}
     return counts, filters, matching, shared_matching, seen - counts.keys(), {
-        key for key, positive in positive_by_body.items() if positive}
+        key for key, positive in positive_by_body.items() if positive}, scoped_topics
 
 
-def saved_review_templates(db, market='', search='', offset=0, limit=20, *, brand='', category=''):
+def saved_review_templates(db, market='', search='', offset=0, limit=20, *, brand='', category='', sort='recent', topic=''):
+    from .review_template_topics import manual_topics, UNKNOWN
     from .safety import mask_vin
     from .template_integrity import active
     from .reply_text_integrity import text_issues
@@ -136,23 +147,25 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
     proof = VerifiedReplyContext
     marketplace = _review_market(proof)
     aliases = library_aliases(db, edits)
-    counts, filters, matching, shared_matching, incompatible, positive = _template_facets(
+    counts, filters, matching, shared_matching, incompatible, positive, scoped_topics = _template_facets(
         db, aliases, edits, market, brand.strip().casefold(), category.strip())
     manual = {key: item for key, item in edits.items() if item.get('manual')}
     if manual:
         extra_brands, extra_categories = set(), set()
         for key, item in manual.items():
             counts[key] = {'brands': {item['brand']} if item['brand'] else set(),
-                           'categories': {item['category']},
+                           'categories': {item['category']}, 'topics': manual_topics(item),
                            'products': ({'Автозапчасти'} if item.get('scenario') == 'auto_part_bare_fitment_v1' else {'Аккумуляторы'}) if item.get('scenario') else set()}
             if item['brand']:
                 extra_brands.add(item['brand'])
             extra_categories.add(item['category'])
             matching.discard(key)
             shared_matching.discard(key)
+            scoped_topics.pop(key, None)
             if ((not brand.strip() or not item['brand'] or brand.strip().casefold() == item['brand'].casefold())
                     and (not category.strip() or category.strip() == item['category'])):
                 matching.add(key)
+                scoped_topics[key] = counts[key]['topics']
         filters = {'brands': _brand_options(set(filters['brands']) | extra_brands),
                    'categories': sorted(set(filters['categories']) | extra_categories, key=str.casefold)}
     template = case(aliases, value=proof.template_id, else_=proof.template_id) if aliases else proof.template_id
@@ -179,6 +192,22 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
     if brand.strip() or category.strip():
         query = query.where(or_(VerifiedReplyText.id.in_(matching),
                                 and_(grouped.c.shared == 1, VerifiedReplyText.id.in_(shared_matching))))
+    def topic_key(value):
+        return value.casefold().replace('ё', 'е')
+
+    def matching_topic(label, *, exact=False):
+        key = topic_key(label)
+        match = (lambda value: key == topic_key(value)) if exact else (lambda value: key in topic_key(value))
+        ids = {tid for tid, labels in scoped_topics.items() if any(match(value) for value in labels)}
+        expression = VerifiedReplyText.id.in_(ids)
+        # Missing scoped source evidence is precisely the displayed fallback.
+        if match(UNKNOWN):
+            expression = or_(expression, VerifiedReplyText.id.not_in(scoped_topics.keys()))
+        return expression
+
+    filters['topics'] = sorted({UNKNOWN} | {label for labels in scoped_topics.values() for label in labels}, key=topic_key)
+    if topic.strip():
+        query = query.where(matching_topic(topic.strip(), exact=True))
     if search.strip():
         complaint = (case({key: item.get('complaint', '') for key, item in manual.items()},
                           value=VerifiedReplyText.id, else_='') if manual else None)
@@ -187,9 +216,18 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
         else:
             needle, fold = search.strip().lower(), func.lower
         text_match = fold(text).contains(needle, autoescape=True)
-        query = query.where(or_(text_match, fold(complaint).contains(needle, autoescape=True)) if complaint is not None
-                            else text_match)
+        topic_match = matching_topic(search.strip())
+        query = query.where(or_(text_match, topic_match, fold(complaint).contains(needle, autoescape=True))
+                            if complaint is not None else or_(text_match, topic_match))
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    if sort == 'topic':
+        first_topics = {key: min(labels, key=topic_key) for key, labels in scoped_topics.items() if labels}
+        # Integer ranks avoid database locale/collation differences. Same key
+        # orders labels and cards; the existing time/id tie-break is stable.
+        ranks = {label: rank for rank, label in enumerate(sorted(set(first_topics.values()) | {UNKNOWN}, key=topic_key))}
+        topic_order = {key: ranks[label] for key, label in first_topics.items()}
+        if topic_order:
+            query = query.order_by(case(topic_order, value=VerifiedReplyText.id, else_=ranks[UNKNOWN]))
     rows = db.execute(query.order_by(sort_time.desc(), VerifiedReplyText.id).offset(offset).limit(limit)).mappings().all()
     return {'total': total, 'filters': filters, 'items': [
         {'id': row['id'], 'text': mask_vin(row['text']), 'contexts': row['contexts'] or 0,
@@ -198,6 +236,7 @@ def saved_review_templates(db, market='', search='', offset=0, limit=20, *, bran
          'verified_at': _iso(row['verified_at']) if row['verified_at'] is not None else None,
          'revision': edits.get(row['id'], {}).get('revision', 0), 'manual': row['id'] in manual,
          'complaint': manual.get(row['id'], {}).get('complaint', ''),
+         'topics': sorted(scoped_topics.get(row['id']) or {UNKNOWN}, key=topic_key),
          'fixedComplaint': bool(manual.get(row['id'], {}).get('scenario')),
          'scope_warning': '; '.join(text_issues(row['text'])) or (POSITIVE_MISMATCH if (row['id'] in manual and
              manual[row['id']]['category'] not in POSITIVE_CATEGORIES and positive_only(row['text'])) else ''),
