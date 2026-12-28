@@ -180,17 +180,21 @@ fi
 checkenv "$OLD" || fail 'effective runtime configuration does not match Compose'
 idle
 up_help=$(docker compose up --help); for flag in --no-start --force-recreate --no-deps --no-build --pull; do grep -Fq -- "$flag" <<<"$up_help" || fail 'required Compose create option unavailable'; done
-# Detect available builder and supported flags BEFORE taking the worker offline.
+# Detect the actual parser BEFORE taking the worker offline. Without the plugin,
+# `docker buildx build --help` can return Docker top-level usage with status 0.
 command -v timeout >/dev/null || fail 'GNU timeout unavailable'
-if build_help=$(docker buildx build --help 2>/dev/null); then
+flags_supported(){ local help=$1 flag; shift; for flag in "$@"; do grep -Eq -- "(^|[[:space:],])${flag}([[:space:]=,]|$)" <<<"$help" || return 1; done; }
+if build_version=$(docker buildx version 2>/dev/null) && [[ "$build_version" =~ github\.com/docker/buildx[[:space:]]+v[0-9]+\. ]] &&
+   build_help=$(docker buildx build --help 2>/dev/null) && grep -Fq 'docker buildx build' <<<"$build_help" &&
+   flags_supported "$build_help" --builder --pull --load --progress --network --label --tag; then
   buildcmd=(docker buildx build --builder default --pull=false --load --progress=plain)
-  if grep -Fq -- '--resource' <<<"$build_help"; then buildcmd+=(--resource memory=2g --resource memory-swap=2g --resource cpu-quota=100000 --resource cpu-period=100000); fi
-  echo 'Builder: existing Buildx'
+  if flags_supported "$build_help" --resource; then buildcmd+=(--resource memory=2g --resource memory-swap=2g --resource cpu-quota=100000 --resource cpu-period=100000); fi
+  echo 'Builder: existing Buildx parser verified'
 else
   build_help=$(DOCKER_BUILDKIT=0 docker build --help 2>/dev/null) || fail 'no supported existing Docker builder'
-  for flag in --memory --memory-swap --cpu-quota --cpu-period --network --pull; do grep -Fq -- "$flag" <<<"$build_help" || fail 'legacy builder lacks required resource option'; done
+  grep -Fq 'docker build' <<<"$build_help" && flags_supported "$build_help" --memory --memory-swap --cpu-quota --cpu-period --network --pull --label --tag || fail 'legacy builder parser lacks required resource option'
   buildcmd=(env DOCKER_BUILDKIT=0 docker build --pull=false --memory=2g --memory-swap=2g --cpu-quota=100000 --cpu-period=100000)
-  echo 'Builder: existing bounded legacy Docker; cached layers retained'
+  echo 'Builder: existing bounded legacy Docker parser verified; cached layers retained'
 fi
 run_build(){ timeout --signal=INT --kill-after=30s 20m "${buildcmd[@]}" "$@"; }
 docker_root=$(docker info --format '{{.DockerRootDir}}'); checkdisk
@@ -255,9 +259,17 @@ old_runtime=$(docker run --rm --network none --entrypoint python "$old_backend" 
 [[ "$expected_runtime" = "$old_runtime" ]] || fail 'running backend source differs from exact old tree'
 old_layers=$(docker image inspect -f '{{json .RootFS.Layers}}' "$old_backend")
 if docker image inspect "$FALLTAG" >/dev/null 2>&1; then fail 'fallback tag already exists; inspect prior attempt'; fi
-for svc in backend frontend; do if docker image inspect "wb-ai-assistant-$svc:rollback-e3af9af55" >/dev/null 2>&1; then fail 'rollback tag already exists; inspect prior attempt'; fi; done
-docker image tag "$old_backend" wb-ai-assistant-backend:rollback-e3af9af55
-docker image tag "$old_frontend" wb-ai-assistant-frontend:rollback-e3af9af55
+# A previous aborted attempt may have kept these tags; reuse only exact same IDs.
+# Never overwrite or remove any existing rollback tag.
+for svc in backend frontend; do
+  tag="wb-ai-assistant-$svc:rollback-e3af9af55"; expected=$old_backend; [[ "$svc" = frontend ]] && expected=$old_frontend
+  if existing=$(docker image inspect -f '{{.Id}}' "$tag" 2>/dev/null); then
+    [[ "$existing" = "$expected" ]] || fail 'rollback tag belongs to another immutable image; preserve it'
+  else
+    docker image tag "$expected" "$tag"
+  fi
+  [[ $(docker image inspect -f '{{.Id}}' "$tag") = "$expected" ]] || fail 'rollback tag verification failed'
+done
 paused=0; switched=0; done_ok=0; fallback_ready=0
 recover(){ local rc=$? ver; trap - EXIT INT TERM HUP; set +e; if ((done_ok)); then return; fi
   if ((paused)); then
