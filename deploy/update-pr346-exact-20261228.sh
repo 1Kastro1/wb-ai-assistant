@@ -127,6 +127,26 @@ oldref=$(git symbolic-ref --quiet --short HEAD || true)
 env_hash=$(sha256sum .env | cut -d' ' -f1)
 localaddr=$("${C[@]}" port frontend 3000); [[ "$localaddr" =~ ^127\.0\.0\.1:[0-9]+$ ]] || fail 'unexpected frontend port'
 health(){ python3 deploy/check_release_health.py --origin "http://$localaddr" --expected-release "$1"; }
+# This is the single known env override intentionally preserved from existing
+# running containers. Never arm an inactive/mismatched/unknown authorization.
+current_publish=$(python3 - "$APP" <<'PY'
+import json,subprocess,sys
+app=sys.argv[1]; c=['docker','compose','--project-name','wb-ai-assistant','-f',app+'/docker-compose.yml','--env-file',app+'/.env']
+values=[]
+for svc in ('backend','worker'):
+    cid=subprocess.check_output(c+['ps','-q',svc],text=True).strip();assert cid and '\n' not in cid
+    obj=json.loads(subprocess.check_output(['docker','container','inspect',cid]))[0]
+    assert obj['State']['Running'] and obj['Config']['Labels']['com.docker.compose.project.working_dir']==app and obj['Config']['Labels']['com.docker.compose.project']=='wb-ai-assistant'
+    env=dict(x.split('=',1) for x in obj['Config']['Env'] if '=' in x)
+    values.append(env.get('WB_ENABLE_REAL_PUBLISH'))
+assert values[0]==values[1] and values[0] in ('','0','I_EXPLICITLY_AUTHORIZE_REAL_PUBLISH'),'publication authorization differs or is unknown'
+print(values[0])
+PY
+) || fail 'existing publication authorization mismatch; no changes made'
+if [[ "$current_publish" = I_EXPLICITLY_AUTHORIZE_REAL_PUBLISH ]]; then
+  export WB_ENABLE_REAL_PUBLISH="$current_publish"
+  echo 'Preserving concordant existing publication environment (no .env change)'
+fi
 checkenv "$OLD" || fail 'effective runtime configuration does not match Compose'
 idle
 up_help=$(docker compose up --help); for flag in --no-start --force-recreate --no-deps --no-build --pull; do grep -Fq -- "$flag" <<<"$up_help" || fail 'required Compose create option unavailable'; done
@@ -171,7 +191,9 @@ if [[ -n "$reuse_stamp" ]]; then
 import datetime,hashlib,runpy,sys,tarfile
 from pathlib import Path
 stamp=sys.argv[1]; root=Path('/var/backups/wb-ai-assistant'); t=datetime.datetime.strptime(stamp,'%Y%m%dT%H%M%SZ').replace(tzinfo=datetime.timezone.utc)
-assert 0 <= (datetime.datetime.now(datetime.timezone.utc)-t).total_seconds() <= 900,'backup not fresh (15 min maximum)'
+now=datetime.datetime.now(datetime.timezone.utc).timestamp(); manifest=root/(stamp+'.verified.json'); sealed=manifest.lstat().st_mtime
+assert 0 <= now-t.timestamp() <= 1800,'backup snapshot older than 30 minutes'
+assert t.timestamp() <= sealed <= now and now-sealed <= 900,'backup seal older than 15 minutes or inconsistent'
 runpy.run_path('/srv/wb-ai-assistant/deploy/backup_retention.py')['verify'](root,stamp)
 # Compare config component to the unchanged current config without printing or extracting secrets.
 with tarfile.open(root/(stamp+'.config.tar.gz'),'r:gz') as archive:
