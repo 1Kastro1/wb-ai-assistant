@@ -395,6 +395,35 @@ class Job(Base):
     max_attempts: Mapped[int] = mapped_column(Integer, default=2)
 
 
+class EditorialGateActivation(Base):
+    """Append-only opt-in record; missing configuration cannot silently reopen sends."""
+    __tablename__ = 'editorial_gate_activations'
+    __table_args__ = (UniqueConstraint('store_id','release_sha'),)
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    store_id: Mapped[str] = mapped_column(String,index=True)
+    marketplace: Mapped[str] = mapped_column(String)
+    owner_id: Mapped[str] = mapped_column(String)
+    version: Mapped[str] = mapped_column(String)
+    release_sha: Mapped[str] = mapped_column(String)
+    authorized_at: Mapped[str] = mapped_column(String)
+
+
+class EditorialAuditReceipt(Base):
+    """Append-only proof for one exact draft revision/context; not send consent."""
+    __tablename__ = 'editorial_audit_receipts'
+    __table_args__ = (UniqueConstraint('draft_id','revision','input_key'),)
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    review_id: Mapped[str] = mapped_column(String, index=True)
+    account_id: Mapped[str] = mapped_column(String)
+    marketplace: Mapped[str] = mapped_column(String)
+    draft_id: Mapped[str] = mapped_column(String, index=True)
+    revision: Mapped[int] = mapped_column(Integer)
+    input_key: Mapped[str] = mapped_column(String)
+    audit_job_id: Mapped[str] = mapped_column(String)
+    proof: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[str] = mapped_column(String, default=now)
+
+
 class VerifiedReplyText(Base):
     __tablename__ = 'verified_reply_texts'
     id: Mapped[str] = mapped_column(String, primary_key=True)

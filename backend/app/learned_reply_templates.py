@@ -81,6 +81,12 @@ def load_template(db, review, product, rules, facts, assess, *, previous='', exa
     from .rule_execution import complete_verdict, verified_positive_reply
     from .review_context import context_current
     from .lid_contact_guard import issues as lid_contact_issues
+    # Article-scoped templates use a separate exact proof namespace. Never
+    # search scoped replies through legacy/shared wording or fuzzy groups.
+    if exact_answer is not None and not same_answer(exact_answer, previous):
+        from .scoped_template_proof import load_scoped
+        if scoped := load_scoped(db, review, product, rules, facts, assess, exact_answer):
+            return scoped
     for kind in ('exact', 'positive', 'equivalent'):
         grouped = kind == 'positive'
         key = context_key(review, product, rules, facts, praise_group=grouped, equivalent_group=kind=='equivalent')
@@ -90,6 +96,8 @@ def load_template(db, review, product, rules, facts, assess, *, previous='', exa
             if not item.get('durable') and time.time()-float(item.get('at',0)) > MAX_AGE:
                 continue
             answer, verdict = item.get('answer',''), item.get('verdict') or {}
+            from .scoped_review_templates import scoped_body
+            if scoped_body(db,answer,item.get('template_id',''),rules):continue
             if exact_answer is not None and answer != exact_answer:
                 continue
             if (verdict.get('library_quarantine') or lid_contact_issues(review,product,facts,answer) or text_issues(answer) or reusable_context_issues(review, answer) or fact_issues(answer, facts, product) or same_answer(answer, previous) or not complete_verdict(verdict)
@@ -164,6 +172,9 @@ def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
             if (item.get('complaint') or item.get('scenario') or item.get('category') not in ('Оценка без текста','Вопрос в отзыве','Первые впечатления','Положительный отзыв')) and uncertain_complaint(review):
                 continue
             reply = item['text']
+            from .scoped_review_templates import allowed,scoped_body
+            scope=item.get('product_scope')
+            if scope and not allowed(db,scope,review,product,reply,rules) or not scope and scoped_body(db,reply,rules=rules):continue
             if not grounded_candidate(reply,product,facts,review=review,rules=rules):
                 continue
             if not text_issues(reply) and not reusable_context_issues(review, reply) and not fact_issues(reply, facts, product) and matches_review_tone(review, reply) and not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
@@ -182,6 +193,8 @@ def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
                  .order_by(VerifiedReplyContext.verified_at.desc(), VerifiedReplyContext.id))
         for template_id in db.scalars(query):
             reply = edits[template_id]['text']
+            from .scoped_review_templates import scoped_body
+            if scoped_body(db,reply,template_id,rules):continue
             if not grounded_candidate(reply,product,facts,review=review,rules=rules):
                 continue
             if not text_issues(reply) and not reusable_context_issues(review, reply) and not fact_issues(reply, facts, product) and matches_review_tone(review, reply) and not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
@@ -219,6 +232,8 @@ def similar_candidate(db, review, product, rules, facts, assess, *, previous='')
     from .rule_execution import complete_verdict
     for item in rank_candidates(db, review, candidates):
         verdict, answer = item.get('verdict') or {}, item.get('answer', '')
+        from .scoped_review_templates import scoped_body
+        if scoped_body(db,answer,item.get('template_id',''),rules):continue
         source=db.get(Review,item.get('source')) if item.get('source') else None
         if not matching_source_observation(source,review,answer,facts):
             continue
@@ -314,7 +329,8 @@ def _index_shared_reply(db, review, product, rules, answer, verdict, *, verified
     from .owner_reply_policy import anonymous_opening, constraints
     from .verified_reply_library import remember_shared
     from .ozon_candidate_provenance import learning_blocked
-    if learning_blocked(db,review):
+    from .scoped_review_templates import scoped_body
+    if learning_blocked(db,review) or scoped_body(db,answer,rules=rules):
         return False
 
     key = shared_review_key(review, product)
@@ -354,8 +370,12 @@ def owner_edit_candidate(db, review, product, rules, facts, draft, actor_id):
 def remember_template(db, review, product, rules, facts, draft):
     from .editorial_trial import draft_trial
     from .ozon_candidate_provenance import learning_blocked
+    from .scoped_review_templates import scoped_body
     if draft_trial(draft) or learning_blocked(db, review):
         return False
+    if (draft.quality or {}).get('scoped_owner_template') or scoped_body(db,draft.text,rules=rules):
+        from .scoped_template_proof import remember_scoped
+        return remember_scoped(db, review, product, rules, facts, draft)
     from .lid_contact_guard import issues as lid_contact_issues
     if lid_contact_issues(review,product,facts,draft.text):
         return False

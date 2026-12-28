@@ -349,3 +349,12 @@ test('busy action uses the same fixed status slot and takes precedence over sect
  assert.match(html,/data-kind="action"/);assert.match(html,/Выполняем действие/);
  assert.doesNotMatch(html,/Обновляем раздел/);
 });
+
+
+test('editorial gate HOLD shows pending status even at a high saved score and disables publication',()=>{
+ const draft={id:'d',text:'Исходный ответ',revision:1,quality:{passed:true,score:99},editorial_gate:{state:'held',label:'Отправка отложена',detail:'Недостаточно данных'}};
+ const html=render({detail:true,publish:async()=>{},review:{rating:5,marketplace:'wb',text:'Отзыв',draft}});
+ assert(html.includes('Отправка отложена'));assert(html.includes('Недостаточно данных'));assert(!html.includes('Готов к отправке'));
+ assert(/<button[^>]*disabled[^>]*>Подготовить публикацию<\/button>/.test(html));
+ assert(!html.includes('Отправлено'));
+});

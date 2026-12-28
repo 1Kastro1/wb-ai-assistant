@@ -369,11 +369,15 @@
   {
     "brand": "EIKOSHA",
     "part_number": "A24",
-    "url": "https://www.airspencer.com/ru_instruction",
-    "text": "Способ применения: Снимите пластиковую крышку, вскройте металлическую мембрану с одной стороны баночки, затем установите пластиковую крышку обратно. Разместите баночку в подходящем подстаканнике; для размещения на дефлекторе используйте совместимый держатель для баночки, как показано в инструкции производителя.",
-    "checked_at": "2026-10-13",
+    "url": "https://www.airspencer.com/products/can/?id=333",
+    "text": "Сначала открыть верхнюю крышку и установить пластиковый колпачок. Когда аромат ослабнет (ориентировочно 3–4 недели, срок зависит от условий), открыть нижнюю сторону и установить защитный колпачок. Осторожно с острыми краями.",
+    "checked_at": "2026-12-28",
     "source_type": "manufacturer",
-    "video_url": "https://www.youtube.com/watch?v=bHmQ8sUpNYI"
+    "identity_source": "https://www.wildberries.ru/catalog/58434112/detail.aspx",
+    "additional_source": "https://www.airspencer.com/faq/faq-294/",
+    "replaces_urls": [
+      "https://www.airspencer.com/ru_instruction"
+    ]
   },
   {
     "brand": "EIKOSHA",
@@ -450,11 +454,15 @@
   {
     "brand": "EIKOSHA",
     "part_number": "A69",
-    "url": "https://www.airspencer.com/ru_instruction",
-    "text": "Способ применения: Снимите пластиковую крышку, вскройте металлическую мембрану с одной стороны баночки, затем установите пластиковую крышку обратно. Разместите баночку в подходящем подстаканнике; для размещения на дефлекторе используйте совместимый держатель для баночки, как показано в инструкции производителя.",
-    "checked_at": "2026-10-13",
+    "url": "https://www.airspencer.com/products/can/?id=729",
+    "text": "Сначала открыть верхнюю крышку и установить пластиковый колпачок. Когда аромат ослабнет (ориентировочно 3–4 недели, срок зависит от условий), открыть нижнюю сторону и установить защитный колпачок. Осторожно с острыми краями.",
+    "checked_at": "2026-12-28",
     "source_type": "manufacturer",
-    "video_url": "https://www.youtube.com/watch?v=bHmQ8sUpNYI"
+    "identity_source": "https://www.wildberries.ru/catalog/58434119/detail.aspx",
+    "additional_source": "https://www.airspencer.com/faq/faq-294/",
+    "replaces_urls": [
+      "https://www.airspencer.com/ru_instruction"
+    ]
   },
   {
     "brand": "EIKOSHA",
@@ -562,5 +570,36 @@
     "text": "Способ применения: Равномерно распылите средство на очищаемую кухонную поверхность. Подождите 3–5 минут, затем удалите загрязнение и смойте средство водой. Перед применением проверьте допустимость обработки поверхности и соблюдайте меры предосторожности на упаковке.",
     "checked_at": "2026-10-20",
     "source_type": "manufacturer"
+  },
+  {
+    "brand": "POLLY ROLLY",
+    "part_number": "PREC-500",
+    "url": "https://pollyrolly.ru/page29929598.html",
+    "text": "Нанесите средство на загрязнённую поверхность. Через 30 секунд протрите участок ветошью и промойте водой. Сначала проверьте средство на небольшом незаметном участке. Соблюдайте осторожность на пластиковых и окрашенных поверхностях. Используйте перчатки и обеспечьте вентиляцию.",
+    "checked_at": "2026-12-28",
+    "source_type": "supplier",
+    "supplier_role": "exclusive_distributor",
+    "retailer_marketplace": "wb",
+    "retailer_article": "172177650",
+    "identity_source": "https://www.wildberries.by/catalog/172177650/detail.aspx"
+  },
+  {
+    "brand": "SOFT99",
+    "part_number": "04107",
+    "url": "https://www.soft99.co.jp/globalinfo/04107/ru",
+    "text": "Очистить стекло. Нанести фетровым аппликатором горизонтальными и вертикальными движениями, 2–3 слоя, без потёков. Выдержать 5–10 минут, затем протереть хорошо отжатой салфеткой. Не наносить на горячее стекло, пластик или внутреннюю сторону стекла; применять средства защиты и проветривание.",
+    "checked_at": "2026-12-28",
+    "source_type": "manufacturer",
+    "identity_source": "https://www.wildberries.ru/catalog/106109826/detail.aspx"
+  },
+  {
+    "brand": "EIKOSHA",
+    "part_number": "A211",
+    "url": "https://www.airspencer.com/products/can/?id=9806",
+    "text": "У R90 изменена конструкция: изначально нижнюю сторону не открывать. Ориентировочная продолжительность использования — около месяца, она зависит от условий.",
+    "checked_at": "2026-12-28",
+    "source_type": "manufacturer",
+    "identity_source": "https://www.wildberries.ru/catalog/192755696/detail.aspx",
+    "additional_source": "https://www.airspencer.com/faq/faq-294/"
   }
 ]

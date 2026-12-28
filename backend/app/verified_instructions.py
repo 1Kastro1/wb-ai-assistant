@@ -20,15 +20,55 @@ def manufacturer_articles(product):
     return result - {''}
 
 
+def normalized_article(product, value):
+    article=str(value or '').strip().upper()
+    return re.sub(r'^A-', 'A', article) if str(getattr(product,'brand','')).strip().upper()=='EIKOSHA' else article
+
+
+def _articles(product):
+    return {normalized_article(product,value) for value in manufacturer_articles(product)}
+
+
+def _exact_records(product):
+    brand=str(getattr(product,'brand','')).strip().upper()
+    return [row for row in instruction_catalog() if row.get('identity_source') and row['brand']==brand and row['part_number'] in _articles(product)]
+
+
 def matching_instructions(product):
-    articles = manufacturer_articles(product)
-    if str(getattr(product, 'brand', '')).strip().upper() == 'EIKOSHA':
-        articles = {re.sub(r'^A-', 'A', article) for article in articles}
-    # A mixed kit needs separate component instructions, not one member's recipe.
-    if len(articles) != 1 or 'набор' in getattr(product, 'name', '').lower():
-        return []
-    brand = str(getattr(product, 'brand', '')).strip().upper()
-    return [item for item in instruction_catalog() if item['brand'] == brand and item['part_number'].upper() in articles]
+    articles=_articles(product)
+    name=getattr(product,'name','') or ''
+    if len(articles)!=1 or 'набор' in name.lower():return []
+    brand=str(getattr(product,'brand','')).strip().upper()
+    return [row for row in instruction_catalog() if row['brand']==brand and row['part_number'].upper() in articles and not (row.get('identity_source') and re.search(r'комплект|ассорти',name,re.I)) and (row['source_type']=='manufacturer' or row['source_type']=='supplier' and row.get('supplier_role')=='exclusive_distributor' and getattr(product,'marketplace',None)==row.get('retailer_marketplace') and str(getattr(product,'id',''))==row.get('retailer_article'))]
+
+
+def _fact_matches(row,fact):
+    return (fact.get('catalog_instruction') is True and fact.get('kind')=='instruction' and fact.get('verification_status')=='VERIFIED' and fact.get('source')==row['url'] and fact.get('source_type')==row['source_type'] and fact.get('manufacturer_article')==row['part_number'] and fact.get('text')==row['text'] and fact.get('source_checked_at')==row['checked_at'] and (row['source_type']!='supplier' or fact.get('supplier_role')==row['supplier_role'] and fact.get('identity_source')==row['identity_source']))
+
+
+def reviewed_supplier_fact_current(product,fact):
+    return bool(fact.get('source_type')=='supplier' and fact.get('catalog_instruction') is True and any(row['source_type']=='supplier' and _fact_matches(row,fact) for row in matching_instructions(product)))
+
+
+def exact_catalog_fact_current(product,fact):
+    records=[row for row in instruction_catalog() if row.get('identity_source')]
+    source=str(fact.get('source') or '')
+    try:host=urlsplit(source).hostname or ''
+    except ValueError:return False
+    supplier_hosts={urlsplit(row['url']).hostname for row in records if row['source_type']=='supplier'}
+    if any(host==h or host.endswith('.'+h) for h in supplier_hosts if h):return reviewed_supplier_fact_current(product,fact)
+    if fact.get('kind')=='instruction' and not fact.get('catalog_instruction'):
+        known=[row for row in records if source==row['url']];article=normalized_article(product,fact.get('manufacturer_article'))
+        if known:return fact.get('source_type')=='manufacturer' and any(row in matching_instructions(product) and row['part_number']==article and row['source_type']=='manufacturer' for row in known)
+        if article and fact.get('source_type')=='manufacturer':
+            target=_exact_records(product)
+            if target:return any(row in matching_instructions(product) and row['part_number']==article for row in target)
+    if not fact.get('catalog_instruction') and fact.get('source_type')!='supplier':return True
+    target=_exact_records(product)
+    if target and fact.get('source_type')=='supplier' and fact.get('kind')=='instruction':return reviewed_supplier_fact_current(product,fact)
+    if not fact.get('catalog_instruction'):return True
+    bound=target or [row for row in records if source==row['url'] or source in row.get('replaces_urls',()) and normalized_article(product,fact.get('manufacturer_article'))==row['part_number']]
+    return not bound or any(_fact_matches(row,fact) for row in matching_instructions(product) if row in records)
 
 
 def attach_verified_instructions(db, product, known_domains=None):
@@ -45,24 +85,24 @@ def attach_verified_instructions(db, product, known_domains=None):
     if added:
         product.facts = facts
     for item in items:
-        host = urlsplit(item['url']).hostname
-        key = 'official_domain:' + product.id
-        existing_domain = known_domains.get(product.id,'') if known_domains is not None else str(setting(db, key, '') or '').lower()
-        if existing_domain and existing_domain != host and not host.endswith('.' + existing_domain):
-            continue
-        if not existing_domain:
-            set_setting(db, key, host)
-            if known_domains is not None:known_domains[product.id]=host
+        if item['source_type']=='manufacturer':
+            host = urlsplit(item['url']).hostname
+            key = 'official_domain:' + product.id
+            existing_domain = known_domains.get(product.id,'') if known_domains is not None else str(setting(db, key, '') or '').lower()
+            if existing_domain and existing_domain != host and not host.endswith('.' + existing_domain):continue
+            if not existing_domain:
+                set_setting(db, key, host)
+                if known_domains is not None:known_domains[product.id]=host
         facts = list(product.facts or [])
-        if any(f.get('source') == item['url'] and f.get('text') == item['text'] and f.get('verification_status') == 'VERIFIED' and f.get('source_checked_at') == item['checked_at'] for f in facts):
+        if any(_fact_matches(item,f) for f in facts):
             continue
         # Preserve user facts and descriptions; update only this reviewed instruction.
-        facts = [f for f in facts if not (f.get('source') == item['url'] and f.get('catalog_instruction'))]
+        facts = [f for f in facts if not (f.get('catalog_instruction') and (f.get('source')==item['url'] or f.get('source') in item.get('replaces_urls',()) and normalized_article(product,f.get('manufacturer_article'))==item['part_number']))]
         facts.append({'text': item['text'], 'source': item['url'], 'kind': 'instruction',
-                      'verification_status': 'VERIFIED', 'source_type': 'manufacturer',
+                      'verification_status': 'VERIFIED', 'source_type': item['source_type'],
                       'catalog_instruction': True, 'manufacturer_article': item['part_number'],
                       'source_checked_at': item['checked_at'], 'verified_at': now(),
-                      'video_url': item.get('video_url', '')})
+                      'video_url': item.get('video_url', ''),**{key:item[key] for key in ('identity_source','supplier_role','additional_source') if key in item}})
         product.facts = facts
         added += 1
     return added

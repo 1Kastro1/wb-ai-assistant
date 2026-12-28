@@ -239,3 +239,5 @@ def enqueue_due_jobs(db, schedule, current):
             from .review_minions import enabled_for, enqueue as enqueue_minion
             if enabled_for(db, schedule, store.provider):
                 enqueue_minion(db, store)
+            from .editorial_runtime import enqueue as enqueue_editorial
+            enqueue_editorial(db,store,schedule,current)

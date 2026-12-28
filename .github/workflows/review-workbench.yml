@@ -85,7 +85,10 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://test_runner:disposable-test-password@127.0.0.1:5432/wb_workbench_tests
           WB_POSTGRES_TEST: '1'
-        run: python -m pytest backend/native_tests/test_live_canary_postgres.py -q -p no:cacheprovider
+        run: |
+          python -m pytest backend/native_tests/test_live_canary_postgres.py -q -p no:cacheprovider
+          python -m pytest backend/native_tests/test_editorial_audit_postgres.py backend/native_tests/test_editorial_evidence_observation_postgres.py -q -p no:cacheprovider
+          python -m pytest backend/native_tests/test_scoped_proof_fence_postgres.py backend/native_tests/test_scoped_proof_provider_postgres.py -q -p no:cacheprovider
       - name: Verify complete backend suite on disposable SQLite
         if: steps.reuse.outputs.reuse != 'true'
         env:

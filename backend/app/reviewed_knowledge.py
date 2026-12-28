@@ -70,18 +70,18 @@ def attach_reviewed_knowledge(db,product,domains=None):
 def knowledge_report(db,store):
     domains=domain_cache(db)
     result=dict(total=0,with_features=0,with_instructions=0,exact_instructions=0,general_instructions=0,missing_instructions=0,missing_articles=0)
-    from .verified_instructions import manufacturer_articles
+    from .verified_instructions import manufacturer_articles,exact_catalog_fact_current,reviewed_supplier_fact_current
     for product in db.scalars(select(Product).where(product_scope(store)).execution_options(yield_per=500)):
         result['total']+=1
         if not manufacturer_articles(product):result['missing_articles']+=1
         features=False;exact=False;general=False
         domain=domains.get(product.id,'')
         for fact in product.facts or []:
-            if fact.get('verification_status')!='VERIFIED':continue
+            if fact.get('verification_status')!='VERIFIED' or not exact_catalog_fact_current(product,fact):continue
             source=str(fact.get('source',''))
             try:url=urlsplit(source);host=url.hostname or ''
             except ValueError:continue
-            trusted=source=='Карточка товара' or source.startswith('Карточка WB:') or url.scheme=='https' and bool(domain) and (host==domain or host.endswith('.'+domain))
+            trusted=reviewed_supplier_fact_current(product,fact) or source=='Карточка товара' or source.startswith('Карточка WB:') or url.scheme=='https' and bool(domain) and (host==domain or host.endswith('.'+domain))
             if not trusted:continue
             if fact.get('kind')=='instruction':
                 if fact.get('applicability_scope')=='brand_category':general=True

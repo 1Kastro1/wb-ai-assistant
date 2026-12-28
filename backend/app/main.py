@@ -97,7 +97,7 @@ async def lifespan(app):
     with Session() as db:
         for job in db.scalars(select(Job).where(Job.status.in_(['queued','running']))):
             resumable_import = job.kind in ('products', 'reviews', 'questions')
-            resumable_batch = job.kind in ('drafts', 'question_drafts', 'draft_audit', 'draft_recheck', 'review_library_audit', 'review_minion', 'fitment_minion', 'knowledge_research', 'wb_publish_prepare', 'wb_publish_send', 'wb_exclusions_audit', 'wb_excluded_recovery', 'scheduled_publication', 'publication_reconcile', 'review_complaint_scan')
+            resumable_batch = job.kind in ('drafts', 'question_drafts', 'draft_audit', 'draft_recheck', 'review_library_audit', 'review_minion', 'fitment_minion', 'knowledge_research', 'wb_publish_prepare', 'wb_publish_send', 'wb_exclusions_audit', 'wb_excluded_recovery', 'scheduled_publication', 'publication_reconcile', 'review_complaint_scan', 'editorial_checked_drafts')
             waiting_reply = job.status == 'queued' and job.kind in ('single_draft', 'single_question_draft')
             stopped_review=job.kind=='drafts' and bool((job.result or {}).get('review_auto_stop_after_current'))
             if (resumable_import or resumable_batch or waiting_reply) and not job.cancel_requested and not stopped_review:
@@ -1497,6 +1497,10 @@ async def execute_job(job_id):
                 from .complaint_automation import run_step_with_models
                 await run_step_with_models(job_id, Session)
                 db.refresh(job)
+            elif kind == 'editorial_checked_drafts':
+                from .editorial_runtime import run_step
+                await run_step(job_id,Session)
+                db.refresh(job)
             elif kind == 'review_minion':
                 from .review_minions import run_step
                 await run_step(job_id, session_factory=Session)
@@ -1624,7 +1628,7 @@ async def execute_job(job_id):
             if asyncio.current_task().cancelling() and not job.cancel_requested:
                 # Preserve resumable imports when the worker shuts down. Manual
                 # cancellation is raised by cancelled(), without task.cancel().
-                job.status = 'queued' if kind in ('products', 'reviews', 'questions', 'drafts', 'question_drafts', 'draft_audit', 'draft_recheck', 'review_library_audit', 'review_minion', 'fitment_minion', 'knowledge_research', 'wb_publish_prepare', 'wb_publish_send', 'wb_exclusions_audit', 'wb_excluded_recovery', 'scheduled_publication', 'publication_reconcile', 'review_complaint_scan') else 'interrupted'
+                job.status = 'queued' if kind in ('products', 'reviews', 'questions', 'drafts', 'question_drafts', 'draft_audit', 'draft_recheck', 'review_library_audit', 'review_minion', 'fitment_minion', 'knowledge_research', 'wb_publish_prepare', 'wb_publish_send', 'wb_exclusions_audit', 'wb_excluded_recovery', 'scheduled_publication', 'publication_reconcile', 'review_complaint_scan', 'editorial_checked_drafts') else 'interrupted'
                 job.result = {**(job.result or {}), 'account_id': account_id,
                               'message': 'Работа прервана перезапуском приложения'}
                 db.commit()
@@ -3987,9 +3991,11 @@ def review_library_templates(auth: OWNER, db: DB, marketplace: Literal['', 'wb',
                              q: str = Query(default='', max_length=120),
                              offset: int = Query(default=0, ge=0), limit: int = Query(default=20, ge=1, le=50),
                              brand: str = Query(default='', max_length=160),
-                             category: str = Query(default='', max_length=160)):
+                             category: str = Query(default='', max_length=160),
+                             sort: Literal['recent', 'topic'] = 'recent',
+                             topic: str = Query(default='', max_length=160)):
     from .verified_reply_library import saved_review_templates
-    return saved_review_templates(db, marketplace, q, offset, limit, brand=brand, category=category)
+    return saved_review_templates(db, marketplace, q, offset, limit, brand=brand, category=category, sort=sort, topic=topic)
 
 
 class ReviewTemplateEdit(Payload):
@@ -4003,6 +4009,15 @@ class ReviewTemplateCreate(Payload):
     brand: str = Field(default='', max_length=160)
     category: str = Field(min_length=1, max_length=160)
     complaint: str = Field(default='', max_length=240)
+    product_id: str = Field(default='', max_length=160)
+    product_marketplace: Literal['','wb','ozon','yandex'] = ''
+
+
+@app.get('/review-library/template-product')
+def review_library_template_product(auth: OWNER, db: DB, product_id: str = Query(min_length=1,max_length=160), marketplace: Literal['wb','ozon','yandex']='wb'):
+    from .scoped_review_templates import selected_product
+    try:return selected_product(db,product_id,marketplace)
+    except ValueError as error:raise HTTPException(422,str(error)) from error
 
 
 @app.get('/review-library/template-options')
@@ -4015,7 +4030,7 @@ def review_library_template_options(auth: OWNER, db: DB):
 def review_library_template_create(body: ReviewTemplateCreate, auth: OWNER, db: DB):
     from .verified_reply_library import create_template, TemplateConflict
     try:
-        result = create_template(db, body.text, body.brand, body.category, body.complaint)
+        result = create_template(db, body.text, body.brand, body.category, body.complaint,body.product_id,body.product_marketplace)
     except TemplateConflict as error:
         raise HTTPException(409, str(error)) from error
     except ValueError as error:

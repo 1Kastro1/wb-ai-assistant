@@ -201,11 +201,11 @@ def grounded_candidate(answer, product, facts, *, shared=False, review=None, rul
             # fitment resolver. No generic card fact is a fitment proof.
             return False
         if _ACTION.search(value) or any(f.get('kind')=='instruction' for f in records):
-            from .verified_instructions import manufacturer_articles
-            articles=manufacturer_articles(product)
+            from .verified_instructions import manufacturer_articles,normalized_article
+            articles={normalized_article(product,a) for a in manufacturer_articles(product)}
             if len(articles)!=1 or re.search(r'\b(?:набор|комплект)\b',norm(getattr(product,'name',''))):return False
             records=[fact for fact in verified if fact.get('kind')=='instruction' and fact.get('source_type') in ('manufacturer','supplier')
-                     and str(fact.get('manufacturer_article') or '').strip().upper() in articles and fact.get('source')]
+                     and normalized_article(product,fact.get('manufacturer_article')) in articles and fact.get('source')]
             if not records or not any(value in sentences(fact) for fact in records):return False
             if not all(norm(fact.get('text','')) in norm(answer) for fact in records):return False
         else:
