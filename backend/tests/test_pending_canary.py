@@ -260,3 +260,83 @@ def test_one_group_selection_fences_every_ordinary_source(scenario,monkeypatch):
         db.set_setting(s,pending.KEY,{**pending.state(s),'draft_id':'synthetic-missing'});s.commit()
         assert preview(s,OWNER,STORE,cfg)=={'state':'no_candidate'}
         assert s.query(db.Action).count()==0 and s.query(db.Publication).count()==0
+
+
+@pytest.mark.parametrize('rotation',['same','release','cutoff','model','disabled','malformed','empty'])
+def test_fenced_failed_selection_cannot_be_replaced(scenario,monkeypatch,rotation):
+    from app.live_canary_view import preview
+    from app.ozon_candidate_provenance import disarmed
+    cfg,calls=scenario
+    with db.Session() as s:
+        pin=pending.preview(s,OWNER,STORE,cfg)['prepare']['review_pin']
+        pending.create_job(s,OWNER,RID,cfg,pin)
+        current=pending.state(s);claim=current['claim'];j=s.get(db.Job,claim['job_id']);j.status='failed'
+        db.set_setting(s,pending.KEY, {} if rotation=='empty' else 'malformed' if rotation=='malformed' else current)
+        s.commit()
+        prior=s.get(db.Setting,pending.KEY).value
+        if rotation=='release':monkeypatch.setenv('WB_RELEASE_SHA','c'*40)
+        elif rotation=='cutoff':
+            from datetime import timedelta
+            monkeypatch.setenv('WB_LIVE_CANARY_RELEASE_SINCE',(datetime.now(timezone.utc)-timedelta(seconds=30)).isoformat())
+        elif rotation=='model':
+            monkeypatch.setenv('WB_LIVE_CANARY_MODEL_ATTESTATION',json.dumps({MODEL:{'digest':'c'*64,'license':'MIT'}}))
+        elif rotation=='disabled':monkeypatch.delenv('WB_LIVE_CANARY_ONLY')
+        fresh=gate.config()
+        assert pending.selected(s,fresh) is not None
+        new_pending=pending.preview(s,OWNER,STORE,fresh)
+        if rotation=='same':assert new_pending['failure_code']=='legacy_unknown'
+        else:assert new_pending=={'state':'unavailable'}
+        with pytest.raises(ValueError):pending.create_job(s,OWNER,RID,fresh,pin)
+        s.rollback()
+        assert s.get(db.Setting,pending.KEY).value==prior
+        assert s.query(db.Job).count()==1
+        assert not disarmed(s)
+        monkeypatch.setattr(config,'REAL_PUBLISH',True)
+        db.set_setting(s,'test_mode',False);db.set_setting(s,'safe_mode',False);s.commit()
+        if rotation=='disabled':
+            with pytest.raises(ValueError):guard.validate('wb','publish',body={'id':'synthetic','text':ANSWER})
+        assert s.query(db.Action).count()==0 and s.query(db.Publication).count()==0
+
+
+def test_seal_failure_diagnostic_is_first_allowlisted_and_never_receipt(scenario):
+    cfg,calls=scenario
+    with db.Session() as s:
+        pin=pending.preview(s,OWNER,STORE,cfg)['prepare']['review_pin']
+        pending.create_job(s,OWNER,RID,cfg,pin)
+        claim=pending.state(s)['claim']
+        pending.record_failure(s,claim,'private secret string')
+        assert 'seal_failure' not in pending.state(s)
+        pending.record_failure(s,claim,'candidate_text_changed');s.commit()
+        pending.record_failure(s,claim,'mode_or_attestation_changed');s.commit()
+        current=pending.state(s)
+        assert current['seal_failure']=='candidate_text_changed'
+        assert current['claim']==claim and current['completed']==[] and not current.get('receipt')
+        r=s.get(db.Review,RID)
+        s.add(db.Draft(id='synthetic-failed',review_id=RID,text=ANSWER,original=ANSWER,model=MODEL,quality={}))
+        s.commit()
+        assert pending.preview(s,OWNER,STORE,cfg)['failure_code']=='candidate_text_changed'
+        assert not pending.origin(s,s.get(db.Draft,'synthetic-failed'),r,cfg)
+        assert s.query(db.Action).count()==0 and s.query(db.Publication).count()==0
+
+
+def test_real_generation_records_changed_candidate_without_receipt(scenario,monkeypatch):
+    cfg,calls=scenario
+    actual=services.enforce_owner_rules
+    async def style_change(*args,**kwargs):
+        reply,proof=await actual(*args,**kwargs)
+        return reply+' Благодарим за обратную связь.',proof
+    monkeypatch.setattr(services,'enforce_owner_rules',style_change)
+    with db.Session() as s:
+        pin=pending.preview(s,OWNER,STORE,cfg)['prepare']['review_pin']
+        pending.create_job(s,OWNER,RID,cfg,pin)
+        claim=pending.state(s)['claim'];job=s.get(db.Job,claim['job_id']);job.status='running';s.commit()
+        token=batch_context.set({'job_id':job.id,'requested_by':OWNER,'interactive':True})
+        try:asyncio.run(services.generate_draft(s,RID))
+        finally:batch_context.reset(token)
+        d=s.scalar(select(db.Draft).where(db.Draft.review_id==RID))
+        assert d and d.text!=ANSWER
+        current=pending.state(s)
+        assert current['seal_failure']=='candidate_text_changed' and not current.get('receipt') and current['completed']==[]
+        assert pending.MARKER not in d.quality and gate.SOURCE not in d.quality
+        assert pending.preview(s,OWNER,STORE,cfg)['failure_code']=='candidate_text_changed'
+        assert s.query(db.Action).count()==0 and s.query(db.Publication).count()==0
