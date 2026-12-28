@@ -279,6 +279,13 @@ def arm(db,actor_id,review_id,draft_id,revision,text_sha256,cfg,*,ui_scope=None,
     from sqlalchemy import select
     from .scheduled_publication import eligibility_reason
     state=locked_state(db)
+    from . import canary_successor as successor
+    if successor.exists(db):
+        # Even a successfully closed successor cannot be re-armed. No fresh
+        # attempt may emerge from deletion/rotation of the ordinary state.
+        if successor.marker_present('armed') or successor.marker_present('egress') or successor.row(db,STATE_SETTING_NAME) is not None or db.scalar(select(Action.id).where(
+                Action.payload['live_canary'].as_string().is_not(None)).limit(1)):
+            raise ValueError(DENIED)
     if (not REAL_PUBLISH or setting(db,'safe_mode',False) or cfg is None or cfg!=config()
             or not owner_ok(db,actor_id) or state.get('status') not in (None,'closed')):
         raise ValueError(DENIED)
@@ -299,6 +306,7 @@ def arm(db,actor_id,review_id,draft_id,revision,text_sha256,cfg,*,ui_scope=None,
     if eligibility_reason(db,review,draft,setting(db,'automation_schedule',{})):
         raise ValueError(DENIED)
     aid=str(uuid4())
+    successor.burn_arm(db,aid,actor_id,binding)
     item={'review_id':review.id,'draft_id':draft.id,'revision':draft.revision,'text':draft.text,
           'rating':review.rating,'manual':False,'kind':'review'}
     action=Action(id=aid,kind='publish',payload={'items':[item],'excluded':[],'test_mode':False,'live_canary':True,**({'ui_scope':ui_scope} if scope else {})})
@@ -314,7 +322,8 @@ def begin_confirm(db,actor_id,action,cfg,scheduled_job_id,bulk_approval):
     # Mode lock precedes review/draft locks. Existing Action lock is held;
     # arm creates a fresh Action, so it never waits on the confirmed Action.
     state=locked_state(db)
-    if (not REAL_PUBLISH or setting(db,'safe_mode',False) or cfg is None or cfg!=config()
+    from . import canary_successor as successor
+    if (not successor.arm_current(db,state) or not REAL_PUBLISH or setting(db,'safe_mode',False) or cfg is None or cfg!=config()
             or not owner_ok(db,actor_id) or state.get('status')!='armed' or state.get('actor_id')!=actor_id
             or action.kind!='publish' or state.get('action_id')!=action.id or utc(state.get('expires_at'))<=datetime.now(timezone.utc)
             or scheduled_job_id or bulk_approval or action.payload.get('scheduled_job_id') or action.payload.get('bulk_parent')
@@ -414,6 +423,8 @@ def _authorize_egress(db,provider,operation,body,*,token=None,headers=None,param
         if token is not None or not isinstance(headers,dict) or set(headers)!=set(expected) or any(
                 not isinstance(headers[k],str) or not hmac.compare_digest(headers[k],str(expected[k])) for k in expected):
             raise ValueError(DENIED)
+    from . import canary_successor as successor
+    successor.burn_egress(db,state)
     set_setting(db,STATE_SETTING_NAME,{**state,'egress_used':True,'egress_at':datetime.now(timezone.utc).isoformat()})
     db.commit()
 

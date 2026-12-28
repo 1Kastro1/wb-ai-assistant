@@ -1690,11 +1690,14 @@ async def _generate_draft(db, review_id, instruction='', *, fast_only=False, ret
         draft.quality = quality
     else:
         draft = Draft(id=str(uuid4()), review_id=review_id, text=reply, original=reply, model=model, quality=quality)
-        if canary_before and canary_after and not is_trial and setting(db,'test_mode',False) is True:
-            if not pending_claim:
-                quality=canary_gate.stamp(quality,draft,review,model,canary_before,canary_after,canary_candidate_sha)
-            elif canary_before==canary_after:
+        if pending_claim:
+            if canary_before and canary_before==canary_after and not is_trial and setting(db,'test_mode',False) is True:
                 quality=pending_canary.seal(db,draft,review,product,memories,verified_facts,quality,model,canary_before,pending_claim,pending_input,canary_candidate_sha)
+            else:
+                pending_canary.record_failure(db,pending_claim,'mode_or_attestation_changed')
+            draft.quality=quality
+        elif canary_before and canary_after and not is_trial and setting(db,'test_mode',False) is True:
+            quality=canary_gate.stamp(quality,draft,review,model,canary_before,canary_after,canary_candidate_sha)
             draft.quality=quality
         if provenance_after:
             provenance.seal(db, draft, review, quality, provenance_claim, provenance_before, provenance_after,
