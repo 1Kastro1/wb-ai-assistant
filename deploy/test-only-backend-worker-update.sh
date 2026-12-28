@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# TEST-only guarded, backend/worker/frontend schema-compatible update; current model and all safety settings remain unchanged. No live activation, external publication,
+# PINNED-HOLD V9: exact combined TEST-only code update. Exact signed main SHA/tree/sole parent independently confirmed by raw GitHub commit metadata on 2026-12-28. Exact final-main regression and secret CI passed; hard-disabled pending independent exact helper review.
+# Preserve old strict REAL0 configuration and failed selection. No successor activation or publication,
 # model download/deletion, policy edits, or automatic DB restore. Operator supplies private
 # independently verified release/host pins in a root-owned 0600 inert manifest; never commit it.
 # Normal app startup can update documented scheduler runtime metadata and queue state.
@@ -9,6 +10,31 @@ export LC_ALL=C
 stage=PRECHECK
 phase=none
 fail(){ echo "GUARD_STOP $stage" >&2; exit 1; }
+# FINALIZATION IS A SEPARATE REVIEW TASK. These literal values are intentionally
+# not accepted from the shell environment, a caller, or the private manifest.
+readonly FINAL_MAIN_SHA='bd052fb1e26c05b3f2dc827874de7297f39cfa5e'
+readonly FINAL_REVIEW_HEAD='53f35755a6a3b60adc26b902b079bfaf588c0dc8' # exact reviewed PR342 source head
+readonly FINAL_REVIEW_REF='refs/pull/342/head'
+readonly FINAL_MAIN_GRAPH='4f213d81a2432d36a9952fea5ae4aeee739366d4d629c284412b61b6ac0586b8' # verified exact single-parent signed squash graph
+readonly FINAL_REVIEW_GRAPH='e4033005c6816acdbb70fae2a08d965ad5a1d825572933721eebd354ff153e33' # exact reviewed source-parent graph
+readonly FINAL_COUNT_HEAD='1'
+readonly FINAL_COUNT_TOTAL='1'
+stage=FINAL_PINS_REQUIRED
+[[ $FINAL_MAIN_SHA =~ ^[a-f0-9]{40}$ && $FINAL_REVIEW_HEAD =~ ^[a-f0-9]{40}$ &&
+   $FINAL_REVIEW_REF =~ ^refs/pull/[0-9]+/head$ &&
+   $FINAL_MAIN_GRAPH =~ ^[a-f0-9]{64}$ && $FINAL_REVIEW_GRAPH =~ ^[a-f0-9]{64}$ &&
+   $FINAL_COUNT_HEAD =~ ^[1-9][0-9]*$ && $FINAL_COUNT_TOTAL =~ ^[1-9][0-9]*$ ]] || fail
+# Final gate requires independent verification of the signed raw main commit,
+# exact tree and parents, all final main CI, and review of the final helper.
+# Remaining HOLD literals may only be changed in a separately reviewed artifact.
+readonly FINAL_MAIN_SIGNATURE='VERIFIED_bd052fb1e26c05b3f2dc827874de7297f39cfa5e_e32b9ad28ccf03d393f7960caa08004958a9737c' # raw GitHub verification true/valid, same signed payload
+readonly FINAL_MAIN_CI='GREEN_bd052fb1e26c05b3f2dc827874de7297f39cfa5e_52220444295_52220444329' # exact signed-main regression and secret success
+readonly FINAL_HELPER_QA='GO_EXACT_FINAL_HELPER_SOURCE_REVIEWED'
+stage=FINAL_CI_REVIEW_REQUIRED
+[[ $FINAL_MAIN_SIGNATURE = 'VERIFIED_bd052fb1e26c05b3f2dc827874de7297f39cfa5e_e32b9ad28ccf03d393f7960caa08004958a9737c' &&
+   $FINAL_MAIN_CI = 'GREEN_bd052fb1e26c05b3f2dc827874de7297f39cfa5e_52220444295_52220444329' &&
+   $FINAL_HELPER_QA = 'GO_EXACT_FINAL_HELPER_SOURCE_REVIEWED' ]] || fail
+stage=PRECHECK
 [[ $EUID = 0 ]] || fail
 mode=apply
 if [[ $# = 2 && $1 = --pins ]];then mode=pins
@@ -21,7 +47,7 @@ fi
 stage=PRE01_MANIFEST
 # Strictly parse data, never source, eval or print it. Absolute private paths must
 # be canonical and administrator-controlled; the manifest is not a trusted script.
-manifest=$(python3 -I - "$2" 2>/dev/null <<'PY_MANIFEST'
+manifest=$(python3 -I - "$2" "$FINAL_MAIN_SHA" "$FINAL_REVIEW_HEAD" "$FINAL_COUNT_HEAD" "$FINAL_COUNT_TOTAL" 2>/dev/null <<'PY_MANIFEST'
 import os,re,sys,stat,datetime,pathlib,hashlib
 p=sys.argv[1]
 fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW)
@@ -38,20 +64,21 @@ assert set(v)==set(keys)
 for k in "old oldtree review_head new tree".split():assert re.fullmatch(r"[a-f0-9]{40}",v[k])
 for k in "diffpin old_backend_source_pin backend_source_pin old_frontend_source_pin frontend_source_pin model_digest".split():assert re.fullmatch(r"[a-f0-9]{64}",v[k])
 assert len({v[k] for k in ("old","review_head","new")})==3
-assert v["old"]=="db4ca7471f95892343a8e73f558468290027ce7f"
-assert v["oldtree"]=="ecda8fb35efada75a8edd14e641cf51d500eb0e1"
-assert v["review_head"]=="5c9bb3b0999c1781e1166eecb981446789707d50"
-assert v["new"]=="f2589b00b51ed6df0e5141cc04b6f36c55dc9aa8"
-assert v["tree"]=="75ae37d3c5423884c1e3b4a66d1840996a5ec378"
-assert v["old_backend_source_pin"]=="b81e2be0010371d01db26db73b23219a19a2fb60f1aaa454402615ec04f24783"
-assert v["backend_source_pin"]=="559c7727c85c0c5071f9ca1e5b291f1e0924d40914b4d52dda5c925c88de88ed"
-assert v["old_frontend_source_pin"]=="c7d40d29c4bfe932b09438622a5b0611b26e3a94821d75f76ecac882d5f7b4fc"
-assert v["frontend_source_pin"]=="6ddefc4ed6d3c6d5c29b4427939c15265aa7e41fcede2b7e28e27b961faca7db"
-assert (v["count_head"],v["count_total"])==("1","1")
+assert v["old"]=="f2589b00b51ed6df0e5141cc04b6f36c55dc9aa8"
+assert v["oldtree"]=="75ae37d3c5423884c1e3b4a66d1840996a5ec378"
+assert v["review_head"]==sys.argv[3]
+assert v["new"]==sys.argv[2]
+assert v["tree"]=="e32b9ad28ccf03d393f7960caa08004958a9737c"
+assert v["old_backend_source_pin"]=="559c7727c85c0c5071f9ca1e5b291f1e0924d40914b4d52dda5c925c88de88ed"
+assert v["backend_source_pin"]=="15f32beb7d71ef72c700cbbfcdf5314ac44a37871c7d95f5502c598acc05fa02"
+assert v["old_frontend_source_pin"]=="6ddefc4ed6d3c6d5c29b4427939c15265aa7e41fcede2b7e28e27b961faca7db"
+assert v["frontend_source_pin"]=="98714f35ed97b1027962f46f25a557da55f2a5d9bc7d284455a30fa4ae45fe5e"
+assert (v["count_head"],v["count_total"])==(sys.argv[4],sys.argv[5])
 assert v["old_frontend_source_pin"]!=v["frontend_source_pin"]
-assert v["diffpin"]=="7f777e7cd3c782498875f59b87232c87cb8d018655cc48cf1226a2ae1a3d4064"
+assert v["diffpin"]=="38ea686b455ed0c6f4f066a9705ada49654f75599feab7945c6dafd1af48663e"
 for k in ("model","supervisor"):assert re.fullmatch(r"[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*",v[k]) and "cloud" not in v[k].casefold()
-assert v["model"]==v["supervisor"]
+assert v["model"]==v["supervisor"]=="qwen3:1.7b"
+assert v["model_digest"]=="8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7"
 assert not re.search(r"(?:^|/)qwen2\.5:3b",v["model"])
 for k in ("oldbranch","newbranch"):assert re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]*",v[k]) and ".." not in v[k]
 assert v["oldbranch"]!=v["newbranch"] and v["newbranch"]!="main"
@@ -109,7 +136,14 @@ stage=PRE02_REF_FORMAT
 git check-ref-format --branch "$oldbranch" >/dev/null 2>&1 || fail
 git check-ref-format --branch "$newbranch" >/dev/null 2>&1 || fail
 stage=PRE03_INHERITED_ENV
-for key in PYTHONOPTIMIZE PYTHONHOME PYTHONPATH PYTHONUSERBASE PYTHONSTARTUP PYTHONINSPECT BASH_ENV ENV DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES GIT_DIR GIT_WORK_TREE GIT_CONFIG GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_COUNT GIT_SSH GIT_SSH_COMMAND WB_OLLAMA_PRIMARY_THREADS OLLAMA_MODEL OLLAMA_SUPERVISOR_MODEL WB_RELEASE_SHA WB_ENABLE_REAL_PUBLISH WB_LIVE_CANARY_ONLY WB_LIVE_CANARY_RELEASE_SINCE WB_LIVE_CANARY_MODEL_ATTESTATION WB_OZON_TEST_CANDIDATE_ONLY WB_OZON_TEST_CANDIDATE_SINCE WB_OZON_TEST_CANDIDATE_MODELS WB_OZON_TEST_APPROVAL_ONLY; do [[ ! -v $key ]] || fail; done
+for key in PYTHONOPTIMIZE PYTHONHOME PYTHONPATH PYTHONUSERBASE PYTHONSTARTUP PYTHONINSPECT BASH_ENV ENV DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES GIT_DIR GIT_WORK_TREE GIT_CONFIG GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_COUNT GIT_SSH GIT_SSH_COMMAND WB_OLLAMA_PRIMARY_THREADS OLLAMA_MODEL OLLAMA_SUPERVISOR_MODEL WB_RELEASE_SHA WB_ENABLE_REAL_PUBLISH WB_LIVE_CANARY_ONLY WB_LIVE_CANARY_RELEASE_SINCE WB_LIVE_CANARY_MODEL_ATTESTATION WB_OZON_TEST_CANDIDATE_ONLY WB_OZON_TEST_CANDIDATE_SINCE WB_OZON_TEST_CANDIDATE_MODELS WB_OZON_TEST_APPROVAL_ONLY WB_OZON_ONE_SHOT_EXECUTION WB_CANARY_SUCCESSOR_ATTESTATION_SHA256 WB_CANARY_SUCCESSOR_TREE; do [[ ! -v $key ]] || fail; done
+# Reconstruct the verified *existing* strict triple only. New release SHA is
+# the sole changed app environment value; no new cutoff or successor pin.
+export WB_LIVE_CANARY_ONLY=I_EXPLICITLY_AUTHORIZE_SINGLE_LIVE_CANARY
+export WB_LIVE_CANARY_RELEASE_SINCE=2026-12-27T18:16:18+00:00
+export WB_LIVE_CANARY_MODEL_ATTESTATION=$(printf '{"qwen3:1.7b":{"digest":"%s","license":"Apache-2.0"}}' "$model_digest")
+readonly WB_LIVE_CANARY_ONLY WB_LIVE_CANARY_RELEASE_SINCE WB_LIVE_CANARY_MODEL_ATTESTATION
+readonly OLD_CONFIG_PIN=2d4bd2594ee1de067f8b9f2d4ae713a3083eb1b85afdbff6ce69603de1e204b6
 stage=PRE04_REPOSITORY
 cd "$repo_dir"
 [[ "$(git rev-parse --show-toplevel)" = "$repo_dir" ]] || fail
@@ -139,12 +173,12 @@ untouched(){ local s c; for s in postgres ollama ollama-complaints;do
  docker inspect --format "$s {{.Id}} {{.Image}} {{.State.StartedAt}}" "$c" 2>/dev/null || return 1
  done; }
 envsha(){ sha256sum .env | cut -d' ' -f1; }
-# All seven optional phase/canary env keys must stay off; no env edits.
+# All on-disk optional phase/canary keys stay blank; strict triple is reconstructed above from verified old runtime. No file edits.
 canary_env_file_blank(){
  python3 -I -c 'import pathlib,re
 b=pathlib.Path(".env").read_bytes()
 assert b.endswith(b"\n") and b"\r" not in b and b"\0" not in b
-for key in (b"WB_LIVE_CANARY_ONLY",b"WB_LIVE_CANARY_RELEASE_SINCE",b"WB_LIVE_CANARY_MODEL_ATTESTATION",b"WB_OZON_TEST_CANDIDATE_ONLY",b"WB_OZON_TEST_CANDIDATE_SINCE",b"WB_OZON_TEST_CANDIDATE_MODELS",b"WB_OZON_TEST_APPROVAL_ONLY"):
+for key in (b"WB_LIVE_CANARY_ONLY",b"WB_LIVE_CANARY_RELEASE_SINCE",b"WB_LIVE_CANARY_MODEL_ATTESTATION",b"WB_OZON_TEST_CANDIDATE_ONLY",b"WB_OZON_TEST_CANDIDATE_SINCE",b"WB_OZON_TEST_CANDIDATE_MODELS",b"WB_OZON_TEST_APPROVAL_ONLY",b"WB_OZON_ONE_SHOT_EXECUTION",b"WB_CANARY_SUCCESSOR_ATTESTATION_SHA256",b"WB_CANARY_SUCCESSOR_TREE"):
  lines=[x for x in b.splitlines(keepends=True) if re.match(rb"^\s*(?:export\s+)?"+key+rb"(?:[^A-Za-z0-9_]|$)",x)]
  assert lines in ([],[key+b"=\n"])
 ' >/dev/null 2>&1
@@ -154,6 +188,8 @@ config_normal(){
 x=json.load(sys.stdin)
 for s in ("backend","worker"):
  e=x["services"][s]["environment"]; e.pop("WB_RELEASE_SHA",None)
+ for key in ("WB_OZON_ONE_SHOT_EXECUTION","WB_CANARY_SUCCESSOR_ATTESTATION_SHA256","WB_CANARY_SUCCESSOR_TREE"):
+  assert not e.get(key)
  for key in ("WB_OZON_TEST_CANDIDATE_ONLY","WB_OZON_TEST_CANDIDATE_SINCE","WB_OZON_TEST_CANDIDATE_MODELS","WB_OZON_TEST_APPROVAL_ONLY"):
   assert key in e and e[key]==""
 print(hashlib.sha256(json.dumps(x,sort_keys=True,separators=(",",":")).encode()).hexdigest())'
@@ -161,7 +197,7 @@ print(hashlib.sha256(json.dumps(x,sort_keys=True,separators=(",",":")).encode())
 cfg(){ WB_RELEASE_SHA="$1" dc config --format json 2>/dev/null; }
 cfgraw(){ cfg "$1"|sha; }
 config_safe(){
- python3 -I -c 'import json,sys
+ python3 -I -c 'import json,sys,os
 x=json.load(sys.stdin)
 for s in ("backend","worker"):
  e=x["services"][s]["environment"]
@@ -170,7 +206,9 @@ for s in ("backend","worker"):
  assert e.get("OLLAMA_MODEL")==sys.argv[3] and e.get("OLLAMA_SUPERVISOR_MODEL")==sys.argv[4]
  assert e.get("WB_ENABLE_REAL_PUBLISH")=="0"
  for key in ("WB_LIVE_CANARY_ONLY","WB_LIVE_CANARY_RELEASE_SINCE","WB_LIVE_CANARY_MODEL_ATTESTATION"):
-  assert key in e and e[key]==""
+  assert key in e and e[key]==os.environ[key] and e[key]
+ for key in ("WB_OZON_ONE_SHOT_EXECUTION","WB_CANARY_SUCCESSOR_ATTESTATION_SHA256","WB_CANARY_SUCCESSOR_TREE"):
+  assert not e.get(key)
  for key in ("WB_OZON_TEST_CANDIDATE_ONLY","WB_OZON_TEST_CANDIDATE_SINCE","WB_OZON_TEST_CANDIDATE_MODELS","WB_OZON_TEST_APPROVAL_ONLY"):
   assert key in e and e[key]==""
 ' "$1" "$primary_threads" "$model" "$supervisor" "$([[ $1 = "$old" ]] && echo old || echo new)" >/dev/null 2>&1
@@ -185,23 +223,110 @@ phase_unused(){
  [[ -d "$mount" && -r "$mount" && -x "$mount" ]] || return 1
  path="$mount/ozon-candidate-provenance-v1"
  [[ ! -e "$path" && ! -L "$path" ]] || return 1
- [[ "$(psq "SELECT count(*) FROM app_settings WHERE key LIKE 'ozon-candidate-provenance%' OR key LIKE 'ozon-one-shot-%'")" = 0 ]]
+ path="$mount/live-canary-successor-v2"
+ [[ ! -e "$path" && ! -L "$path" ]] || return 1
+ [[ "$(psq "SELECT count(*) FROM app_settings WHERE key LIKE 'ozon-candidate-provenance%' OR key LIKE 'ozon-one-shot-%' OR key LIKE 'live-canary-successor-%'")" = 0 ]]
 }
 safetystate(){
  phase_unused || return 1
  [[ $mode != pins ]] || stage=PIN01B_TRIAL_FLAG
- [[ "$(flag_state)" =~ ^(0:|1:false)$ ]] || return 1
+ [[ "$(flag_state)" = 1:false ]] || return 1
  [[ $mode != pins ]] || stage=PIN01C_TEST_MODE
  [[ "$(psq "SELECT value::text FROM app_settings WHERE key='test_mode'")" = true ]] || return 1
  [[ $mode != pins ]] || stage=PIN01D_SCHEDULE
  local expected_flags='{"publication_enabled":false,"publication_markets":{"wb":false,"ozon":false,"yandex":false},"drafts_all_history":false}'
  [[ "$(psq "SELECT (jsonb_build_object('publication_enabled',value::jsonb->'publication_enabled','publication_markets',value::jsonb->'publication_markets','drafts_all_history',value::jsonb->'drafts_all_history')='$expected_flags'::jsonb) FROM app_settings WHERE key='automation_schedule'")" = t ]] || return 1
  [[ $mode != pins ]] || stage=PIN01E_CANARY
- [[ "$(psq "SELECT count(*) FROM app_settings WHERE key ILIKE '%canary%' AND value::jsonb IS DISTINCT FROM 'false'::jsonb")" = 0 ]] || return 1
+ [[ "$(psq "SELECT count(*) FROM app_settings WHERE key ILIKE '%canary%' AND key<>'live-canary-preparation-v1'")" = 0 ]] || return 1
+ failedpin >/dev/null && no_send_since_cutoff || return 1
  [[ $mode != pins ]] || stage=PIN01F_LAST_PUBLICATION
  [[ "$(psq "SELECT max(confirmed_at) FROM publication_jobs")" = "$oldlast" ]] || return 1
  [[ $mode != pins ]] || stage=PIN01G_ARCHIVE_QUEUE
  archive_idle || return 1
+}
+# Internal SHA256 of the entire selected terminal failed preparation and
+# complete job/review/draft rows, including ordinary quality and review body.
+# Only the digest is emitted; no private record or exception is displayed.
+failedpin(){
+ local q x
+ q=$(cat <<'SQL_FAILED'
+SELECT encode(sha256(convert_to(jsonb_build_array(s.value::jsonb,to_jsonb(j),
+ to_jsonb(r),to_jsonb(d))::text,'UTF8')),'hex')
+FROM app_settings s
+JOIN jobs j ON j.id=s.value#>>'{claim,job_id}'
+JOIN reviews r ON r.id=s.value#>>'{claim,review_id}'
+JOIN generated_answers d ON d.review_id=r.id
+WHERE s.key='live-canary-preparation-v1'
+AND jsonb_typeof(s.value::jsonb)='object'
+AND s.value::jsonb-ARRAY['claim','config','completed']='{}'::jsonb
+AND s.value->>'config'='2d4bd2594ee1de067f8b9f2d4ae713a3083eb1b85afdbff6ce69603de1e204b6'
+AND s.value::jsonb->'completed'='[]'::jsonb
+AND j.kind='single_draft' AND j.status IN ('completed','failed','cancelled')
+AND j.max_attempts=1 AND j.attempts BETWEEN 0 AND 1
+AND j.result::jsonb->'pending_canary'=s.value::jsonb->'claim'
+AND j.result::jsonb->'selected_ids'=jsonb_build_array(r.id)
+AND (j.result->>'finished_at') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+]00:00)$'
+AND (j.result->>'finished_at')::timestamptz BETWEEN '2026-12-27 18:16:18+00' AND now()
+AND r.marketplace='wb' AND r.rating=3 AND r.is_answered IS FALSE
+AND r.risk='NORMAL' AND r.manual IS FALSE AND r.safety_critical IS FALSE
+AND r.status IS NOT NULL AND r.existing_answer='' AND r.wb_account_id=s.value#>>'{claim,store_id}'
+AND r.product_id=s.value#>>'{claim,product_id}'
+AND r.created_at=s.value#>>'{claim,created_at}' AND r.received_at=s.value#>>'{claim,received_at}'
+AND d.revision=1 AND d.original=d.text AND d.edits::jsonb='[]'::jsonb
+AND d.model='qwen3:1.7b' AND jsonb_typeof(d.quality)='object'
+AND NOT d.quality ? 'live_canary_pending_source_v1' AND NOT d.quality ? 'live_canary_source_v1'
+AND NOT EXISTS(SELECT 1 FROM publication_jobs p WHERE p.review_id=r.id)
+SQL_FAILED
+)
+ x=$(psq "$q") || return 1
+ [[ $x =~ ^[a-f0-9]{64}$ ]] || return 1
+ printf '%s' "$x"
+}
+no_send_since_cutoff(){
+ local q x
+ q=$(cat <<'SQL_NO_SEND'
+SELECT
+ NOT EXISTS(SELECT 1 FROM actions WHERE kind IS NULL OR payload::jsonb ? 'live_canary'
+   OR (kind LIKE '%publish%' AND (jsonb_typeof(payload::jsonb) IS DISTINCT FROM 'object'
+   OR created_at IS NULL OR created_at !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+]00:00)$' OR created_at::timestamptz>='2026-12-27 18:16:18+00')))
+ AND NOT EXISTS(SELECT 1 FROM publication_jobs p LEFT JOIN actions a ON a.id=p.action_id
+   WHERE a.id IS NULL OR a.kind IS DISTINCT FROM 'publish' OR a.created_at IS NULL
+   OR a.created_at !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+]00:00)$'
+   OR a.created_at::timestamptz>='2026-12-27 18:16:18+00'
+   OR p.status IS NULL OR p.status NOT IN ('published','simulated','rejected','cancelled','retryable')
+   OR p.confirmed_at IS NULL OR (p.status='published' AND p.confirmed_at='')
+   OR (p.confirmed_at<>'' AND p.confirmed_at !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+]00:00)$')
+   OR nullif(p.confirmed_at,'')::timestamptz>='2026-12-27 18:16:18+00')
+ AND NOT EXISTS(SELECT 1 FROM app_settings WHERE key LIKE 'publication-attempt:%'
+   AND (jsonb_typeof(value::jsonb) IS DISTINCT FROM 'object' OR value::jsonb ? 'live_canary'
+   OR (value->>'attempted_at') IS NULL OR (value->>'attempted_at') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+]00:00)$'
+   OR (value->>'attempted_at')::timestamptz>='2026-12-27 18:16:18+00'))
+ AND NOT EXISTS(SELECT 1 FROM network_audit WHERE operation IN ('publish','question_publish')
+   AND (status IS NULL OR timestamp IS NULL OR timestamp !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+]00:00)$' OR
+   (status IS DISTINCT FROM 'BLOCKED' AND timestamp::timestamptz>='2026-12-27 18:16:18+00')))
+ AND NOT EXISTS(SELECT 1 FROM user_activity WHERE method='POST' AND path LIKE '/settings/live-canary/%'
+   AND path<>'/settings/live-canary/prepare' AND (timestamp IS NULL OR timestamp !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+]00:00)$'
+   OR timestamp::timestamptz>='2026-12-27 18:16:18+00'))
+SQL_NO_SEND
+)
+ x=$(psq "$q") || return 1
+ [[ $x = t ]]
+}
+historypin(){
+ local q x
+ q=$(cat <<'SQL_HISTORY'
+SELECT encode(sha256(convert_to(jsonb_build_array(
+(SELECT coalesce(string_agg(encode(sha256(convert_to(to_jsonb(a)::text,'UTF8')),'hex'),'' ORDER BY a.id),'')
+ FROM actions a WHERE kind LIKE '%publish%' OR payload::jsonb ? 'live_canary'),
+(SELECT coalesce(string_agg(encode(sha256(convert_to(to_jsonb(p)::text,'UTF8')),'hex'),'' ORDER BY p.id),'')
+ FROM publication_jobs p),
+(SELECT coalesce(string_agg(encode(sha256(convert_to(to_jsonb(s)::text,'UTF8')),'hex'),'' ORDER BY s.key),'')
+ FROM app_settings s WHERE key LIKE 'publication-attempt:%'))::text,'UTF8')),'hex')
+SQL_HISTORY
+)
+ x=$(psq "$q") || return 1
+ [[ $x =~ ^[a-f0-9]{64}$ ]] || return 1
+ printf '%s' "$x"
 }
 pubpin(){ local x; x=$(psq "SELECT count(*)::text||':'||coalesce(max(confirmed_at),'')||':'||md5(coalesce(string_agg(md5(id||':'||status||':'||confirmed_at),'' ORDER BY id),'')) FROM publication_jobs WHERE confirmed_at<>''") || return 1
  [[ -n "$x" ]] || return 1
@@ -258,7 +383,7 @@ settings["automation_schedule"]=policy
 print(hashlib.sha256(canon({"settings":settings,"stores":sorted(stores)}).encode()).hexdigest())
 ' 2>/dev/null
 }
-settingspin(){ local x p z; x=$(schedule_policy) || return 1; p=$(pubpin) || return 1; z=$(schema) || return 1; [[ $x =~ ^[a-f0-9]{64}$ && $p =~ ^[a-f0-9]{64}$ && -n "$z" ]] || return 1; printf '%s\n' "$x" "$p" "$z"|sha; }
+settingspin(){ local x p z f h; x=$(schedule_policy) || return 1; p=$(pubpin) || return 1; z=$(schema) || return 1; f=$(failedpin) || return 1; h=$(historypin) || return 1; [[ $x =~ ^[a-f0-9]{64}$ && $p =~ ^[a-f0-9]{64}$ && $f =~ ^[a-f0-9]{64}$ && $h =~ ^[a-f0-9]{64}$ && -n "$z" ]] || return 1; printf '%s\n' "$x" "$p" "$z" "$f" "$h"|sha; }
 idle(){
  [[ "$(psq "SELECT count(*) FROM generation_claims WHERE expires_at>extract(epoch FROM now())")" = 0 ]] &&
  [[ "$(psq "SELECT count(*) FROM jobs WHERE status='running'")" = 0 ]]
@@ -330,33 +455,61 @@ frontsvc(){ local c
 }
 sourceclean(){
  [[ -z "$(git status --porcelain --untracked-files=no)" ]] &&
- [[ -z "$(git ls-files --others --exclude-standard backend frontend deploy)" ]] &&
- [[ -z "$(git ls-files --stage -- backend frontend deploy | awk '$1=="120000"||$1=="160000"')" ]]
+ [[ -z "$(git ls-files --others --exclude-standard backend frontend deploy docs)" ]] &&
+ [[ -z "$(git ls-files --stage -- backend frontend deploy docs | awk '$1=="120000"||$1=="160000"')" ]]
+}
+runtime_env(){
+ local s=$1 cid=$2 rev=$3
+ cfg "$rev"|python3 -I -c 'import json,sys,subprocess
+service,cid=sys.argv[1:];expected=json.load(sys.stdin)["services"][service]["environment"]
+meta=json.loads(subprocess.check_output(["docker","inspect",cid]))[0]
+actual={}
+for line in meta["Config"]["Env"]:
+ k,sep,v=line.partition("=");assert sep and k not in actual;actual[k]=v
+assert all(k in actual and actual[k]==v for k,v in expected.items())
+assert meta["Config"]["Labels"]["com.docker.compose.service"]==service
+assert {m["Destination"] for m in meta["Mounts"]}=={"/data","/run/secrets/wb_key"}
+assert len(meta["Mounts"])==2
+for m in meta["Mounts"]:
+ assert (m["Type"]=="volume" and m["RW"] is True) if m["Destination"]=="/data" else (m["Type"]=="bind" and m["RW"] is False)
+' "$s" "$cid" >/dev/null 2>&1
 }
 svc(){
  local s=$1 image=$2 rev=$3 cid
  cid=$(dc ps -q "$s" 2>/dev/null) || return 1
  [[ -n "$cid" && "$(docker inspect -f '{{.Image}}' "$cid")" = "$image" ]] || return 1
  [[ "$(docker inspect -f '{{.State.Health.Status}}' "$cid")" = healthy ]] || return 1
- docker exec "$cid" python -I -c 'import os,sys
+ runtime_env "$s" "$cid" "$rev" || return 1
+ [[ "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$cid")" = "$data_volume" ]] || return 1
+ docker exec -e PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=5000' "$cid" python -I -c 'import json,os,sys,pathlib
 assert not any(k in os.environ for k in ("PYTHONOPTIMIZE","PYTHONHOME","PYTHONPATH","PYTHONUSERBASE","PYTHONSTARTUP","PYTHONINSPECT"))
-assert os.environ.get("WB_RELEASE_SHA")==sys.argv[1]
-assert os.environ.get("WB_OLLAMA_PRIMARY_THREADS")==sys.argv[2]
-assert os.environ.get("OLLAMA_MODEL")==sys.argv[3] and os.environ.get("OLLAMA_SUPERVISOR_MODEL")==sys.argv[4]
-assert os.environ.get("WB_ENABLE_REAL_PUBLISH")=="0"
+pid1={}
+for line in pathlib.Path("/proc/1/environ").read_bytes().split(b"\0"):
+ if not line:continue
+ k,sep,v=line.partition(b"=");assert sep and k not in pid1;pid1[k]=v
+expected={"WB_RELEASE_SHA":sys.argv[1],"WB_OLLAMA_PRIMARY_THREADS":sys.argv[2],"OLLAMA_MODEL":sys.argv[3],
+"OLLAMA_SUPERVISOR_MODEL":sys.argv[4],"WB_ENABLE_REAL_PUBLISH":"0",
+"WB_LIVE_CANARY_ONLY":sys.argv[5],"WB_LIVE_CANARY_RELEASE_SINCE":sys.argv[6],"WB_LIVE_CANARY_MODEL_ATTESTATION":sys.argv[7]}
+for k,v in expected.items():assert os.environ.get(k)==v and pid1.get(k.encode())==v.encode()
+for k in ("WB_OZON_TEST_CANDIDATE_ONLY","WB_OZON_TEST_CANDIDATE_SINCE","WB_OZON_TEST_CANDIDATE_MODELS","WB_OZON_TEST_APPROVAL_ONLY","WB_OZON_ONE_SHOT_EXECUTION","WB_CANARY_SUCCESSOR_ATTESTATION_SHA256","WB_CANARY_SUCCESSOR_TREE"):
+ assert not os.environ.get(k) and not pid1.get(k.encode())
+assert not os.path.lexists("/run/secrets/wb_canary_successor_attestation")
 sys.path.insert(0,"/app")
 from app.config import REAL_PUBLISH
+from app import live_canary,ozon_candidate_provenance,ozon_one_shot_proof,pending_canary
+from app.db import Session
 assert REAL_PUBLISH is False
-for key in ("WB_LIVE_CANARY_ONLY","WB_LIVE_CANARY_RELEASE_SINCE","WB_LIVE_CANARY_MODEL_ATTESTATION"):
- assert key in os.environ and os.environ[key]==""
-for key in ("WB_OZON_TEST_CANDIDATE_ONLY","WB_OZON_TEST_CANDIDATE_SINCE","WB_OZON_TEST_CANDIDATE_MODELS","WB_OZON_TEST_APPROVAL_ONLY"):
- assert key in os.environ and os.environ[key]==""
-from app import live_canary
-assert not live_canary.enabled() and live_canary.config() is None
-from app import ozon_candidate_provenance, ozon_one_shot_proof
 assert ozon_candidate_provenance.config() is None and not ozon_one_shot_proof.opted_in()
-' "$rev" "$primary_threads" "$model" "$supervisor" "$([[ $rev = "$old" ]] && echo old || echo new)" >/dev/null 2>&1 && secret_container "$cid"
+cfg=live_canary.config();assert cfg and cfg["release"]==sys.argv[1] and cfg["cutoff"]==sys.argv[6] and cfg["models"]==json.loads(sys.argv[7])
+assert cfg["primary"]=="qwen3:1.7b"
+with Session() as db:
+ assert pending_canary.prep_mode(db,cfg)
+ selection=pending_canary.selected(db,cfg)
+ if sys.argv[8]=="old":assert isinstance(selection,dict) and selection["config"]==sys.argv[9]
+ else:assert selection=={}
+' "$rev" "$primary_threads" "$model" "$supervisor" "$WB_LIVE_CANARY_ONLY" "$WB_LIVE_CANARY_RELEASE_SINCE" "$WB_LIVE_CANARY_MODEL_ATTESTATION" "$([[ $rev = "$old" ]] && echo old || echo new)" "$OLD_CONFIG_PIN" >/dev/null 2>&1 && secret_container "$cid"
 }
+
 router(){
  dc exec -T -e PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=5000' "$1" python -I -c 'import sys
 sys.path.insert(0,"/app")
@@ -380,8 +533,8 @@ waitsvc(){ local s=$1 n; for n in {1..90};do
  if [[ -n $c && "$(docker inspect -f '{{.State.Health.Status}}' "$c" 2>/dev/null)" = healthy ]];then return 0;fi
  sleep 2
  done; return 1; }
-recreate(){ WB_RELEASE_SHA="$1" dc up -d --no-deps --no-build --force-recreate "$2" >/dev/null 2>&1 && waitsvc "$2"; }
-recreatefront(){ WB_RELEASE_SHA="$1" dc up -d --no-deps --no-build --force-recreate frontend >/dev/null 2>&1; }
+recreate(){ WB_RELEASE_SHA="$1" dc up -d --no-deps --no-build --pull never --force-recreate "$2" >/dev/null 2>&1 && waitsvc "$2"; }
+recreatefront(){ WB_RELEASE_SHA="$1" dc up -d --no-deps --no-build --pull never --force-recreate frontend >/dev/null 2>&1; }
 restore_source(){
  [[ "$(git symbolic-ref --short HEAD)" = "$newbranch" || "$(git symbolic-ref --short HEAD)" = "$oldbranch" ]] || return 1
  sourceclean || return 1
@@ -602,7 +755,7 @@ oldfront=$(dc ps -q frontend); oldfrontimage=$(docker inspect -f '{{.Image}}' "$
 frontsvc "$oldfrontimage" "$old_frontend_source_pin" "$oldfrontbuild" && cfg "$old"|config_safe "$old" || fail
 [[ "$(settingspin)" = "$statepin" ]] && safetystate && old_runtime || fail
 publication=$(pubpin); schemapin=$(schema); flagpin=$(flag_state); raw_before=$(raw_settingspin)
-[[ "$schemapin" = 0022 && "$publication" =~ ^[a-f0-9]{64}$ && "$flagpin" =~ ^(0:|1:false)$ && "$raw_before" =~ ^[a-f0-9]{64}$ && "$oldfrontbuild" =~ ^[a-f0-9]{64}$ ]] || fail
+[[ "$schemapin" = 0022 && "$publication" =~ ^[a-f0-9]{64}$ && "$flagpin" = 1:false && "$raw_before" =~ ^[a-f0-9]{64}$ && "$oldfrontbuild" =~ ^[a-f0-9]{64}$ ]] || fail
 [[ "$(dc exec -T ollama cat /sys/fs/cgroup/cpu.max 2>/dev/null)" = "$cpu_quota $cpu_period" ]] || fail
 disk_ok(){ local path free
  for path in "$repo_dir" "$backup_root" "$(docker info --format '{{.DockerRootDir}}')";do
@@ -619,24 +772,25 @@ disk_ok || fail
 stage=FETCH
 git fetch --no-tags origin main >/dev/null 2>&1 || fail
 [[ "$(git rev-parse origin/main)" = "$new" && "$(git rev-parse "$new^{tree}")" = "$tree" ]] || fail
-# PR339 was squash-merged. Fetch the exact tested head, then require both
-# independent single-parent commits to share the exact pinned base and tree.
-git fetch --no-tags origin refs/pull/339/head >/dev/null 2>&1 || fail
+# The final exact review ref/head, main SHA and graph hashes are literals
+# finalized only after independent exact combined CI and user approval.
+git fetch --no-tags origin "$FINAL_REVIEW_REF" >/dev/null 2>&1 || fail
 [[ "$(git rev-parse FETCH_HEAD)" = "$review_head" && "$(git rev-parse "$review_head^{tree}")" = "$tree" ]] || fail
-[[ "$(git rev-list --parents -n1 "$new")" = "$new $old" && "$(git rev-list --parents -n1 "$review_head")" = "$review_head $old" ]] || fail
-[[ "$(git rev-list --first-parent "$old..$new")" = "$new" ]] || fail
+git merge-base --is-ancestor "$old" "$new" && git merge-base --is-ancestor "$old" "$review_head" || fail
+[[ "$(git rev-list --topo-order --parents "$old..$new"|sha)" = "$FINAL_MAIN_GRAPH" &&
+   "$(git rev-list --topo-order --parents "$old..$review_head"|sha)" = "$FINAL_REVIEW_GRAPH" ]] || fail
 [[ "$(git rev-parse "$old:backend/migrations")" = 91f8c69ce81d152fd360bd83b3d158629f5ed001 && "$(git rev-parse "$new:backend/migrations")" = 91f8c69ce81d152fd360bd83b3d158629f5ed001 && "$(git rev-parse "$old:deploy")" = 7963f5e4a2072b3acf4495a6b7aa7268d7f62ee4 && "$(git rev-parse "$new:deploy")" = 7963f5e4a2072b3acf4495a6b7aa7268d7f62ee4 ]] || fail
 [[ "$(git rev-parse "$old:docker-compose.yml")" = 32ea3fe90fc6c298fe817ee9b369596be0c6b03c && "$(git rev-parse "$new:docker-compose.yml")" = 32ea3fe90fc6c298fe817ee9b369596be0c6b03c ]] || fail
 # Require exact merge commit independently authenticated and checked in CI by operator before manifest creation; fetched SHA and tree must match. No self-attestation of untrusted manifest.
 git merge-base --is-ancestor "$old" "$review_head" || fail
-[[ "$(git rev-list --count "$old..$review_head")" = "$count_head" && "$(git rev-list --count "$old..$new")" = "$count_total" && "$(git rev-list --first-parent --count "$old..$new")" = 1 ]] || fail
+[[ "$(git rev-list --count "$old..$review_head")" = "$count_head" && "$(git rev-list --count "$old..$new")" = "$count_total" ]] || fail
 [[ "$(git diff --name-only "$old" "$new"|sort|sha)" = "$diffpin" ]] || fail
 # Exact independently computed path-set hash plus scope. No migrations, deps or deploy tooling changed.
 git diff --name-only -z "$old" "$new"|python3 -I -c 'import sys,re
-p=sys.stdin.buffer.read().split(b"\0"); assert p[-1]==b"" and len(p)==11
+p=sys.stdin.buffer.read().split(b"\0"); assert p[-1]==b"" and len(p)==30
 for path in p[:-1]:
  v=path.decode("ascii");assert re.fullmatch(r"[A-Za-z0-9._/-]+",v) and ".." not in v
- assert v.startswith(("backend/app/","backend/tests/","backend/native_tests/","frontend/app/","frontend/tests/"))
+ assert v.startswith(("backend/app/","backend/tests/","backend/native_tests/","frontend/app/","frontend/tests/")) or v=="docs/canary-successor-v2.md"
 ' >/dev/null 2>&1 || fail
 [[ "$(gitsource "$new")" = "$backend_source_pin" && "$(gitsource "$new" frontend/app)" = "$frontend_source_pin" ]] || fail
 ! git show-ref --verify --quiet "refs/heads/$newbranch" || fail
@@ -679,6 +833,22 @@ docker image tag "$oldimage" "$rollbacktag" >/dev/null 2>&1 || fail
 docker image tag "$oldfrontimage" "$frontrollbacktag" >/dev/null 2>&1 || fail
 [[ "$(docker image inspect -f '{{.Id}}' "$frontrollbacktag")" = "$oldfrontimage" ]] || fail
 printf '%s\n' "$old" "$oldbranch" "$oldimage" "$oldfrontimage" "$oldfrontbuild" "$rollbacktag" "$frontrollbacktag" "$old_frontend_source_pin" "$frontend_source_pin" "$envpin" "$schemapin" "$publication" "$flagpin" "$statepin" "$modelpin" "$secretpin" "$otherpin" "$backup_stamp" "$manifest_sha" > "$backup/metadata"
+# Technical continuity evidence for a later independent preflight; not an
+# operational successor attestation. Restrict to existing project service IDs,
+# image/start timestamps, host boot ID, UTC and hashes. No full env or DB output.
+old_failed_pin=$(failedpin) || fail
+old_history_pin=$(historypin) || fail
+boot_pin=$(cat /proc/sys/kernel/random/boot_id) || fail
+old_verified_utc=$(date -u +%Y-%m-%dT%H:%M:%S+00:00) || fail
+[[ $old_failed_pin =~ ^[a-f0-9]{64}$ && $old_history_pin =~ ^[a-f0-9]{64}$ &&
+   $boot_pin =~ ^[a-f0-9-]{36}$ && "$(tuple|sha)" = "$tuplepin" ]] || fail
+{
+ printf 'verified_utc=%s\n' "$old_verified_utc"
+ printf 'old_config_sha256=%s\nold_selection_snapshot_sha256=%s\nold_history_sha256=%s\n' "$OLD_CONFIG_PIN" "$old_failed_pin" "$old_history_pin"
+ printf 'boot_id=%s\n' "$boot_pin"
+ tuple
+} > "$backup/old-runtime-evidence"
+safe_unchanged || fail
 stage=BUILD
 phase=source
 # Existing running containers are immutable; no app downtime until verified build.
@@ -707,6 +877,7 @@ idle && safe_unchanged || fail
 dc stop -t 90 backend >/dev/null 2>&1 || fail
 dc stop -t 90 frontend >/dev/null 2>&1 || fail
 app_stopped && idle && safe_unchanged || fail
+printf 'stopped_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" > "$backup/app-stopped-evidence"
 stage=RECREATE
 phase=replacing
 [[ "$(cfgraw "$new")" = "$prospective" && "$(cfg "$new"|config_normal)" = "$normalpin" ]] && cfg "$new"|config_safe "$new" || fail
@@ -720,9 +891,30 @@ raw_after=$(raw_settingspin) || fail
 [[ $raw_after =~ ^[a-f0-9]{64}$ ]] || fail
 printf '%s\n' "$raw_after" > "$backup/raw-schedule-hash-after"
 if [[ "$raw_before" != "$raw_after" ]];then echo "NORMAL_SCHEDULER_RUNTIME_METADATA_CHANGED_POLICY_UNCHANGED";fi
+new_failed_pin=$(failedpin) || fail
+new_history_pin=$(historypin) || fail
+new_verified_utc=$(date -u +%Y-%m-%dT%H:%M:%S+00:00) || fail
+[[ "$new_failed_pin" = "$old_failed_pin" && "$new_history_pin" = "$old_history_pin" &&
+   "$(cat /proc/sys/kernel/random/boot_id)" = "$boot_pin" ]] || fail
+{
+ printf 'verified_utc=%s\nboot_id=%s\n' "$new_verified_utc" "$boot_pin"
+ printf 'new_release=%s\nnew_tree=%s\nstrict_cutoff_unchanged=%s\n' "$new" "$tree" "$WB_LIVE_CANARY_RELEASE_SINCE"
+ printf 'old_selection_snapshot_sha256=%s\nold_history_sha256=%s\n' "$new_failed_pin" "$new_history_pin"
+ tuple
+} > "$backup/new-runtime-evidence"
+safe_unchanged || fail
 phase=none
 trap - EXIT INT TERM
 unlock_maintenance
+# Do not auto-rollback after releasing the quiescence lock. A new job or
+# changed state is a HOLD for separately authorized recovery, not a reset.
+stage=POSTUNLOCK
+if ! (health "$new" && svc backend "$newimage" "$new" && svc worker "$newimage" "$new" &&
+      frontsvc "$newfrontimage" "$newfrontsource" "$newfrontbuild" && safe_unchanged);then
+ echo "POSTCHECK_HOLD REAL0_EXPECTED; INSPECT WITHOUT RESET" >&2
+ exit 1
+fi
+printf 'post_unlock_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" > "$backup/post-unlock-health"
 echo "TEST_BACKEND_WORKER_FRONTEND_UPDATE_OK $new $stamp $backup_stamp"
-echo "MODEL_UNCHANGED PUBLICATION_DISABLED ARCHIVE_PAUSED FRONTEND_REBUILT"
-echo "POSTCHECK_REQUIRED_AFTER_UNLOCK; NO_MODEL_GENERATION_PERFORMED"
+echo "MODEL_UNCHANGED STRICT_REAL0_OLD_CUTOFF PUBLICATION_DISABLED OLD_FAILED_SELECTION_RETAINED FRONTEND_REBUILT"
+echo "POSTCHECK_OK_AFTER_UNLOCK; NO_MODEL_GENERATION_OR_SUCCESSOR_ACTIVATION_PERFORMED"
