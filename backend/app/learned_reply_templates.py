@@ -93,7 +93,7 @@ def load_template(db, review, product, rules, facts, assess, *, previous='', exa
             if exact_answer is not None and answer != exact_answer:
                 continue
             if (verdict.get('library_quarantine') or lid_contact_issues(review,product,facts,answer) or text_issues(answer) or reusable_context_issues(review, answer) or fact_issues(answer, facts, product) or same_answer(answer, previous) or not complete_verdict(verdict)
-                    or not context_current(review, answer, verdict, product=product) or not matches_review_tone(review, answer)):
+                    or not context_current(review, answer, verdict, product=product, facts=facts) or not matches_review_tone(review, answer)):
                 continue
             try:
                 from .equivalent_reviews import review_group
@@ -360,7 +360,7 @@ def remember_template(db, review, product, rules, facts, draft):
     if lid_contact_issues(review,product,facts,draft.text):
         return False
     from .quality_review_concern import issues as vague_quality_issues
-    if vague_quality_issues(review,draft.text,product):
+    if vague_quality_issues(review,draft.text,product,facts):
         return False
     from .owner_reply_policy import saved_rule_quality
     from .rule_execution import complete_verdict, verified_positive_reply, verification_key
@@ -379,7 +379,7 @@ def remember_template(db, review, product, rules, facts, draft):
         not complete_verdict(verdict) or
         any((quality.get(field) or {}).get('status') == 'attention' or (quality.get(field) or {}).get('issues')
             for field in ('reply_supervisor', 'independent_review')) or
-        not context_current(review, draft.text, verdict, product=product) or not matches_review_tone(review, draft.text) or
+        not context_current(review, draft.text, verdict, product=product, facts=facts) or not matches_review_tone(review, draft.text) or
         not saved_rule_quality(draft.text,rules,verdict,review=review)['passed']):
         return False
     from .verified_reply_library import remember
@@ -431,13 +431,14 @@ def backfill_shared_replies(db, *, limit=250):
                 or verdict.get('technical_error') or verdict.get('issues')):
             continue
         answer = render(text, entry.presentation)
-        if _mentions_marketplace(answer) or not context_current(review, answer, verdict, product=product):
+        if _mentions_marketplace(answer) or not context_current(review, answer, verdict):
             continue
         rules = matching_owner_rules(db, product)
         facts = review_verified_facts(db, review, product, rules)
         from .lid_contact_guard import issues as lid_contact_issues
         if (entry.context_key == context_key(review, product, rules, facts)
                 and not lid_contact_issues(review,product,facts,answer)
+                and context_current(review,answer,verdict,product=product,facts=facts)
                 and saved_rule_quality(answer, rules, verdict, review=review)['passed']
                 and _index_shared_reply(db, review, product, rules, answer, verdict, verified_at=entry.verified_at)):
             indexed += 1

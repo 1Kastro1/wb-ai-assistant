@@ -607,7 +607,7 @@ def assess_reply(review, product, reply, verified_facts=None):
         if not facts_text or not any(x in facts_text for x in ('распыл', 'выдерж', '30 секунд', 'потоку воздуха')):
             score = min(score, 75)
             issues.append('способ применения не подтверждён сведениями о товаре')
-    contradictions = semantic_reply_issues(review, product, reply)
+    contradictions = semantic_reply_issues(review, product, reply, verified_facts=verified_facts)
     if verified_facts is not None:
         from .reply_text_integrity import fact_issues
         contradictions.extend(fact_issues(reply, verified_facts, product))
@@ -1857,7 +1857,9 @@ def propose_publish(db, review_ids):
         if not is_question:
             from .reply_policy import semantic_reply_issues
             from .reply_text_integrity import technical_claims, fact_issues
-            semantic_issues = semantic_reply_issues(review, product, draft.text)
+            from .quality_review_concern import trusted_guidance_context
+            facts=trusted_guidance_context(db,review,product,rules)
+            semantic_issues = semantic_reply_issues(review, product, draft.text, verified_facts=facts)
             from .lid_contact_guard import candidate_scope as lid_contact_scope,issues as lid_contact_issues
             claims=technical_claims(draft.text)
             from .fitment_review_template import template_like, publication_issue as fitment_review_issue
@@ -1865,7 +1867,7 @@ def propose_publish(db, review_ids):
                 if issue := fitment_review_issue(review,product,draft,rules,review_verified_facts(db,review,product,rules)):
                     raise ValueError(issue)
             if claims or lid_contact_scope(review):
-                facts=review_verified_facts(db,review,product,rules)
+                if facts is None:facts=review_verified_facts(db,review,product,rules)
                 if claims:semantic_issues.extend(fact_issues(draft.text,facts,product))
                 semantic_issues.extend(lid_contact_issues(review,product,facts,draft.text))
             if semantic_issues:
@@ -2034,7 +2036,8 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
                 if claims:lid_bad.extend(fact_issues(draft.text,facts,product))
             elif claims:
                 lid_bad=fact_issues(draft.text,review_verified_facts(db,review,product,rules),product)
-            if content_check(review,product,draft.text) or lid_bad:
+            from .quality_review_concern import trusted_guidance_context
+            if content_check(review,product,draft.text,verified_facts=trusted_guidance_context(db,review,product,rules)) or lid_bad:
                 raise ValueError('Ответ не соответствует отзыву или подтверждённым характеристикам. Подготовьте ответ и подтверждение заново.')
         # Scheduled protected replies have passed the exact fixed-text gate
         # above under current owner authorization. Other actions keep acknowledgement.

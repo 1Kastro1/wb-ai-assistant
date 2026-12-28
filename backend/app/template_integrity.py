@@ -45,7 +45,7 @@ def context_issues(review, product, answer, facts=None):
     analysis = analyze_customer_message(buyer_message(review), review.rating)
     issues.extend('не учтено существенное замечание: '+COMPLAINT_LABELS[kind]
                   for kind in missing_complaints(analysis, answer))
-    issues.extend(semantic_reply_issues(review, product, answer))
+    issues.extend(semantic_reply_issues(review, product, answer, verified_facts=facts))
     issues.extend(reusable_context_issues(review, answer))
     if defect := confirmed_issue(review, answer):
         issues.append(defect)

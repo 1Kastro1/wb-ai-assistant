@@ -79,7 +79,7 @@ def context_proof(review, answer):
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
-def context_current(review, answer, verdict, *, product=None):
+def context_current(review, answer, verdict, *, product=None, facts=None):
     # Invalidate an existing exact proof only for this known semantic reversal.
     # No global version bump or unrelated recheck flood.
     from .directional_review_guard import issues as directional_issues
@@ -97,7 +97,7 @@ def context_current(review, answer, verdict, *, product=None):
     from .quality_review_concern import issues as vague_quality_issues, scoped_review as vague_quality_review
     # Structural content is independently rechecked even for a historical
     # model pass; product-aware callers can additionally bind current card.
-    if (vague_quality_issues(review,answer,product) if product is not None else vague_quality_issues(review,answer)):return False
+    if (vague_quality_issues(review,answer,product,facts) if product is not None else vague_quality_issues(review,answer)):return False
     proof = verdict.get('review_context_proof')
     if not proof:
         return not vague_quality_review(review) and not needs_context_check(review)

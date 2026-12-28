@@ -467,7 +467,7 @@ def declared_stick_counts(reply):
     return {_count_value(match['count']) for match in re.finditer(prefix + _STICK_COUNT, value)}
 
 
-def semantic_reply_issues(review, product, reply):
+def semantic_reply_issues(review, product, reply, *, verified_facts=None):
     """Independent hard checks: a high courtesy score cannot hide a contradiction."""
     from .product_guidance import is_cleaner, positive_detail, untested_review
     from .review_context import buyer_message, review_details
@@ -489,7 +489,7 @@ def semantic_reply_issues(review, product, reply):
     from .partition_review_concern import issues as partition_issues
     issues.extend(partition_issues(review, reply))
     from .quality_review_concern import issues as vague_quality_issues
-    issues.extend(vague_quality_issues(review, reply, product))
+    issues.extend(vague_quality_issues(review, reply, product, verified_facts))
     if not matches_review_tone(review, reply, analysis):
         issues.append(NEGATIVE_RATING_MISMATCH if not message.strip() and review.rating>=4 and RATING_NEGATIVE.search(reply) else POSITIVE_MISMATCH)
     details = review_details(message)

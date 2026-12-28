@@ -212,12 +212,12 @@ def eligibility_reason(db, review, draft, schedule):
             return CONTENT_STALE if not question and enabled(schedule, review.marketplace) else 'Текст требует исправления перед отправкой.'
         if not question:
             from .reply_policy import semantic_reply_issues
-            if semantic_reply_issues(review, product, draft.text):
+            from .services import assess_reply, review_verified_facts
+            facts = review_verified_facts(db, review, product, rules)
+            if semantic_reply_issues(review, product, draft.text, verified_facts=facts):
                 from .review_autonomy import enabled, CONTENT_STALE
                 return CONTENT_STALE if enabled(schedule, review.marketplace) else 'Ответ не соответствует содержанию отзыва.'
-            from .services import assess_reply, review_verified_facts
             from .review_autonomy import delivery_issue, enabled, CONTENT_STALE
-            facts = review_verified_facts(db, review, product, rules)
             if not assess_reply(review, product, draft.text, facts)['passed']:
                 return CONTENT_STALE if enabled(schedule, review.marketplace) else 'Текст не прошёл актуальную оценку качества.'
             if issue := delivery_issue(review, product, draft, rules, facts, schedule):

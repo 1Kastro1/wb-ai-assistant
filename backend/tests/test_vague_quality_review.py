@@ -222,3 +222,99 @@ def test_legacy_context_proof_invalidated_only_for_vague_quality_and_current_sha
     other=review('Всё отлично',5);a='Здравствуйте! Спасибо за отзыв!'
     assert context_proof(other,a)==legacy(other,a)['review_context_proof']
     assert context_current(other,a,legacy(other,a))
+
+# Exact pre-existing owner-reviewed cleaner example: preserve its verified
+# application guidance, but never borrow instructions for another item/store.
+CLEANER_FACT={'text':'Способ применения: Нанесите средство на загрязнение. Через 30 секунд протрите влажной тканью.','source':'Карточка товара','verification_status':'VERIFIED'}
+CLEANER=SimpleNamespace(id='synthetic-cleaner',name='Очиститель универсальный Profoam 2000, сменный блок',category='Бытовая химия',brand='KANGAROO',facts=[CLEANER_FACT],part_number='synthetic-2000',marketplace='wb')
+
+def cleaner_review(text='Плохое качество',**values):
+    return review(text,1,product_id=CLEANER.id,wb_account_id='synthetic-store',**values)
+
+
+def test_legacy_owner_cleaner_guidance_precedes_direct_question_with_current_evidence():
+    from app.quality_review_concern import current_guidance
+    from app.review_context import context_current,context_proof
+    r=cleaner_review();facts=[CLEANER_FACT]
+    candidates=current_guidance(r,CLEANER,facts)
+    assert candidates and '30 секунд' in candidates[0] and 'тканью' in candidates[0]
+    assert safety.rule_reply(r,CLEANER,facts=facts)==candidates[0]
+    assert safety.safe_fallback_reply(r,CLEANER,facts=facts)==candidates[0]
+    assert services.assess_reply(r,CLEANER,candidates[0],facts)['passed']
+    generic=GOOD.replace('качество салфетки','качество товара')
+    assert not services.assess_reply(r,CLEANER,generic,facts)['passed']
+    proof={'checked':True,'passed':True,'review_context_proof':context_proof(r,candidates[0])}
+    assert context_current(r,candidates[0],proof,product=CLEANER,facts=facts)
+    changed=[{**CLEANER_FACT,'text':CLEANER_FACT['text'].replace('30 секунд','45 секунд')}]
+    assert not context_current(r,candidates[0],proof,product=CLEANER,facts=changed)
+    assert not services.assess_reply(r,CLEANER,candidates[0],changed)['passed']
+    new=current_guidance(r,CLEANER,changed)[0]
+    assert '45 секунд' in new and '30 секунд' not in new and services.assess_reply(r,CLEANER,new,changed)['passed']
+    assert not services.assess_reply(r,CLEANER,candidates[0]+' Позвоните нам.',facts)['passed']
+    assert not services.assess_reply(r,CLEANER,candidates[0].replace('30 секунд','90 секунд'),facts)['passed']
+
+@pytest.mark.parametrize('bad_facts',[[],[{**CLEANER_FACT,'verification_status':'WEB_UNVERIFIED'}],
+    [{**CLEANER_FACT,'product_id':'different-item'}],[{**CLEANER_FACT,'shared_from_product':'different-item'}],
+    [{**CLEANER_FACT,'store_id':'different-store'}],[{**CLEANER_FACT,'wb_account_id':'different-store'}],
+    [{**CLEANER_FACT,'marketplace':'ozon'}],[{**CLEANER_FACT,'manufacturer_article':'OTHER'}],
+    [{**CLEANER_FACT,'applicability_scope':'brand_category'}],[{**CLEANER_FACT,'source':'https://unverified.invalid/page'}]])
+def test_absent_stale_wrong_item_or_wrong_store_instruction_does_not_authorize_legacy_remedy(bad_facts):
+    from app.quality_review_concern import current_guidance
+    r=cleaner_review();old=current_guidance(r,CLEANER,[CLEANER_FACT])[0]
+    assert current_guidance(r,CLEANER,bad_facts)==[]
+    assert safety.rule_reply(r,CLEANER,facts=bad_facts) is None
+    direct=safety.safe_fallback_reply(r,CLEANER,facts=bad_facts)
+    assert 'что именно' in direct and '30 секунд' not in direct
+    assert not services.assess_reply(r,CLEANER,old,bad_facts)['passed']
+    assert services.assess_reply(r,CLEANER,direct,bad_facts)['passed']
+
+@pytest.mark.parametrize('name',['Держатель для очистителя','Салфетка для очистителя','Набор: очиститель Profoam 2000 и салфетка','Очиститель Profoam 2000, комплект держатель'])
+def test_verified_instruction_for_accessory_or_set_does_not_select_cleaner_recipe(name):
+    from app.quality_review_concern import current_guidance
+    r=cleaner_review();p=SimpleNamespace(**{**vars(CLEANER),'name':name})
+    assert current_guidance(r,p,[CLEANER_FACT])==[]
+    assert safety.rule_reply(r,p,facts=[CLEANER_FACT]) is None
+
+
+def test_manufacturer_fact_requires_existing_trusted_domain_and_exact_product():
+    from app.quality_review_concern import current_guidance
+    f={**CLEANER_FACT,'kind':'instruction','source_type':'manufacturer','source':'https://manufacturer.invalid/recipe','manufacturer_article':'synthetic-2000'}
+    with db.Session() as s:
+        p=db.Product(id=CLEANER.id,name=CLEANER.name,brand=CLEANER.brand,category=CLEANER.category,part_number=CLEANER.part_number,facts=[f]);s.add(p);s.flush()
+        r=db.Review(id='synthetic-cleaner-review',wb_review_id='synthetic-remote',product_id=p.id,text='Плохое качество',rating=1,marketplace='wb',risk='NORMAL');s.add(r);s.commit()
+        assert services.review_verified_facts(s,r,p)==[]
+        assert current_guidance(r,p,services.review_verified_facts(s,r,p))==[]
+        db.set_setting(s,'official_domain:'+p.id,'manufacturer.invalid');s.commit()
+        trusted=services.review_verified_facts(s,r,p)
+        candidates=current_guidance(r,p,trusted);assert candidates and '30 секунд' in candidates[0]
+        # Pure product-only guard cannot infer authorization of an arbitrary URL.
+        assert current_guidance(r,p)==[]
+        assert services.assess_reply(r,p,candidates[0],trusted)['passed']
+        db.set_setting(s,'official_domain:'+p.id,'other.invalid');s.commit()
+        assert not services.assess_reply(r,p,candidates[0],services.review_verified_facts(s,r,p))['passed']
+
+
+def test_owner_prepare_existing_cleaner_rule_never_promoted_to_raw_model_origin(client,scenario,monkeypatch):
+    from app import main
+    cfg,calls=scenario
+    async def no_background():return None
+    monkeypatch.setattr(main,'run_job_queue',no_background)
+    with db.Session() as s:
+        owner=s.scalar(select(db.User).where(db.User.role=='owner',db.User.id!=OWNER));actor=owner.id
+        db.set_setting(s,'active_store:'+actor,STORE)
+        r=s.get(db.Review,RID);r.rating=1;r.text='Плохое качество';r.sections=review_sections({'text':r.text,'pros':'','cons':''},'wb')
+        p=s.get(db.Product,r.product_id);p.name=CLEANER.name;p.category=CLEANER.category;p.brand=CLEANER.brand;p.facts=[CLEANER_FACT]
+        s.commit()
+    preview=client.get('/settings/live-canary/preview');assert preview.status_code==200 and preview.json()['state']=='prepare_candidate'
+    assert client.post('/settings/live-canary/prepare',json=preview.json()['prepare']).status_code==200
+    with db.Session() as s:
+        claim=pending.state(s)['claim'];job=s.get(db.Job,claim['job_id']);job.status='running';s.commit()
+        token=batch_context.set({'job_id':job.id,'requested_by':actor,'interactive':True})
+        try:asyncio.run(services.generate_draft(s,RID))
+        finally:batch_context.reset(token)
+        r=s.get(db.Review,RID);d=s.scalar(select(db.Draft).where(db.Draft.review_id==RID))
+        assert '30 секунд' in d.text and 'тканью' in d.text and d.quality['timing']['route']=='rules'
+        assert not pending.origin(s,d,r,cfg) and pending.MARKER not in d.quality and gate.SOURCE not in d.quality
+        assert s.query(db.Action).count()==0 and s.query(db.Publication).count()==0
+    assert calls.count('candidate')==0
+    assert client.get('/settings/live-canary/preview').json()['state']=='preparation_failed'

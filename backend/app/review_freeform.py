@@ -55,8 +55,12 @@ def writing_facets(review,product,facts,facets):
     # new positive assertions of relevance/clarification to closed, whole-
     # message lid-direction or owner-approved vague-quality grammars.
     from .review_context import buyer_message
-    from .quality_review_concern import scoped_review as vague_quality_review
+    from .quality_review_concern import scoped_review as vague_quality_review, current_guidance
     if vague_quality_review(review):
+        approved=current_guidance(review,product,facts)
+        if approved:
+            result['owner_verified_quality_guidance']=approved[0]
+            return result
         # Only the reported general dissatisfaction is known, not a defect
         # or related usage instruction. The whole original rules/facts stay.
         result['vague_quality_clarification'] = ('Признай недовольство качеством и прямо спроси, что именно не понравилось. '

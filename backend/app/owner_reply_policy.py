@@ -361,7 +361,7 @@ async def enforce_owner_rules(reply, review, product, rules, facts, assess, *, p
         cached = None if force_full_rule_model else cached_verdict(key)
         if cached:
             value, verdict = cached
-            if ((not check_only or value == reply) and (not verify_context or context_current(review, value, verdict, product=product))
+            if ((not check_only or value == reply) and (not verify_context or context_current(review, value, verdict, product=product, facts=facts))
                     and validate_reply(mask_vin(value)) == value and not local_issues(value, rules, review)
                     and assess(value)['passed']):
                 verdict.update(cache_hit=True, verification_method='exact_input_cache',

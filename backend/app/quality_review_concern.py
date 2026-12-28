@@ -1,7 +1,7 @@
 """Closed vague-quality complaint grammar; not a defect diagnosis or a proof."""
 import re
 
-CONTEXT_VERSION = 'vague-quality-owner-direct-v3'
+CONTEXT_VERSION = 'vague-quality-owner-guidance-v4'
 _CONTEXT_ONLY = object()
 
 # Match the entire assertion, never a keyword hidden in praise, a question,
@@ -105,9 +105,94 @@ def exact_cloth_reference(review, product):
             and normalized(getattr(product,'name',''))=='автомобильная салфетка из микрофибры для полировки')
 
 
-def issues(review, answer, product=_CONTEXT_ONLY):
+# Pre-existing owner-reviewed cleaner examples treat these exact legacy
+# expressions as a request for the product's verified usage guidance. Do not
+# turn arbitrary quality shorthand into a diagnosis or introduce new recipes.
+def legacy_cleaner_observation(review):
+    from .review_context import buyer_message
+    return scoped_review(review) and normalized(buyer_message(review)).rstrip('.!…').strip() in ('плохое качество','качество плохое')
+
+
+def trusted_guidance_context(db,review,product,rules):
+    # Avoid acquiring extra product evidence for unrelated review types.
+    if product is None or not legacy_cleaner_observation(review):return None
+    from .services import review_verified_facts
+    return review_verified_facts(db,review,product,rules)
+
+
+def current_guidance(review, product, facts=None):
+    """Existing deterministic remedy, only from the linked item's current verified facts.
+
+    Callers with database-approved facts pass those explicitly. A pure content
+    caller may only use verified card facts (never trust an arbitrary URL).
+    """
+    if not legacy_cleaner_observation(review):return []
+    from .product_guidance import is_cleaner,product_usage_reply,usage_excerpt
+    item_id=getattr(product,'id',None)
+    title=normalized(getattr(product,'name',''))
+    market=getattr(review,'marketplace','')
+    # A named cleaner head, not an accessory mentioning a cleaner or an
+    # ambiguous set. Preserve the existing reviewed cleaner guidance only.
+    head=r'(?:(?:универсальный|пенный|концентрированный|автомобильный|жидкий|активный|специальный|эко)\s+){0,3}(?:очиститель|средство\s+для\s+(?:мытья|очистки|чистки|кухни)|моющее\s+средство|чистящее\s+средство|антижир|жироудалитель|пятновыводитель|полироль|воск\s+автомобильный)\b'
+    if (not isinstance(item_id,str) or not item_id or item_id!=getattr(review,'product_id',None)
+            or getattr(product,'marketplace',None) not in (None,'',market)
+            or not is_cleaner(product) or not re.match(head,title)
+            or re.search(r'\b(?:набор|комплект|держатель|насадка|салфетка)\b',title)):return []
+    if facts is None:
+        facts=[f for f in (getattr(product,'facts',None) or []) if isinstance(f,dict)
+            and f.get('verification_status')=='VERIFIED' and (f.get('source')=='Карточка товара' or str(f.get('source','')).startswith('Карточка WB:'))]
+    # Never carry an instruction from a different product/store or an
+    # untrusted general category. An explicitly supplied manufacturer/supplier
+    # record is from the existing trusted-facts pipeline, not new web research.
+    store=getattr(review,'wb_account_id',None)
+    article=normalized(getattr(product,'part_number',''))
+    def applicable(f):
+        if not isinstance(f,dict) or f.get('verification_status')!='VERIFIED' or f.get('applicability_scope')=='brand_category':return False
+        if any(f.get(k) not in (None,'',item_id) for k in ('product_id','shared_from_product')):return False
+        if any(f.get(k) not in (None,'',store) for k in ('store_id','wb_account_id','account_id')):return False
+        if f.get('marketplace') not in (None,'',market):return False
+        if f.get('manufacturer_article') and normalized(str(f['manufacturer_article']))!=article:return False
+        source=str(f.get('source',''))
+        return source=='Карточка товара' or source.startswith('Карточка WB:') or (f.get('kind')=='instruction' and f.get('source_type') in ('manufacturer','supplier'))
+    facts=[f for f in facts or [] if applicable(f)]
+    if not usage_excerpt(facts):return []
+    return list(dict.fromkeys(value for i in range(3) if (value:=product_usage_reply(review,product,facts,i))))
+
+
+def body_without_signature(answer):
+    # The independent owner rule checker still requires the exact applicable
+    # signature. The content comparison strips only the known closing shape.
+    raw=' '.join((answer or '').split())
+    parts=clauses(answer)
+    if parts and _SIGNATURE.fullmatch(parts[-1]):
+        raw=re.sub(r'\s+с уважением[, ]+[^.!?]+[.!?]?\s*$','',raw,flags=re.I)
+    return normalized(raw)
+
+
+_GUIDANCE_INTRO = r'здравствуйте! (?:спасибо за отзыв|благодарим за обратную связь|спасибо, что поделились впечатлением)\. извините, что качество средства вас разочаровало\. рекомендуем соблюдать способ применения и время выдержки, указанные производителем: '
+_GUIDANCE_END = r' если результат после применения по инструкции вас не устроит, уточните, пожалуйста, поверхность и загрязнение, с которыми не удалось справиться\.'
+_GUIDANCE_SHAPE = re.compile(_GUIDANCE_INTRO+r'[^!?]{1,2000}\.'+_GUIDANCE_END)
+_GUIDANCE_UNRELATED = re.compile(r'\b(?:поддерж\w*|продавц\w*|чат\w*|комплект\w*|пересорт\w*|заказ\w*|позвон\w*|пиши\w*|напиш\w*|гарантир\w*|компенсац\w*)\b',re.I)
+
+
+def guidance_shape(review, answer):
+    """Pure context-only recognition; never grants facts/product approval."""
+    text=body_without_signature(answer)
+    return bool(legacy_cleaner_observation(review) and _GUIDANCE_SHAPE.fullmatch(text) and not _GUIDANCE_UNRELATED.search(text))
+
+
+def issues(review, answer, product=_CONTEXT_ONLY, facts=None):
     if not scoped_review(review):return []
     text=normalized(answer)
+    # Shape-only callers do not have product facts and cannot attest guidance;
+    # every product-aware content check still requires the exact recomputed
+    # existing remedy. The direct clarification remains mandatory otherwise.
+    if guidance_shape(review,answer):
+        if product is _CONTEXT_ONLY:return []
+        if body_without_signature(answer) in [body_without_signature(value) for value in current_guidance(review,product,facts)]:return []
+        return ['инструкция не подтверждена актуальными сведениями именно этого товара']
+    if product is not _CONTEXT_ONLY and current_guidance(review,product,facts):
+        return ['использовать актуальную подтверждённую инструкцию этого товара по ранее согласованной жалобе на качество']
     result=[]
     if _UNRELATED.search(text):
         result.append('не подменять общее замечание о качестве проверкой заказа, комплектности, другими неподтверждёнными действиями или обещаниями')
