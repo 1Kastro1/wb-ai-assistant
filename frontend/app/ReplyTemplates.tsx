@@ -2,6 +2,7 @@
 
 import {useEffect,useState} from 'react';
 import {api} from './client';
+import ClearableSearch from './ClearableSearch';
 import SimilarityAudit from './SimilarityAudit';
 
 const markets: Record<string,string> = {wb:'Wildberries',ozon:'Ozon',yandex:'Яндекс Маркет'};
@@ -155,7 +156,7 @@ export default function ReplyTemplates(){
   <SimilarityAudit kind="templates"/>
   {creating&&<NewTemplate onCancel={()=>setCreating(false)} onSaved={()=>{setCreating(false);clearFilters();setFeedback('Шаблон добавлен.');setReload(value=>value+1)}}/>}
   <form className="card library-template-filters" onSubmit={event=>{event.preventDefault();setFeedback('');setSearch(input.trim());setOffset(0);setReload(value=>value+1)}}>
-   <label>Ответ или тема отзыва<input type="search" disabled={editor!==null} value={input} maxLength={120} onChange={event=>setInput(event.target.value)} placeholder="Например, слабый аромат"/></label>
+   <div className="template-search-field"><label htmlFor="reply-template-search">Ответ или тема отзыва</label><ClearableSearch id="reply-template-search" disabled={editor!==null} value={input} maxLength={120} onChange={setInput} onClear={()=>{setSearch('');setOffset(0);setFeedback('')}} placeholder="Например, слабый аромат"/></div>
    <label>Маркетплейс<select disabled={editor!==null} value={market} onChange={event=>{setFeedback('');setMarket(event.target.value);setTopic('');setOffset(0)}}><option value="">Все площадки</option>{Object.entries(markets).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
    <label>Бренд<select disabled={editor!==null} value={brand} onChange={event=>{setFeedback('');setBrand(event.target.value);setTopic('');setOffset(0)}}><option value="">Все бренды</option>{result?.filters?.brands.map(value=><option key={value}>{value}</option>)}</select></label>
    <label>Категория отзыва<select disabled={editor!==null} value={category} onChange={event=>{setFeedback('');setCategory(event.target.value);setTopic('');setOffset(0)}}><option value="">Все категории</option>{result?.filters?.categories.map(value=><option key={value}>{value}</option>)}</select></label>
