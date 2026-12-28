@@ -65,7 +65,7 @@ def test_current_backup_excludes_enrollment_secrets_and_restore_keeps_local_requ
     encrypted.write_bytes(exported.content);_decrypt_portable(encrypted,decrypted,PASSWORD)
     _check_backup_database(decrypted)
     with sqlite3.connect(decrypted) as check:
-        assert check.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0024'
+        assert check.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0025'
         assert check.execute('SELECT count(*) FROM generation_claims').fetchone()[0]==0
         assert check.execute('SELECT count(*) FROM generation_outcomes').fetchone()[0]==1
         for table in ('users','sessions','registration_requests','team_invites'):
@@ -210,3 +210,27 @@ def test_portable_restore_requires_fresh_editorial_opt_in(client,seeded,tmp_path
         assert setting(db,'unrelated_test_marker')=={'retained':True}
         assert setting(db,'ozon-candidate-provenance-v1')=={'state':'restore_blocked','receipts':['a'*64,'b'*64]}
         assert db.scalar(select(func.count()).select_from(Review))==4
+
+
+def test_scoped_model_certificate_history_restored_but_not_reusable(client,seeded):
+    from app.db import VerifiedReplyText,VerifiedReplyContext
+    from app.scoped_template_proof import KIND
+    from app.maintenance import backup,restore
+    from app.config import DATA
+    from app.template_integrity import archived
+    with Session() as db:
+        db.add(VerifiedReplyText(id='synthetic-cert-text',text='Synthetic source content'))
+        db.flush()
+        db.add(VerifiedReplyContext(id='synthetic-cert',template_id='synthetic-cert-text',
+            kind=KIND, context_key='synthetic-key',verdict={'passed':True,'checked':True},
+            source_review_id='r1',source_marketplace='wb'))
+        db.commit()
+    name=backup()
+    restore(name)
+    with Session() as db:
+        row=db.get(VerifiedReplyContext,'synthetic-cert')
+        assert row and row.verdict['passed'] is True and archived(row.verdict)
+    # The input backup itself has not been edited or retroactively revoked.
+    with sqlite3.connect(DATA/'backups'/name) as original:
+        raw=original.execute("SELECT verdict FROM verified_reply_contexts WHERE id='synthetic-cert'").fetchone()[0]
+        assert 'library_quarantine' not in raw
