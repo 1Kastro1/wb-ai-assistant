@@ -38,9 +38,10 @@ def current_reply(db,review,draft):
     if verdict.get('checked') is not True or verdict.get('passed') is not True or verdict.get('technical_error'):
         return False
     product=db.get(Product,review.product_id);rules=matching_owner_rules(db,product)
+    facts=review_verified_facts(db,review,product,rules)
     return (saved_rule_quality(draft.text,rules,verdict,review=review)['passed'] and
-        not local_issues(draft.text,rules,review) and not semantic_reply_issues(review,product,draft.text) and
-        assess_reply(review,product,draft.text,review_verified_facts(db,review,product,rules))['passed'])
+        not local_issues(draft.text,rules,review) and not semantic_reply_issues(review,product,draft.text,verified_facts=facts) and
+        assess_reply(review,product,draft.text,facts)['passed'])
 
 
 def enqueue_all(db, actor_id):

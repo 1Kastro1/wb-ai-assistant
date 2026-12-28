@@ -52,9 +52,21 @@ def writing_facets(review,product,facts,facets):
     result=dict(facets or {})
     # The existing experimental handle/generic matcher is not sufficiently
     # closed to transport into an ordinary writer as a factual hint. Limit
-    # the new positive assertion of relevance/clarification to the current
-    # independently reviewed, whole-message lid direction grammar.
+    # new positive assertions of relevance/clarification to closed, whole-
+    # message lid-direction or owner-approved vague-quality grammars.
     from .review_context import buyer_message
+    from .quality_review_concern import scoped_review as vague_quality_review, current_guidance
+    if vague_quality_review(review):
+        approved=current_guidance(review,product,facts)
+        if approved:
+            result['owner_verified_quality_guidance']=approved[0]
+            return result
+        # Only the reported general dissatisfaction is known, not a defect
+        # or related usage instruction. The whole original rules/facts stay.
+        result['vague_quality_clarification'] = ('Признай недовольство качеством и прямо спроси, что именно не понравилось. '
+            'Не предлагай связаться с продавцом или поддержкой, не направляй в чат; '
+            'не добавляй проверку заказа, комплектности, причину или инструкцию без описанной проблемы.')
+        return result
     if not buyer_lid_directions(buyer_message(review)):
         return result
     relevant=relevant_instruction_records(review,product,facts)
