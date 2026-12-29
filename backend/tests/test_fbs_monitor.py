@@ -1,0 +1,228 @@
+from datetime import datetime,timezone,timedelta
+from unittest.mock import AsyncMock
+import pytest
+import asyncio
+from app import fbs_monitor as m
+
+def test_read_only_fbs_coverage():
+    now=datetime(2026,12,29,tzinfo=timezone.utc)
+    def row(id, allowed=True,cargo=1):
+        return dict(id=id,deliveryType='fbs',isPickupPointShipmentAllowed=allowed,
+                    cargoType=cargo,createdAt=(now-timedelta(hours=21)).isoformat(),
+                    address={'fullAddress':'private'},comment='private')
+    orders=[row(1,False),row(2,None),row(3),row(4),row(5,cargo=2),row(6),row(7,cargo=3)]
+    statuses=[dict(id=i,supplierStatus='complete' if i==3 else 'new',
+                   wbStatus='sold' if i==4 else 'waiting') for i in [1,2,3,4,5,7]]
+    request=AsyncMock(side_effect=[{'orders':orders,'next':0},{'orders':[]},
+                                   {'orders':statuses},{'orders':[{'orderID':3,'supplyID':'WB-test'}]}])
+    r=asyncio.run(m.collect('test',current=now,request=request))
+    assert r['pvz_denied']==1 and r['pvz_unknown']==1 and r['redispatch']==1
+    assert r['awaiting_acceptance']==1 and r['age_warning']==4
+    assert r['status_unknown']==1 and r['time_unknown']==1
+    assert 5 in r['order_ids']['time_unknown'] and 7 in r['order_ids']['age_warning']
+    assert 'private' not in str(r)
+    assert [c.args for c in request.await_args_list]==[('wb','fbs_orders'),('wb','fbs_new'),('wb','fbs_status'),('wb','fbs_reshipment')]
+
+def test_bad_cursor_and_api_failure_not_empty_success():
+    row={'id':1,'deliveryType':'fbs'}
+    with pytest.raises(ValueError):
+        asyncio.run(m.collect('test',current=datetime.now(timezone.utc),request=AsyncMock(side_effect=[{'orders':[row],'next':7},{'orders':[row],'next':7}])))
+    with pytest.raises(RuntimeError):
+        asyncio.run(m.collect('test',current=datetime.now(timezone.utc),request=AsyncMock(side_effect=RuntimeError('test'))))
+
+def test_allowlisted_operations():
+    from app.security import guard
+    for name in ('fbs_orders','fbs_new','fbs_reshipment','fbs_status'):
+        method,url=guard.validate('wb',name)
+        assert method=='GET' or name=='fbs_status' and method=='POST'
+        assert url.startswith('https://marketplace-api.wildberries.ru/api/v3/')
+        with pytest.raises(ValueError):guard.validate('wb',name,url='https://invalid.example')
+
+def test_per_store_opt_in_and_owner_only_notification(client):
+    from app.db import Session, StoreProfile,Account,User
+    from app.security import encrypt_secret
+    from app import notification_center as center
+    with Session() as db:
+        db.add(StoreProfile(id='fbs1',name='WB1',provider='wb'))
+        db.add(StoreProfile(id='fbs2',name='WB2',provider='wb'))
+        db.add(StoreProfile(id='fbs3',name='Ozon',provider='ozon'))
+        for sid in ('fbs1','fbs2','fbs3'):
+            db.add(Account(id=sid,encrypted_token=encrypt_secret('test-only')))
+        db.add(User(id='fbs-member',username='fbs-member',display_name='Member',password_hash='unused',role='member',enabled=True))
+        db.commit()
+        assert m.plan(db,10000)==[]
+        m.set_enabled(db,'fbs1','owner',True)
+        m.set_enabled(db,'fbs3','owner',True)
+        db.commit()
+        assert [x[1] for x in m.plan(db,10000)]==['fbs1']
+        center.report_incident(db,m.NOTICE,'Контроль FBS','Test','warning','fbs1','owner')
+        # Even accidental severity escalation cannot dispatch a Telegram.
+        center.report_incident(db,m.NOTICE,'Контроль FBS','Test','error','fbs1','owner')
+        db.commit()
+        assert center.pending_telegram(db)==[]
+        assert not any(n['kind'].endswith(m.NOTICE) for n in center.snapshot(db,'fbs-member')['items'])
+        assert any(n['kind'].endswith(m.NOTICE) for n in center.snapshot(db,'owner')['items'])
+        m.set_enabled(db,'fbs1','owner',False)
+        db.commit()
+        assert m.plan(db,10000)==[]
+        assert not any(n['kind'].endswith(m.NOTICE) for n in center.snapshot(db,'owner')['items'])
+
+def test_tick_failure_and_token_change_are_not_success(client, monkeypatch):
+    from app.db import Session, StoreProfile,Account
+    from app.security import encrypt_secret
+    with Session() as db:
+        db.add(StoreProfile(id='fbs1',name='WB1',provider='wb'))
+        db.add(Account(id='fbs1',encrypted_token=encrypt_secret('test-only')))
+        db.commit()
+        m.set_enabled(db,'fbs1','owner',True);db.commit()
+    async def unavailable(*a,**kw):raise ValueError('wb: HTTP 403. test')
+    monkeypatch.setattr(m,'collect',unavailable)
+    asyncio.run(m.tick())
+    with Session() as db:
+        cfg=m.state(db,'fbs1');assert cfg['status']=='token_or_scope'
+        assert 'snapshot' not in cfg
+        assert m.plan(db,cfg['last_attempt']+1)==[]
+        m.set_enabled(db,'fbs1','owner',True);db.commit()
+    async def changed(*a,**kw):
+        with Session() as db:
+            db.get(Account,'fbs1').encrypted_token=encrypt_secret('replacement')
+            db.commit()
+        return {'orders':0,'checked_at':'2026-12-29'}
+    monkeypatch.setattr(m,'collect',changed);asyncio.run(m.tick())
+    with Session() as db:
+        cfg=m.state(db,'fbs1');assert 'snapshot' not in cfg
+
+
+def test_status_missing_and_pagination_unknown():
+    now=datetime(2026,12,29,tzinfo=timezone.utc)
+    r=asyncio.run(m.collect('test',current=now,request=AsyncMock(side_effect=[
+        {'orders':[{'id':1,'deliveryType':'fbs'}],'next':99},
+        {'orders':[{'id':2,'deliveryType':'fbs'}],'next':0},{'orders':[]},
+        {'orders':[{'id':1,'supplierStatus':'new','wbStatus':'waiting'}]},
+        {'orders':[]}])) )
+    assert r['orders']==2 and r['status_unknown']==1 and r['time_unknown']==1
+    assert r['pvz_unknown']==1 and r['order_ids']['status_unknown']==[2]
+
+def test_success_public_state_binding_and_rate_limited_snapshot(client,monkeypatch):
+    from app.db import Session,StoreProfile,Account
+    from app.security import encrypt_secret
+    with Session() as db:
+        db.add(StoreProfile(id='fbs1',name='WB1',provider='wb'))
+        db.add(Account(id='fbs1',encrypted_token=encrypt_secret('test-only')))
+        db.commit()
+        m.set_enabled(db,'fbs1','owner',True);db.commit()
+    async def collected(*a,**kw):
+        return {'orders':0,'checked_at':'2026-12-29','redispatch':0,'pvz_denied':0,'awaiting_acceptance':0,'age_warning':0,'status_unknown':0,'pvz_unknown':0,'time_unknown':0}
+    monkeypatch.setattr(m,'collect',collected);asyncio.run(m.tick())
+    with Session() as db:
+        assert m.public_state(db,'fbs1')['snapshot']['orders']==0
+        cfg=m.state(db,'fbs1');cfg['last_attempt']=0
+        m.set_setting(db,m.key('fbs1'),cfg);db.commit()
+    async def limited(*a,**kw):raise ValueError('wb: HTTP 429. test')
+    monkeypatch.setattr(m,'collect',limited);asyncio.run(m.tick())
+    with Session() as db:
+        visible=m.public_state(db,'fbs1')
+        assert set(visible)=={'enabled','status','snapshot'} and visible['status']=='rate_limit'
+        db.get(Account,'fbs1').encrypted_token=encrypt_secret('replacement')
+        db.commit()
+        assert 'snapshot' not in m.public_state(db,'fbs1')
+
+def test_no_overlapping_poll_and_pause_during_inflight(client,monkeypatch):
+    from app.db import Session,StoreProfile,Account
+    from app.security import encrypt_secret
+    with Session() as db:
+        db.add(StoreProfile(id='fbs1',name='WB1',provider='wb'))
+        db.add(Account(id='fbs1',encrypted_token=encrypt_secret('test-only')))
+        db.commit()
+        m.set_enabled(db,'fbs1','owner',True);db.commit()
+    async def simulate():
+        entered=asyncio.Event();released=asyncio.Event();calls=[]
+        async def collect(token,**kw):
+            calls.append(token);entered.set();await released.wait()
+            return {'orders':0}
+        monkeypatch.setattr(m,'collect',collect)
+        task=asyncio.create_task(m.tick());await entered.wait()
+        await m.tick()
+        assert calls==['test-only']
+        with Session() as db:
+            m.set_enabled(db,'fbs1','owner',False);db.commit()
+        released.set();await task
+        with Session() as db:
+            assert m.public_state(db,'fbs1')=={'enabled':False}
+    asyncio.run(simulate())
+
+def test_owner_route_authorization_and_store(client,monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.db import Session,StoreProfile,Account,User
+    from app.security import encrypt_secret
+    from argon2 import PasswordHasher
+    with Session() as db:
+        db.add(StoreProfile(id='fbs1',name='WB1',provider='wb'))
+        db.add(StoreProfile(id='fbs2',name='Ozon',provider='ozon'))
+        db.add(Account(id='fbs1',encrypted_token=encrypt_secret('test-only')))
+        db.add(User(id='fbs-member',username='fbs-member',display_name='Member',password_hash=PasswordHasher().hash('member-pass-12345'),role='member',enabled=True,must_change_password=False,store_ids=['fbs1']))
+        db.commit()
+    assert client.get('/fbs-monitor/fbs1').status_code==409
+    assert client.post('/stores/fbs1/activate').status_code==200
+    assert client.get('/fbs-monitor/fbs1').json()=={}
+    assert client.patch('/fbs-monitor/fbs1',json={'enabled':True}).json()=={'enabled':True}
+    assert client.get('/fbs-monitor/fbs2').status_code==404
+    assert client.get('/fbs-monitor/missing').status_code==404
+    with TestClient(app,headers={'Origin':'http://127.0.0.1:3000'}) as member:
+        login=member.post('/auth/login',json={'username':'fbs-member','password':'member-pass-12345'})
+        assert login.status_code==200
+        member.headers['X-CSRF-Token']=login.json()['csrf']
+        assert member.get('/fbs-monitor/fbs1').status_code==403
+        assert member.patch('/fbs-monitor/fbs1',json={'enabled':False}).status_code==403
+    assert client.get('/fbs-monitor/fbs1').json()=={'enabled':True}
+
+def test_pacing_conflicts_and_exact_redacted_repeats():
+    now=datetime(2026,12,29,tzinfo=timezone.utc)
+    age=(now-timedelta(hours=21)).isoformat()
+    def row(id, allowed=True, **extra):return dict(id=id,cargoType=1,createdAt=age,isPickupPointShipmentAllowed=allowed,**extra)
+    a=row(1,False);b=row(2,False);c=row(3,False);d=row(4,False)
+    status=lambda id,s='new':dict(id=id,supplierStatus=s,wbStatus='waiting')
+    replies=[{'orders':[a,b,c,d],'next':7},
+             {'orders':[row(1,True),row(2,False,comment='private')],'next':0},
+             {'orders':[row(4,True)]},
+             {'orders':[status(1),status(2),status(2),status(3),status(3,'complete'),status(4)]},
+             {'orders':[]}]
+    t=[0.0];starts=[]
+    async def req(*a,**kw):
+        starts.append(t[0]);return replies.pop(0)
+    async def sleep(n):t[0]+=n
+    result=asyncio.run(m.collect('test',current=now,request=req,monotonic=lambda:t[0],sleep=sleep))
+    assert min(y-x for x,y in zip(starts,starts[1:]))>=.19999
+    assert result['coverage_partial'] and result['order_ids']['status_unknown']==[1,3,4]
+    assert result['order_ids']['pvz_denied']==[2] and result['order_ids']['age_warning']==[2]
+
+def test_reconnect_resolves_old_warning(client):
+    from app.db import Session,StoreProfile,Account
+    from app.security import encrypt_secret
+    from app import notification_center as center
+    with Session() as db:
+        db.add(StoreProfile(id='fbs1',name='WB1',provider='wb'))
+        db.add(Account(id='fbs1',encrypted_token=encrypt_secret('test-only')))
+        db.commit()
+        m.set_enabled(db,'fbs1','owner',True)
+        cfg=m.state(db,'fbs1');cfg.update(snapshot={'orders':2},snapshot_binding=m.fingerprint(db.get(Account,'fbs1').encrypted_token))
+        m.set_setting(db,m.key('fbs1'),cfg)
+        center.report_incident(db,m.NOTICE,'Контроль FBS','Old data','warning','fbs1','owner')
+        db.commit()
+    assert client.post('/stores/fbs1/connection',json={'token':'replacement-token','client_id':'','business_id':''}).status_code==200
+    with Session() as db:
+        assert m.public_state(db,'fbs1')=={'enabled':True,'status':'unavailable'}
+        assert not any(n['kind'].endswith(m.NOTICE) for n in center.snapshot(db,'owner')['items'])
+
+def test_no_guard_retry_burst_for_fbs_429(client,monkeypatch):
+    import httpx
+    from app.security import guard
+    hits=[]
+    async def respond(request):
+        hits.append((request.method,request.url.path))
+        return httpx.Response(429,headers={'Retry-After':'60'})
+    monkeypatch.setattr(guard,'transport',httpx.MockTransport(respond))
+    with pytest.raises(ValueError,match=r'HTTP 429'):
+        asyncio.run(guard.request('wb','fbs_new',token='test-only'))
+    assert hits==[('GET','/api/v3/orders/new')]

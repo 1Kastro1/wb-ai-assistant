@@ -15,7 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from .db import Notification, now, setting
+from .db import Notification, User, now, setting
 
 ACTIVE = 'incident:'
 RESOLVED = 'resolved:'
@@ -241,7 +241,9 @@ def observe_runtime(db, state, previous=None):
 
 
 def visible_to(user_id):
-    return or_(Notification.user_id == '', Notification.user_id == user_id)
+    fbs_kind = Notification.kind.in_((ACTIVE+'fbs_monitor',RESOLVED+'fbs_monitor'))
+    is_owner = select(User.id).where(User.id==user_id,User.role=='owner',User.enabled==True).exists()
+    return or_(Notification.user_id == '', Notification.user_id == user_id) & or_(~fbs_kind, is_owner)
 
 
 def active_items(db, user_id, *, current=None):
@@ -282,7 +284,7 @@ def pending_telegram(db):
     # Old negative-review alerts and historical failures must never be
     # replayed on deployment. Only new, unresolved critical incidents qualify.
     return [dict(row) for row in db.execute(select(Notification.__table__).where(Notification.kind.like(ACTIVE + '%'),
-        Notification.severity == 'error', Notification.telegram_sent == False)
+        Notification.severity == 'error', Notification.telegram_sent == False, Notification.kind != ACTIVE+'fbs_monitor')
         .order_by(Notification.created_at, Notification.id).limit(10)).mappings()]
 
 

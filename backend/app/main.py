@@ -121,14 +121,19 @@ async def lifespan(app):
         if schedule != previous:
             set_setting(db,'automation_schedule',schedule)
         db.commit()
+    from . import fbs_monitor, dimension_monitor
+    fbs_task = asyncio.create_task(fbs_monitor.loop())
+    dimension_task = asyncio.create_task(dimension_monitor.loop())
     scheduler_task = asyncio.create_task(scheduler_loop())
     queue_task = asyncio.create_task(run_job_queue())
     try:
         yield
     finally:
+        dimension_task.cancel()
+        fbs_task.cancel()
         scheduler_task.cancel()
         queue_task.cancel()
-        await asyncio.gather(scheduler_task, queue_task, return_exceptions=True)
+        await asyncio.gather(dimension_task, fbs_task, scheduler_task, queue_task, return_exceptions=True)
 
 
 app = FastAPI(title='Ассистент маркетплейсов', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -1031,6 +1036,10 @@ def token(body: Token, auth: OWNER, db: DB):
     # Re-saving a rotated or restored token must not be blocked by data that already
     # belongs to this explicit store profile. This also prevents the shared team
     # connection from appearing to "fall off" after the first synchronization.
+    from .fbs_monitor import invalidate_connection
+    invalidate_connection(db,active)
+    from .dimension_monitor import invalidate_connection as invalidate_dimensions
+    invalidate_dimensions(db,active)
     db.merge(Account(id=active, encrypted_token=encrypt_secret(body.token)))
     db.commit()
     return {'token': 'ENCRYPTED'}
@@ -1067,6 +1076,67 @@ def add_notification(db, kind, title, message, severity='info', store_id='', use
     item = Notification(id=str(uuid4()), kind=kind, title=title[:200], message=message[:2000], severity=severity, store_id=store_id, user_id=user_id)
     db.add(item)
     return item
+
+
+@app.get('/fbs-monitor/{store_id}')
+def fbs_monitor_status(store_id: str, auth: OWNER, db: DB):
+    from . import fbs_monitor
+    store = db.get(StoreProfile, store_id)
+    if not store or store.provider != 'wb':
+        raise HTTPException(404, 'Магазин WB не найден')
+    if active_store(db,auth)!=store_id:
+        raise HTTPException(409, 'Выбранный магазин изменился. Откройте контроль заново')
+    return fbs_monitor.public_state(db, store_id)
+
+
+class FbsMonitorSettings(Payload):
+    enabled: bool
+
+
+@app.patch('/fbs-monitor/{store_id}')
+def fbs_monitor_configure(store_id: str, body: FbsMonitorSettings, auth: OWNER, db: DB):
+    from . import fbs_monitor
+    store = db.get(StoreProfile, store_id)
+    if not store or store.provider != 'wb':
+        raise HTTPException(404, 'Магазин WB не найден')
+    if active_store(db,auth)!=store_id:
+        raise HTTPException(409, 'Выбранный магазин изменился. Откройте контроль заново')
+    if body.enabled and not db.get(Account,store_id):
+        raise HTTPException(400, 'Подключите токен WB с категорией Маркетплейс')
+    fbs_monitor.set_enabled(db,store_id,auth['user_id'],body.enabled)
+    db.commit()
+    return {'enabled':body.enabled}
+
+
+def dimension_monitor_store(db,auth,store_id):
+    store=db.get(StoreProfile,store_id)
+    if not store or store.provider!='wb':
+        raise HTTPException(404,'Магазин WB не найден')
+    if active_store(db,auth)!=store_id:
+        raise HTTPException(409,'Выбранный магазин изменился. Откройте контроль заново')
+    return store
+
+
+@app.get('/dimension-monitor/{store_id}')
+def dimension_monitor_status(store_id: str, auth: OWNER, db: DB):
+    from . import dimension_monitor
+    dimension_monitor_store(db,auth,store_id)
+    return dimension_monitor.public_state(db,store_id)
+
+
+class DimensionMonitorSettings(Payload):
+    enabled: bool
+
+
+@app.patch('/dimension-monitor/{store_id}')
+def dimension_monitor_configure(store_id: str, body: DimensionMonitorSettings, auth: OWNER, db: DB):
+    from . import dimension_monitor
+    dimension_monitor_store(db,auth,store_id)
+    if body.enabled and not db.get(Account,store_id):
+        raise HTTPException(400,'Подключите токен WB с категорией Аналитика')
+    dimension_monitor.configure(db,store_id,auth['user_id'],body.enabled)
+    db.commit()
+    return dimension_monitor.public_state(db,store_id)
 
 
 @app.get('/notifications')
@@ -1155,6 +1225,10 @@ def connect_store(store_id: str, body: StoreConnection, auth: OWNER, db: DB):
     if store.provider == 'yandex' and not body.business_id.strip().isdigit():
         raise ValueError('Укажите числовой Business ID Яндекс Маркета')
     store.config = {'client_id':body.client_id.strip(), 'business_id':body.business_id.strip()}
+    from .fbs_monitor import invalidate_connection
+    invalidate_connection(db,store_id)
+    from .dimension_monitor import invalidate_connection as invalidate_dimensions
+    invalidate_dimensions(db,store_id)
     db.merge(Account(id=store_id, encrypted_token=encrypt_secret(body.token)))
     db.commit()
     return {'ok':True, 'provider':store.provider, 'token':'ENCRYPTED'}
