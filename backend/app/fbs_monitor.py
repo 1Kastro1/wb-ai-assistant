@@ -63,12 +63,17 @@ def exact_order_id(val,stage):
 
 
 def order_id(row, field='id', stage=None):
-    if field not in row:fail('order_id_missing',stage)
-    val=exact_order_id(row[field],stage)
-    # Documented fields differ by endpoint. Never fall back to another field.
-    # An additional explicitly recognised alias must agree with the documented ID.
-    for alias in ('id','orderID'):
-        if alias!=field and alias in row:
+    # The reshipment endpoint documents orderID but its live response also
+    # uses orderId. Accept only these two exact spellings at this endpoint.
+    # If both appear, both must be valid and equal; never fall back to id.
+    reshipment=field=='orderID' and stage=='fbs_reshipment'
+    expected=('orderID','orderId') if reshipment else (field,)
+    present=[name for name in expected if name in row]
+    if not present:fail('order_id_missing',stage)
+    val=exact_order_id(row[present[0]],stage)
+    aliases=('id','orderID','orderId') if reshipment else ('id','orderID')
+    for alias in aliases:
+        if alias!=present[0] and alias in row:
             if exact_order_id(row[alias],stage)!=val:fail('order_id_conflict',stage)
     return val
 
@@ -144,11 +149,23 @@ async def collect(token, *, current, request=guard.request, monotonic=time.monot
             remember(statuses,oid,row,('supplierStatus','wbStatus'))
     # This endpoint specifically signals orders requiring redispatch; it is not
     # interchangeable with supplierStatus=complete.
-    redispatch = {order_id(row,'orderID','fbs_reshipment') for row in records(await read('fbs_reshipment'),'orders','fbs_reshipment')}
+    redispatch_error=None
+    try:
+        redispatch = {order_id(row,'orderID','fbs_reshipment') for row in records(await read('fbs_reshipment'),'orders','fbs_reshipment')}
+    except ValueError as exc:
+        # The three prior read stages are independent evidence. For malformed
+        # reshipment rows only, retain their metrics; never infer zero or retain
+        # a partial count from rows preceding the malformed one.
+        if getattr(exc,'fbs_stage',None)!='fbs_reshipment' or str(exc) not in FAILURE_REASONS:
+            raise
+        redispatch=None
+        redispatch_error={'stage':'fbs_reshipment','reason':str(exc)}
     result = dict(checked_at=current.isoformat(),window_days=7,orders=len(items),
                   pvz_denied=0,pvz_unknown=0,awaiting_acceptance=0,
-                  age_warning=0,status_unknown=0,time_unknown=0,redispatch=len(redispatch))
-    issue_ids = {'redispatch': sorted(redispatch)[:50]}
+                  age_warning=0,status_unknown=0,time_unknown=0,
+                  redispatch=len(redispatch) if redispatch is not None else None)
+    if redispatch_error:result['redispatch_error']=redispatch_error
+    issue_ids = {'redispatch': sorted(redispatch)[:50]} if redispatch is not None else {}
     def count(field, oid):
         result[field]+=1
         bucket=issue_ids.setdefault(field,[])
@@ -177,7 +194,7 @@ async def collect(token, *, current, request=guard.request, monotonic=time.monot
             count('time_unknown',oid)
         elif (current-created).total_seconds()>=AGE_WARNING_HOURS*3600:
             count('age_warning',oid)
-    result['coverage_partial']=bool(conflicts or result['status_unknown'])
+    result['coverage_partial']=bool(conflicts or result['status_unknown'] or redispatch_error)
     result['order_ids']=issue_ids
     return result
 
@@ -282,13 +299,17 @@ async def tick():
             if error=='rate_limit':cfg['last_attempt']=time.time()  # full five-minute store cooldown after response
             message=update_failure_message(error)
         else:
-            cfg.update(status='ok',snapshot=result,snapshot_binding=fingerprint(encrypted))
-            message=(f"Повторная отгрузка: {result['redispatch']}; без допуска ПВЗ: {result['pvz_denied']}; "
+            partial_error=result.get('redispatch_error')
+            cfg.update(status='partial' if partial_error else 'ok',snapshot=result,snapshot_binding=fingerprint(encrypted))
+            if partial_error:
+                cfg.update(failure_reason=partial_error['reason'],failure_stage=partial_error['stage'])
+            reshipment='не проверена' if result['redispatch'] is None else str(result['redispatch'])
+            message=(f"Повторная отгрузка: {reshipment}; без допуска ПВЗ: {result['pvz_denied']}; "
                      f"не принято WB: {result['awaiting_acceptance']}; возраст ≥ {AGE_WARNING_HOURS} ч: {result['age_warning']}. "
                      f"Неизвестны статус/допуск/время: {result['status_unknown']}/{result['pvz_unknown']}/{result['time_unknown']}. "
                      "Это сигналы для проверки, не доказательство штрафа. Неизвестные данные не считаются нормой.")
         set_setting(db,key(store_id),cfg)
-        if error or any(result[k] for k in ('redispatch','pvz_denied','awaiting_acceptance','age_warning','pvz_unknown','time_unknown','status_unknown')):
+        if error or result.get('coverage_partial') or any(result[k] for k in ('redispatch','pvz_denied','awaiting_acceptance','age_warning','pvz_unknown','time_unknown','status_unknown')):
             # In-app only: external Telegram selects only severity error.
             # Notification visibility is user-scoped, not store-scoped, in this app.
             report_incident(db,NOTICE,'Контроль FBS',message,'warning',store_id,user_id)

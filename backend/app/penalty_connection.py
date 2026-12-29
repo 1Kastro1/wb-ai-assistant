@@ -71,7 +71,7 @@ def monitor_readback(cfg,binding,kind,current=None):
         if cfg.get('failure_reason') in ('timeout','invalid_cursor','repeated_cursor','page_limit','invalid_response','invalid_order_id','unexpected_order','order_id_missing','order_id_null','order_id_type','order_id_range','order_id_format','order_id_conflict'):details['reason']=cfg['failure_reason']
         if cfg.get('failure_stage') in ('fbs_orders','fbs_new','fbs_status','fbs_reshipment'):details['stage']=cfg['failure_stage']
         if 'stage' in details and (details.get('reason')=='invalid_order_id' or details.get('reason','').startswith('order_id_')):
-            details['expected_field']='orderID' if details['stage']=='fbs_reshipment' else 'id'
+            details['expected_field']='orderID/orderId' if details['stage']=='fbs_reshipment' else 'id'
     if status=='checking' and kind!='fbs':status='pending'
     if status=='ok':
         if kind=='fbs' and cfg.get('snapshot_binding')!=binding:
