@@ -3,6 +3,8 @@ from unittest.mock import AsyncMock
 import pytest
 import asyncio
 from app import dimension_monitor as m
+from test_penalty_connection import seed_tokens,jwt
+from app.penalty_connection import PREFIX
 
 MEASURE={'nmId':123,'dimId':45,'width':2,'length':3,'height':4,'volume':0.024,'dt':'2026-12-20T01:00:00Z','photoUrls':['https://evil.invalid/private']}
 PENALTY={**MEASURE,'widthSup':1,'lengthSup':3,'heightSup':4,'volumeSup':0.012,'dtBonus':'2026-12-21T00:00:00Z','isValid':False,'penaltyAmount':200,'reversalAmount':0}
@@ -59,7 +61,7 @@ def seed():
     with Session() as db:
         db.add(User(id='user',username='user',display_name='test',password_hash='unused',role='owner',enabled=True))
         db.add(StoreProfile(id='store',name='synthetic',provider='wb'))
-        db.add(Account(id='store',encrypted_token=encrypt_secret('test-only')))
+        seed_tokens(db,'store')
         db.commit()
 
 def enable(on=True):
@@ -69,7 +71,7 @@ def ready():
     # Simulate the passing of six hours, without bypassing cooldown in code.
     with m.Session() as db:
         cfg=m.state(db,'store');cfg['last_attempt']=0;m.set_setting(db,m.key('store'),cfg)
-        token=m.decrypt_secret(db.get(m.Account,'store').encrypted_token)
+        token=m.decrypt_secret(db.get(m.Account,PREFIX+'store').encrypted_token)
         m.set_setting(db,m.quota_key(token),{'last':0});db.commit()
 
 def local():
@@ -104,7 +106,7 @@ def test_tick_cancellation_and_credential_rotation(monkeypatch):
     with m.Session() as db:assert 'pending_measures' not in m.state(db,'store')
     ready()
     async def rotated(*args):
-        with m.Session() as db:db.get(Account,'store').encrypted_token=encrypt_secret('another-test-only');db.commit()
+        with m.Session() as db:db.get(Account,PREFIX+'store').encrypted_token=encrypt_secret('another-test-only');db.commit()
         return m.decode_page(payload(MEASURE),m.OPS[0])
     monkeypatch.setattr(m,'fetch_page',rotated)
     asyncio.run(m.tick());assert 'snapshot' not in local()
@@ -125,6 +127,7 @@ def test_same_token_second_store_still_waits(monkeypatch):
     with m.Session() as db:
         db.add(StoreProfile(id='other',name='other synthetic',provider='wb'))
         db.add(Account(id='other',encrypted_token=db.get(Account,'store').encrypted_token))
+        db.add(Account(id=PREFIX+'other',encrypted_token=db.get(Account,PREFIX+'store').encrypted_token))
         m.configure(db,'other','user',True);db.commit()
     calls=[]
     async def fetch(token,operation,params,expected=None):
@@ -140,7 +143,7 @@ def test_integrated_owner_routes_and_connection_reset(client):
     with Session() as db:
         db.add(StoreProfile(id='d-wb',name='WB',provider='wb'))
         db.add(StoreProfile(id='d-ozon',name='Ozon',provider='ozon'))
-        db.add(Account(id='d-wb',encrypted_token=encrypt_secret('test-token')))
+        seed_tokens(db,'d-wb')
         db.commit()
     assert client.get('/dimension-monitor/d-wb').status_code==409
     assert client.get('/dimension-monitor/d-ozon').status_code==404
@@ -149,13 +152,13 @@ def test_integrated_owner_routes_and_connection_reset(client):
     assert client.patch('/dimension-monitor/d-wb',json={'enabled':True}).json()=={'enabled':True}
     with Session() as db:
         cfg=m.state(db,'d-wb')
-        cfg.update(snapshot={'test':1},pending_measures=[{'test':1}],last_attempt=123,credential_fingerprint=m.account_fingerprint(db.get(Account,'d-wb').encrypted_token))
+        cfg.update(snapshot={'test':1},pending_measures=[{'test':1}],last_attempt=123,credential_fingerprint=m.account_fingerprint(db.get(Account,PREFIX+'d-wb').encrypted_token))
         m.set_setting(db,m.key('d-wb'),cfg);db.commit()
     assert client.get('/dimension-monitor/d-wb').json()['snapshot']=={'test':1}
     assert client.post('/stores/d-wb/connection',json={'token':'replacement-token','client_id':'','business_id':''}).status_code==200
     with Session() as db:
         cfg=m.state(db,'d-wb')
-        assert cfg['enabled'] and cfg['last_attempt']==123 and 'snapshot' not in cfg and 'pending_measures' not in cfg
+        assert not cfg['enabled'] and cfg['last_attempt']==123 and 'snapshot' not in cfg and 'pending_measures' not in cfg
     for op in m.OPS:
         method,url=guard.validate('wb',op)
         assert method=='GET' and url.startswith('https://seller-analytics-api.wildberries.ru/api/analytics/v1/')

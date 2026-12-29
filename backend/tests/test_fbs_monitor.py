@@ -3,6 +3,8 @@ from unittest.mock import AsyncMock
 import pytest
 import asyncio
 from app import fbs_monitor as m
+from test_penalty_connection import seed_tokens,jwt
+from app.penalty_connection import PREFIX
 
 def test_read_only_fbs_coverage():
     now=datetime(2026,12,29,tzinfo=timezone.utc)
@@ -47,7 +49,7 @@ def test_per_store_opt_in_and_owner_only_notification(client):
         db.add(StoreProfile(id='fbs2',name='WB2',provider='wb'))
         db.add(StoreProfile(id='fbs3',name='Ozon',provider='ozon'))
         for sid in ('fbs1','fbs2','fbs3'):
-            db.add(Account(id=sid,encrypted_token=encrypt_secret('test-only')))
+            seed_tokens(db,sid)
         db.add(User(id='fbs-member',username='fbs-member',display_name='Member',password_hash='unused',role='member',enabled=True))
         db.commit()
         assert m.plan(db,10000)==[]
@@ -72,7 +74,7 @@ def test_tick_failure_and_token_change_are_not_success(client, monkeypatch):
     from app.security import encrypt_secret
     with Session() as db:
         db.add(StoreProfile(id='fbs1',name='WB1',provider='wb'))
-        db.add(Account(id='fbs1',encrypted_token=encrypt_secret('test-only')))
+        seed_tokens(db,'fbs1')
         db.commit()
         m.set_enabled(db,'fbs1','owner',True);db.commit()
     async def unavailable(*a,**kw):raise ValueError('wb: HTTP 403. test')
@@ -85,7 +87,7 @@ def test_tick_failure_and_token_change_are_not_success(client, monkeypatch):
         m.set_enabled(db,'fbs1','owner',True);db.commit()
     async def changed(*a,**kw):
         with Session() as db:
-            db.get(Account,'fbs1').encrypted_token=encrypt_secret('replacement')
+            db.get(Account,PREFIX+'fbs1').encrypted_token=encrypt_secret('replacement')
             db.commit()
         return {'orders':0,'checked_at':'2026-12-29'}
     monkeypatch.setattr(m,'collect',changed);asyncio.run(m.tick())
@@ -108,7 +110,7 @@ def test_success_public_state_binding_and_rate_limited_snapshot(client,monkeypat
     from app.security import encrypt_secret
     with Session() as db:
         db.add(StoreProfile(id='fbs1',name='WB1',provider='wb'))
-        db.add(Account(id='fbs1',encrypted_token=encrypt_secret('test-only')))
+        seed_tokens(db,'fbs1')
         db.commit()
         m.set_enabled(db,'fbs1','owner',True);db.commit()
     async def collected(*a,**kw):
@@ -123,7 +125,7 @@ def test_success_public_state_binding_and_rate_limited_snapshot(client,monkeypat
     with Session() as db:
         visible=m.public_state(db,'fbs1')
         assert set(visible)=={'enabled','status','snapshot'} and visible['status']=='rate_limit'
-        db.get(Account,'fbs1').encrypted_token=encrypt_secret('replacement')
+        db.get(Account,PREFIX+'fbs1').encrypted_token=encrypt_secret('replacement')
         db.commit()
         assert 'snapshot' not in m.public_state(db,'fbs1')
 
@@ -132,7 +134,7 @@ def test_no_overlapping_poll_and_pause_during_inflight(client,monkeypatch):
     from app.security import encrypt_secret
     with Session() as db:
         db.add(StoreProfile(id='fbs1',name='WB1',provider='wb'))
-        db.add(Account(id='fbs1',encrypted_token=encrypt_secret('test-only')))
+        seed_tokens(db,'fbs1')
         db.commit()
         m.set_enabled(db,'fbs1','owner',True);db.commit()
     async def simulate():
@@ -143,7 +145,7 @@ def test_no_overlapping_poll_and_pause_during_inflight(client,monkeypatch):
         monkeypatch.setattr(m,'collect',collect)
         task=asyncio.create_task(m.tick());await entered.wait()
         await m.tick()
-        assert calls==['test-only']
+        assert len(calls)==1 and calls[0].startswith('synthetic.')
         with Session() as db:
             m.set_enabled(db,'fbs1','owner',False);db.commit()
         released.set();await task
@@ -160,7 +162,7 @@ def test_owner_route_authorization_and_store(client,monkeypatch):
     with Session() as db:
         db.add(StoreProfile(id='fbs1',name='WB1',provider='wb'))
         db.add(StoreProfile(id='fbs2',name='Ozon',provider='ozon'))
-        db.add(Account(id='fbs1',encrypted_token=encrypt_secret('test-only')))
+        seed_tokens(db,'fbs1')
         db.add(User(id='fbs-member',username='fbs-member',display_name='Member',password_hash=PasswordHasher().hash('member-pass-12345'),role='member',enabled=True,must_change_password=False,store_ids=['fbs1']))
         db.commit()
     assert client.get('/fbs-monitor/fbs1').status_code==409
@@ -203,16 +205,16 @@ def test_reconnect_resolves_old_warning(client):
     from app import notification_center as center
     with Session() as db:
         db.add(StoreProfile(id='fbs1',name='WB1',provider='wb'))
-        db.add(Account(id='fbs1',encrypted_token=encrypt_secret('test-only')))
+        seed_tokens(db,'fbs1')
         db.commit()
         m.set_enabled(db,'fbs1','owner',True)
-        cfg=m.state(db,'fbs1');cfg.update(snapshot={'orders':2},snapshot_binding=m.fingerprint(db.get(Account,'fbs1').encrypted_token))
+        cfg=m.state(db,'fbs1');cfg.update(snapshot={'orders':2},snapshot_binding=m.fingerprint(db.get(Account,PREFIX+'fbs1').encrypted_token))
         m.set_setting(db,m.key('fbs1'),cfg)
         center.report_incident(db,m.NOTICE,'Контроль FBS','Old data','warning','fbs1','owner')
         db.commit()
     assert client.post('/stores/fbs1/connection',json={'token':'replacement-token','client_id':'','business_id':''}).status_code==200
     with Session() as db:
-        assert m.public_state(db,'fbs1')=={'enabled':True,'status':'unavailable'}
+        assert m.public_state(db,'fbs1')=={'enabled':False}
         assert not any(n['kind'].endswith(m.NOTICE) for n in center.snapshot(db,'owner')['items'])
 
 def test_no_guard_retry_burst_for_fbs_429(client,monkeypatch):
@@ -226,3 +228,26 @@ def test_no_guard_retry_burst_for_fbs_429(client,monkeypatch):
     with pytest.raises(ValueError,match=r'HTTP 429'):
         asyncio.run(guard.request('wb','fbs_new',token='test-only'))
     assert hits==[('GET','/api/v3/orders/new')]
+
+@pytest.mark.parametrize('upstream,classification,expected',[
+    ('wb: HTTP 401. private-detail','token_or_scope','Маркетплейс'),
+    ('wb: HTTP 403. private-detail','token_or_scope','Маркетплейс'),
+    ('wb: HTTP 429. private-detail','rate_limit','не раньше чем через 5 мин'),
+    ('private-detail','unavailable','WB API недоступен'),
+])
+def test_failure_notification_matches_classification_only(client,monkeypatch,upstream,classification,expected):
+    from app.db import Session,StoreProfile,Account
+    from app.security import encrypt_secret
+    with Session() as db:
+        db.add(StoreProfile(id='fbs1',name='WB1',provider='wb'))
+        seed_tokens(db,'fbs1')
+        db.commit()
+        m.set_enabled(db,'fbs1','owner',True);db.commit()
+    async def fail(*args,**kwargs):raise ValueError(upstream)
+    messages=[]
+    monkeypatch.setattr(m,'collect',fail)
+    monkeypatch.setattr(m,'report_incident',lambda db,key,title,message,*args:messages.append(message))
+    asyncio.run(m.tick())
+    with Session() as db:assert m.public_state(db,'fbs1')['status']==classification
+    assert len(messages)==1 and expected in messages[0] and 'private-detail' not in messages[0] and 'test-only' not in messages[0]
+    if classification=='rate_limit':assert 'менять ключ не требуется' in messages[0] and 'Маркетплейс' not in messages[0]

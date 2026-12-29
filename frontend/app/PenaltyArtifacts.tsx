@@ -4,6 +4,8 @@ import {api,apiArtifactDownload} from './client';
 import FbsDeductionReview from './FbsDeductionReview';
 import FbsMonitor from './FbsMonitor';
 import DimensionMonitor from './DimensionMonitor';
+import PenaltyJournal from './PenaltyJournal';
+import PenaltyConnection from './PenaltyConnection';
 
 type Dimensions={width:string;length:string;height:string;volume:string|null};
 type Measurement={nm_id:string;measurement_id:string;subject:string;card:Dimensions;warehouse:Dimensions;difference:string;rows:number[];conflict:boolean};
@@ -15,7 +17,12 @@ const keyOf=(r:Measurement)=>r.nm_id+':'+r.measurement_id;
 const dims=(d:Dimensions)=>[d.width,d.length,d.height].map(v=>v.replace('.',',')).join(' × ')+' см';
 function save(blob:Blob,name:string){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 export default function PenaltyArtifacts({storeId,storeName}:{storeId:string;storeName:string}){
- const [tab,setTab]=useState<'manual'|'automation'>('manual');
+ const [tab,setTab]=useState<'journal'|'manual'|'automation'>('journal');
+ const [journalRevision,setJournalRevision]=useState(0);
+ const [connectionRevision,setConnectionRevision]=useState(0);
+ const [connectionConfigured,setConnectionConfigured]=useState(false);
+ const [evidenceFocus,setEvidenceFocus]=useState<{nm_id:string;measurement_id?:string}>();
+ const [financeFocus,setFinanceFocus]=useState<{nm_id:string;measurement_id?:string}|undefined>();
  const [file,setFile]=useState<File|null>(null),[report,setReport]=useState<Report|null>(null),[photos,setPhotos]=useState<File[]>([]);
  const [selected,setSelected]=useState(''),[query,setQuery]=useState(''),[offset,setOffset]=useState(0);
  const [dateFrom,setDateFrom]=useState(''),[dateTo,setDateTo]=useState(''),[supply,setSupply]=useState('');
@@ -26,6 +33,7 @@ export default function PenaltyArtifacts({storeId,storeName}:{storeId:string;sto
  const row=report?.groups.find(r=>keyOf(r)===selected);
  const filtered=report?.groups.filter(r=>[r.nm_id,r.measurement_id,r.subject].some(v=>v.toLowerCase().includes(query.trim().toLowerCase())))||[];
  const valid=!!file&&!!row&&!row.conflict&&!!ground&&evidence.trim().length>=15&&reviewed&&!!dateFrom&&!!dateTo&&dateFrom<=dateTo;
+ function addEvidence(focus?:{nm_id:string;measurement_id?:string}){setEvidenceFocus(focus);if(focus){setQuery(focus.nm_id);setSelected('');invalidate()}setTab('manual');requestAnimationFrame(()=>document.getElementById('penalty-manual')?.scrollIntoView({block:'start'}))}
  function invalidate(){setReviewed(false);setDraft(null);setNotice('')}
  function choose(next:File|null){
   setReport(null);setSelected('');setQuery('');setOffset(0);setPhotos([]);setGround('');setEvidence('');invalidate();setError('');
@@ -44,19 +52,19 @@ export default function PenaltyArtifacts({storeId,storeName}:{storeId:string;sto
   return f;
  }
  async function run(action:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await action()}catch(e){if(live.current)setError(e instanceof Error?e.message:'Не удалось выполнить действие')}finally{if(live.current)setBusy(false)}}
- function inspect(){void run(async()=>{const result=await api(PATH+'/preview','POST',form(false),60000);if(live.current){setReport(result);setSelected('');setOffset(0);invalidate()}})}
+ function inspect(){void run(async()=>{const result=await api(PATH+'/preview','POST',form(false),60000);if(live.current){setReport(result);setSelected('');setOffset(0);if(evidenceFocus){setQuery(evidenceFocus.nm_id);const found=result.groups?.find((r:Measurement)=>r.nm_id===evidenceFocus.nm_id&&r.measurement_id===evidenceFocus.measurement_id&&!r.conflict);if(found)setSelected(keyOf(found))}invalidate()}})}
  function prepare(){void run(async()=>{const result=await api(PATH+'/prepare','POST',form(true),60000);if(live.current)setDraft(result)})}
+ function enqueue(){void run(async()=>{await api('/penalty-journal/'+encodeURIComponent(storeId)+'/dimensions','POST',form(true),60000);if(live.current){setNotice('Обращение сохранено в очереди. В WB ничего не отправлено.');setJournalRevision(n=>n+1);setTab('journal')}})}
  function download(){void run(async()=>{if(!row||!draft)throw new Error('Сначала подготовьте и проверьте текст обращения.');const blob=await apiArtifactDownload(PATH+'/package',form(true,true));if(live.current){save(blob,'wb-appeal-'+row.nm_id+'-'+row.measurement_id+'.zip');setNotice('Пакет документов скачан. Обращение ещё не отправлено.')}})}
  function attach(next:File[]){setError('');if(next.length>3||next.some(p=>!/\.(jpe?g|png)$/i.test(p.name))||(file?.size||0)+next.reduce((n,p)=>n+p.size,0)>MAX){setError('До трёх фото JPG/PNG; отчёт и фото вместе до 10 МБ.');setPhotos([]);invalidate();return}setPhotos(next);invalidate()}
  async function copy(value:string){try{await navigator.clipboard.writeText(value);setNotice('Скопировано.')}catch{setNotice('Не удалось скопировать. Выделите текст вручную.')}}
  return <section className="penalty-workspace">
-  <header className="penalty-heading"><div><p className="eyebrow">ФИНАНСЫ · WILDBERRIES</p><h1>Сторнирование штрафов</h1><p>Габариты упаковки · сроки передачи FBS</p><small>Магазин: <b>{storeName}</b></small></div><a href="https://seller.wildberries.ru/" target="_blank" rel="noopener noreferrer">Кабинет WB ↗</a></header>
-  <div className="penalty-section-switch" role="group" aria-label="Режим работы со штрафами">
-   <button type="button" aria-pressed={tab==='manual'} aria-controls="penalty-manual" onClick={()=>setTab('manual')}>Подготовка обращений</button>
-   <button type="button" aria-pressed={tab==='automation'} aria-controls="penalty-automation" onClick={()=>setTab('automation')}>Автоматизация и сверка FBS</button>
-  </div>
+  <header className="penalty-heading"><div><p className="eyebrow">ФИНАНСЫ · WILDBERRIES</p><h1>Сторнирование штрафов</h1><p>Обращения, удержания и контроль отгрузок</p><small>Магазин: <b>{storeName}</b></small></div><div className="penalty-dashboard-actions"><a href="https://seller.wildberries.ru/" target="_blank" rel="noopener noreferrer">Кабинет WB ↗</a><button type="button" aria-expanded={tab==='automation'} aria-controls="penalty-automation" onClick={()=>{setFinanceFocus(undefined);setTab(tab==='automation'?'journal':'automation')}}>Источники и настройки</button></div></header>
+  {tab==='journal'&&notice&&<p role="status" className="penalty-banner">{notice}</p>}
+  <div id="penalty-journal" className="penalty-panel"><PenaltyJournal key={storeId} storeId={storeId} refreshVersion={journalRevision} onPrepare={addEvidence} onFinance={focus=>{setFinanceFocus(focus);setTab('automation');requestAnimationFrame(()=>document.getElementById('penalty-automation')?.scrollIntoView({block:'start'}))}}/></div>
   <div id="penalty-manual" className="penalty-panel" hidden={tab!=='manual'}>
-  <div className="penalty-banner"><b>Подготовка, а не автоматическое оспаривание</b><p>Расхождение размеров не доказывает ошибку штрафа. Ассистент собирает исходный Excel, проверенные материалы и текст обращения. Отправка и решение — только в кабинете WB.</p><a href="https://seller.wildberries.ru/instructions/ru/ru/material/item-dimensions-measuring" target="_blank" rel="noopener noreferrer">Как оспорить контрольный обмер ↗</a></div>
+   <div className="penalty-journal-head"><h2>Недостающие материалы {evidenceFocus?'· '+evidenceFocus.nm_id:''}</h2><button type="button" onClick={()=>setTab('journal')}>Закрыть материалы</button></div>
+  <div className="penalty-banner"><b>Подготовка документов</b><p>Сверьте материалы и сохраните обращение в очередь. Отправка выполняется вручную в кабинете WB.</p><a href="https://seller.wildberries.ru/instructions/ru/ru/material/item-dimensions-measuring" target="_blank" rel="noopener noreferrer">Как оспорить контрольный обмер ↗</a></div>
   {error&&<div className="error" role="alert">{error}</div>}{notice&&<p role="status" className="penalty-banner">{notice}</p>}
   <section className="penalty-card"><h2>1. Отчёт по удержаниям</h2><p>В WB: Аналитика → Отчёт по удержаниям → Габариты упаковки → Занижение габаритов → Скачать Excel.</p>
    <div className="penalty-fields"><label>Начало периода<input type="date" disabled={busy} value={dateFrom} onChange={e=>{setDateFrom(e.target.value);invalidate()}}/></label><label>Конец периода<input type="date" disabled={busy} value={dateTo} onChange={e=>{setDateTo(e.target.value);invalidate()}}/></label></div>
@@ -82,29 +90,16 @@ export default function PenaltyArtifacts({storeId,storeName}:{storeId:string;sto
   {draft&&row&&<section className="penalty-card"><div className="penalty-heading"><h2>4. Готовый пакет документов</h2><span className="penalty-badge">Черновик · не отправлен</span></div>
    <p><b>Категория:</b> {draft.category}<br/><b>Тема:</b> {draft.topic}</p>
    <div className="penalty-copy"><button onClick={()=>void copy(row.nm_id)}>Копировать артикул</button><button onClick={()=>void copy(row.measurement_id)}>Копировать ID замера</button></div>
-   <textarea readOnly value={draft.message} rows={12} aria-label="Текст обращения"/><div className="penalty-copy"><button onClick={()=>void copy(draft.message)}>Копировать текст</button><button className="primary" disabled={busy} onClick={download}>Скачать ZIP-пакет</button></div>
+   <textarea readOnly value={draft.message} rows={12} aria-label="Текст обращения"/><div className="penalty-copy"><button onClick={()=>void copy(draft.message)}>Копировать текст</button><button disabled={busy} onClick={download}>Скачать ZIP-пакет</button><button className="primary" disabled={busy} onClick={enqueue}>Добавить в очередь</button></div>
    <p>В архиве — исходный Excel без изменений, текст, инструкция, сведения о замере и выбранные фотографии. Распакуйте архив и прикрепите Excel и фото к диалогу WB отдельно. Сторно подтверждается только ответом WB и финансовым отчётом.</p>
   </section>}
   <p className="penalty-footnote">Файлы не сохраняются в базе ассистента: скачайте пакет документов перед уходом со страницы или сменой магазина. Номер диалога и статус обращения проверяются в кабинете WB.</p>
   </div>
   <div id="penalty-automation" className="penalty-panel" hidden={tab!=='automation'}>
-   {tab==='automation'&&<FbsMonitor key={storeId} storeId={storeId}/>}
-   <FbsDeductionReview key={storeId} storeId={storeId}/>
-   {tab==='automation'&&<DimensionMonitor key={storeId} storeId={storeId} onPrepare={()=>setTab('manual')}/>}
-   <section className="penalty-card">
-    <div className="penalty-heading"><h2>Автоматизация сторнирования</h2><span className="penalty-planned-badge">В разработке</span></div>
-    <p>Выше доступны отдельные функции контроля FBS и загрузки замеров и удержаний выбранного магазина. Подготовка и отправка обращений остаются раздельными действиями; автоматического оспаривания нет.</p>
-    <ul className="penalty-roadmap">
-     {[
-      ['Контроль повторных замеров','История переобмеров и сопоставление проверенных материалов.'],
-      ['Проверка доказательств','Сверка размеров, фотографий и подтверждённых обстоятельств, без выдуманных оснований.'],
-      ['Подготовка обращений','Пакеты документов по подходящим случаям, контроль сроков и минимальной суммы штрафа.'],
-      ['Финансовая сверка','Проверка фактических сторнирований в отчётах WB и уведомления о результатах.']
-     ].map(([title,description])=><li key={title}><div><b>{title}</b><p>{description}</p></div><span className="penalty-planned-badge">Планируется</span></li>)}
-    </ul>
-    <div className="penalty-banner"><b>Отправка обращений</b><p>Автоматическое создание диалогов в поддержке не подключено. До подтверждения официального способа отправки документы передаются через кабинет WB.</p></div>
-    <button type="button" onClick={()=>setTab('manual')}>Перейти к подготовке обращения</button>
-   </section>
+   <div className="penalty-journal-head"><h2>Источники и настройки</h2><button type="button" onClick={()=>setTab('journal')}>Свернуть источники</button></div>
+   {tab==='automation'&&<><PenaltyConnection key={storeId} storeId={storeId} onStatus={setConnectionConfigured} onChanged={()=>{setConnectionRevision(n=>n+1);setJournalRevision(n=>n+1);setFinanceFocus(undefined);setEvidenceFocus(undefined);choose(null)}}/><FbsMonitor key={storeId+':'+connectionRevision} storeId={storeId} connected={connectionConfigured}/></>}
+   <details className="penalty-source-fold"><summary>Ручная сверка удержаний FBS</summary><FbsDeductionReview key={storeId+':'+connectionRevision} storeId={storeId} onQueued={()=>{setJournalRevision(n=>n+1);setTab('journal')}}/></details>
+   {tab==='automation'&&<DimensionMonitor key={storeId+':'+connectionRevision} storeId={storeId} connected={connectionConfigured} onPrepare={()=>addEvidence(financeFocus)} focusCase={financeFocus} onClearFocus={()=>setFinanceFocus(undefined)}/>}
   </div>
  </section>;
 }

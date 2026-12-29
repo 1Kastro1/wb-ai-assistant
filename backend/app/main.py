@@ -1037,9 +1037,11 @@ def token(body: Token, auth: OWNER, db: DB):
     # belongs to this explicit store profile. This also prevents the shared team
     # connection from appearing to "fall off" after the first synchronization.
     from .fbs_monitor import invalidate_connection
-    invalidate_connection(db,active)
+    from .penalty_connection import lock_store
+    lock_store(db,active)
+    invalidate_connection(db,active,body.token)
     from .dimension_monitor import invalidate_connection as invalidate_dimensions
-    invalidate_dimensions(db,active)
+    invalidate_dimensions(db,active,body.token)
     db.merge(Account(id=active, encrypted_token=encrypt_secret(body.token)))
     db.commit()
     return {'token': 'ENCRYPTED'}
@@ -1101,8 +1103,10 @@ def fbs_monitor_configure(store_id: str, body: FbsMonitorSettings, auth: OWNER, 
         raise HTTPException(404, 'Магазин WB не найден')
     if active_store(db,auth)!=store_id:
         raise HTTPException(409, 'Выбранный магазин изменился. Откройте контроль заново')
-    if body.enabled and not db.get(Account,store_id):
-        raise HTTPException(400, 'Подключите токен WB с категорией Маркетплейс')
+    from .penalty_connection import effective_account, lock_store
+    lock_store(db,store_id)
+    if body.enabled and not effective_account(db,store_id):
+        raise HTTPException(400, 'Подключите отдельный токен WB с категорией Маркетплейс')
     fbs_monitor.set_enabled(db,store_id,auth['user_id'],body.enabled)
     db.commit()
     return {'enabled':body.enabled}
@@ -1132,11 +1136,34 @@ class DimensionMonitorSettings(Payload):
 def dimension_monitor_configure(store_id: str, body: DimensionMonitorSettings, auth: OWNER, db: DB):
     from . import dimension_monitor
     dimension_monitor_store(db,auth,store_id)
-    if body.enabled and not db.get(Account,store_id):
+    from .penalty_connection import effective_account, lock_store
+    lock_store(db,store_id)
+    if body.enabled and not effective_account(db,store_id):
         raise HTTPException(400,'Подключите токен WB с категорией Аналитика')
     dimension_monitor.configure(db,store_id,auth['user_id'],body.enabled)
     db.commit()
     return dimension_monitor.public_state(db,store_id)
+
+
+class PenaltyConnectionInput(Payload):
+    token: str | None = Field(default=None,min_length=10,max_length=4096)
+    disconnect: bool = False
+
+
+@app.get('/analytics/dimensions/connection')
+def penalty_connection_status(store_id: str, auth: OWNER, db: DB):
+    from .penalty_connection import public_connection
+    dimension_monitor_store(db,auth,store_id)
+    return public_connection(db,store_id)
+
+
+@app.patch('/analytics/dimensions/connection')
+def penalty_connection_change(store_id: str, body: PenaltyConnectionInput, auth: OWNER, db: DB):
+    from .penalty_connection import change
+    dimension_monitor_store(db,auth,store_id)
+    result=change(db,store_id,auth['user_id'],body.token,body.disconnect)
+    db.commit()
+    return result
 
 
 @app.get('/notifications')
@@ -1226,9 +1253,11 @@ def connect_store(store_id: str, body: StoreConnection, auth: OWNER, db: DB):
         raise ValueError('Укажите числовой Business ID Яндекс Маркета')
     store.config = {'client_id':body.client_id.strip(), 'business_id':body.business_id.strip()}
     from .fbs_monitor import invalidate_connection
-    invalidate_connection(db,store_id)
+    from .penalty_connection import lock_store
+    lock_store(db,store_id)
+    invalidate_connection(db,store_id,body.token)
     from .dimension_monitor import invalidate_connection as invalidate_dimensions
-    invalidate_dimensions(db,store_id)
+    invalidate_dimensions(db,store_id,body.token)
     db.merge(Account(id=store_id, encrypted_token=encrypt_secret(body.token)))
     db.commit()
     return {'ok':True, 'provider':store.provider, 'token':'ENCRYPTED'}
@@ -3597,6 +3626,58 @@ def penalty_artifact_store(db, auth, store_id):
     if store.provider != 'wb':
         raise HTTPException(400, 'Сторнирование габаритов доступно только для Wildberries.')
     return store
+
+
+@app.get('/penalty-journal/{store_id}')
+def penalty_journal_list(store_id: str, auth: OWNER, db: DB):
+    from . import penalty_journal as j
+    penalty_artifact_store(db, auth, store_id)
+    return j.read(db,store_id)
+
+
+@app.post('/penalty-journal/{store_id}/dimensions')
+async def penalty_journal_dimensions(store_id: str, auth: OWNER, db: DB, metadata: str=Form(...),file: UploadFile=File(...)):
+    from . import penalty_journal as j
+    from .penalty_artifacts import AppealInput,MAX_UPLOAD,prepare_appeal
+    penalty_artifact_store(db,auth,store_id)
+    try:payload=AppealInput.model_validate_json(metadata)
+    except ValueError:raise ValueError('Проверьте исходные материалы.') from None
+    if payload.store_id!=store_id or not (file.filename or '').lower().endswith('.xlsx'):raise ValueError('Проверьте магазин и исходный XLSX.')
+    draft=await asyncio.to_thread(prepare_appeal,await file.read(MAX_UPLOAD+1),payload)
+    penalty_artifact_store(db,auth,store_id)
+    item=j.enqueue(db,store_id,j.dimension_case(draft,payload))
+    db.commit();return item
+
+
+class PenaltyFbsInput(Payload):
+    finance: str=Field(max_length=256000)
+    scans: str=Field(max_length=256000)
+    report: str=Field(max_length=100)
+    line: str=Field(max_length=100)
+
+
+@app.post('/penalty-journal/{store_id}/fbs')
+def penalty_journal_fbs(store_id: str,body: PenaltyFbsInput,auth: OWNER,db: DB):
+    from . import penalty_journal as j
+    penalty_artifact_store(db,auth,store_id)
+    item=j.enqueue(db,store_id,j.fbs_case(store_id,body.finance,body.scans,body.report,body.line))
+    db.commit();return item
+
+
+class PenaltyJournalUpdate(Payload):
+    action: Literal['sent','response']
+    ticket_id: str|None=Field(default=None,max_length=100)
+    sent_at: str|None=Field(default=None,max_length=10)
+    response_at: str|None=Field(default=None,max_length=10)
+    result: str|None=Field(default=None,max_length=20)
+
+
+@app.patch('/penalty-journal/{store_id}/{item_id}')
+def penalty_journal_update(store_id: str,item_id: str,body: PenaltyJournalUpdate,auth: OWNER,db: DB):
+    from . import penalty_journal as j
+    penalty_artifact_store(db,auth,store_id)
+    item=j.change(db,store_id,item_id,**body.model_dump())
+    db.commit();return item
 
 
 @app.post('/artifacts/wb-penalties/preview')

@@ -22,11 +22,11 @@ test('artifact section wraps fields and confines wide tables to a scroller',()=>
 });
 
 
-test('only the penalty reversal navigation item carries an accessible coming-soon marker',()=>{
+test('penalty reversal is available without an outdated coming-soon marker',()=>{
  const side=read('AppSidebar.tsx');
- assert.match(side,/data-coming-soon=\{name==='Сторнирование штрафов'\?true:undefined\}/);
- assert.match(side,/aria-label=\{name==='Сторнирование штрафов'\?'Сторнирование штрафов — Скоро \(в разработке\)'/);
- assert.match(side,/\{name==='Сторнирование штрафов'&&<span className="nav-coming-soon" aria-hidden="true"><span>Скоро<\/span><\/span>\}/);
+ assert.doesNotMatch(side,/Сторнирование штрафов — Скоро|name==='Сторнирование штрафов'\?' · Скоро/);
+ assert.doesNotMatch(side,/data-coming-soon=|className="nav-coming-soon"/);
+ assert.match(side,/aria-label=\{navLabel\(name\)\}/);
  assert.match(side,/onClick=\{\(\)=>\{if\(mobileOpen\)setMobileOpen\(false\);onPage\(name\)\}\}/);
 });
 test('coming-soon marker pulses without layout changes and supports compact and reduced-motion modes',()=>{
@@ -52,18 +52,24 @@ test('penalty reversal is a standalone financial section directly after analytic
 });
 test('manual preparation and automation preview are separate without losing form state',()=>{
  const ui=read('PenaltyArtifacts.tsx'),css=read('penalty-artifacts.css');
- assert.match(ui,/aria-controls="penalty-manual" onClick=\{\(\)=>setTab\('manual'\)\}/);
- assert.match(ui,/aria-controls="penalty-automation" onClick=\{\(\)=>setTab\('automation'\)\}/);
+ assert.match(ui,/onPrepare=\{addEvidence\}/);
+ assert.match(ui,/aria-controls="penalty-automation"/);
  assert.match(ui,/id="penalty-manual" className="penalty-panel" hidden=\{tab!=='manual'\}/);
  assert.match(ui,/id="penalty-automation" className="penalty-panel" hidden=\{tab!=='automation'\}/);
- assert.match(ui,/автоматического оспаривания нет/);
- assert.match(ui,/<DimensionMonitor key=\{storeId\} storeId=\{storeId\} onPrepare=\{\(\)=>setTab\('manual'\)\}/);
- assert.match(ui,/{tab==='automation'&&<FbsMonitor key=\{storeId\} storeId=\{storeId\}\/>}/);
+ assert.match(ui,/В WB ничего не отправлено/);
+ assert.match(ui,/<DimensionMonitor key=.*storeId=\{storeId\} connected=\{connectionConfigured\} onPrepare=\{\(\)=>addEvidence\(financeFocus\)\}/);
+ assert.match(ui,/<FbsMonitor key=.*storeId=\{storeId\} connected=\{connectionConfigured\}\/>/);
+ const connection=read('PenaltyConnection.tsx');
+ assert.match(connection,/type="password"/);
+ assert.match(connection,/disconnect:true/);
+ assert.doesNotMatch(connection,/use_existing|Использовать токен магазина/);
+ assert.match(ui,/connected=\{connectionConfigured\}/);
+ assert.doesNotMatch(connection,/localStorage|sessionStorage|console\./);
  const monitor=read('FbsMonitor.tsx');
  assert.match(monitor,/\/fbs-monitor\//);
  assert.doesNotMatch(monitor,/\/actions\/publish|\/complaints\/submit|\/telegram/);
- const planned=ui.split('id="penalty-automation"')[1];
- assert.doesNotMatch(planned,/type="checkbox"|api\(|apiArtifactDownload\(/);
+ assert.match(ui,/<PenaltyJournal key=\{storeId\}/);
+ assert.doesNotMatch(ui,/aria-controls="penalty-manual"/);
  assert.match(css,/\.penalty-panel\[hidden\]\{display:none\}/);
  assert.match(css,/nav button\[data-coming-soon\] \.nav-copy\{\s*min-width:0;white-space:normal;overflow-wrap:anywhere/);
 });
