@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {api} from './client';
-export type Check={status:string;checked_at:string|null;next_retry_at?:string;reason?:string;stage?:string};
+export type Check={status:string;checked_at:string|null;next_retry_at?:string;reason?:string;stage?:string;expected_field?:string};
 export type Checks={fbs:Check;dimensions:Check};
 type Connection={store_id:string;source:'dedicated'|'none';configured:boolean;dedicated:boolean;verification:'unverified'|'none';checks?:Checks};
 const PATH='/analytics/dimensions/connection';
@@ -19,13 +19,13 @@ const descriptions:Record<string,[string,string]>={
  unavailable:['Не удалось прочитать данные','Мониторинг повторит попытку.'],
  stale:['Проверка устарела','Последняя проверка больше не подтверждает текущий доступ.']
 };
-const reasons:Record<string,string>={timeout:'Проверка превысила 45 секунд',invalid_cursor:'WB вернул некорректную страницу заказов',repeated_cursor:'WB повторил страницу заказов',page_limit:'Достигнут предел страниц заказов',invalid_response:'Неполный ответ WB',invalid_order_id:'Некорректный ID задания в ответе WB',unexpected_order:'Ответ WB не соответствует запросу'};
+const reasons:Record<string,string>={timeout:'Проверка превысила 45 секунд',invalid_cursor:'WB вернул некорректную страницу заказов',repeated_cursor:'WB повторил страницу заказов',page_limit:'Достигнут предел страниц заказов',invalid_response:'Неполный ответ WB',invalid_order_id:'Некорректный ID задания в ответе WB',unexpected_order:'Ответ WB не соответствует запросу',order_id_missing:'WB не передал необходимый ID задания',order_id_null:'WB передал пустой ID задания',order_id_type:'WB передал ID задания неподдерживаемого типа',order_id_range:'ID задания вне допустимого диапазона',order_id_format:'Некорректный формат ID задания',order_id_conflict:'В ответе WB указаны противоречивые ID задания'};
 const stages:Record<string,string>={fbs_orders:'список заказов',fbs_new:'новые заказы',fbs_status:'статусы заказов',fbs_reshipment:'повторные отгрузки'};
 function label(status:string){return descriptions[status]||descriptions.pending}
 function tone(status:string){return status==='confirmed'?'ok':status==='token_or_scope'||status==='unavailable'?'error':status==='disabled'?'neutral':'wait'}
 export function PenaltyReadStatus({check}:{check?:Check}){
  const status=check?.status||'pending',[name,detail]=label(status);
- return <div className="penalty-read-status" data-tone={tone(status)} role="status"><b>{name}</b><small>{detail}</small>{check?.reason&&reasons[check.reason]&&<small>{reasons[check.reason]}</small>}{check?.stage&&stages[check.stage]&&<small>Этап: {stages[check.stage]}</small>}<small>Последняя проверка: {check?.checked_at&&Number.isFinite(Date.parse(check.checked_at))?new Date(check.checked_at).toLocaleString('ru-RU'):'ещё не завершена'}</small>{check?.next_retry_at&&['rate_limit','unavailable','pending_retry'].includes(status)&&Number.isFinite(Date.parse(check.next_retry_at))&&<small>Следующая попытка не раньше: {new Date(check.next_retry_at).toLocaleString('ru-RU')}</small>}</div>
+ return <div className="penalty-read-status" data-tone={tone(status)} role="status"><b>{name}</b><small>{detail}</small>{check?.reason&&reasons[check.reason]&&<small>{reasons[check.reason]}</small>}{check?.stage&&stages[check.stage]&&<small>Этап: {stages[check.stage]}{['id','orderID'].includes(check.expected_field||'')?' · поле '+check.expected_field:''}</small>}<small>Последняя проверка: {check?.checked_at&&Number.isFinite(Date.parse(check.checked_at))?new Date(check.checked_at).toLocaleString('ru-RU'):'ещё не завершена'}</small>{check?.next_retry_at&&['rate_limit','unavailable','pending_retry'].includes(status)&&Number.isFinite(Date.parse(check.next_retry_at))&&<small>Следующая попытка не раньше: {new Date(check.next_retry_at).toLocaleString('ru-RU')}</small>}</div>
 }
 export default function PenaltyConnection({storeId,onChanged,onStatus,onChecks}:{storeId:string;onChanged:()=>void;onStatus:(configured:boolean)=>void;onChecks:(checks?:Checks)=>void}){
  const path=PATH+'?store_id='+encodeURIComponent(storeId);
