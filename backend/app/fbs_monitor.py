@@ -31,17 +31,45 @@ def parse_time(value):
     except (ValueError,TypeError):
         return None
 
-def records(payload, field):
+STAGES=('fbs_orders','fbs_new','fbs_status','fbs_reshipment')
+FAILURE_REASONS=('invalid_cursor','repeated_cursor','page_limit','invalid_response','invalid_order_id',
+    'unexpected_order','order_id_missing','order_id_null','order_id_type','order_id_range','order_id_format','order_id_conflict')
+
+
+def fail(reason,stage=None):
+    exc=ValueError(reason)
+    if stage in STAGES:exc.fbs_stage=stage
+    raise exc
+
+
+def records(payload, field, stage=None):
     if not isinstance(payload, dict) or not isinstance(payload.get(field), list):
-        raise ValueError('invalid_response')
+        fail('invalid_response',stage)
     if not all(isinstance(row, dict) for row in payload[field]):
-        raise ValueError('invalid_response')
+        fail('invalid_response',stage)
     return payload[field]
 
-def order_id(row, field='id'):
-    val = row.get(field)
-    if type(val) is not int or val <= 0:
-        raise ValueError('invalid_order_id')
+
+def exact_order_id(val,stage):
+    if val is None:fail('order_id_null',stage)
+    if type(val) is str:
+        # Decimal string transport may occur, but no lossy/coercive parsing.
+        if not re.fullmatch(r'[1-9][0-9]{0,18}',val):fail('order_id_format',stage)
+        val=int(val)
+    elif type(val) is not int:
+        fail('order_id_type',stage)
+    if not 1<=val<=2**63-1:fail('order_id_range',stage)
+    return val
+
+
+def order_id(row, field='id', stage=None):
+    if field not in row:fail('order_id_missing',stage)
+    val=exact_order_id(row[field],stage)
+    # Documented fields differ by endpoint. Never fall back to another field.
+    # An additional explicitly recognised alias must agree with the documented ID.
+    for alias in ('id','orderID'):
+        if alias!=field and alias in row:
+            if exact_order_id(row[alias],stage)!=val:fail('order_id_conflict',stage)
     return val
 
 async def collect(token, *, current, request=guard.request, monotonic=time.monotonic, sleep=asyncio.sleep):
@@ -72,8 +100,8 @@ async def collect(token, *, current, request=guard.request, monotonic=time.monot
     # A 7-day window is a stated coverage boundary, not a complete order history.
     now = int(current.timestamp())
     items, cursor, seen = {}, 0, set()
-    def remember_order(row):
-        oid=order_id(row)
+    def remember_order(row,stage):
+        oid=order_id(row,stage=stage)
         if row.get('deliveryType','fbs') != 'fbs':
             other_types.add(oid)
             if oid in items:conflicts.add(oid)
@@ -82,41 +110,41 @@ async def collect(token, *, current, request=guard.request, monotonic=time.monot
         remember(items,oid,row,('createdAt','cargoType','isPickupPointShipmentAllowed'))
     for _ in range(MAX_PAGES):
         packet = await read('fbs_orders', params={'limit':1000,'next':cursor,'dateFrom':now-7*86400,'dateTo':now})
-        batch = records(packet,'orders')
+        batch = records(packet,'orders','fbs_orders')
         for row in batch:
-            remember_order(row)
+            remember_order(row,'fbs_orders')
         # WB may return an empty page before completion. Null, zero or
         # unchanged cursor on an empty page terminate; other new cursors advance.
         if 'next' not in packet:
-            raise ValueError('invalid_cursor')
+            fail('invalid_cursor','fbs_orders')
         next_cursor = packet['next']
         if next_cursor is None:
             if not batch:break
-            raise ValueError('invalid_cursor')
+            fail('invalid_cursor','fbs_orders')
         if type(next_cursor) is not int or next_cursor < 0:
-            raise ValueError('invalid_cursor')
+            fail('invalid_cursor','fbs_orders')
         if next_cursor == 0 or (not batch and next_cursor == cursor):
             break
         if next_cursor in seen or next_cursor == cursor:
-            raise ValueError('repeated_cursor')
+            fail('repeated_cursor','fbs_orders')
         seen.add(next_cursor);cursor=next_cursor
     else:
-        raise ValueError('page_limit')
-    for row in records(await read('fbs_new'),'orders'):
+        fail('page_limit','fbs_orders')
+    for row in records(await read('fbs_new'),'orders','fbs_new'):
         # WB new endpoint is FBS, but excludes explicit alternate delivery types.
-        remember_order(row)
+        remember_order(row,'fbs_new')
     statuses = {}
     ids = list(items)
     for i in range(0,len(ids),1000):
         batch_ids = ids[i:i+1000]
-        for row in records(await read('fbs_status',body={'orders':batch_ids}),'orders'):
-            oid = order_id(row)
+        for row in records(await read('fbs_status',body={'orders':batch_ids}),'orders','fbs_status'):
+            oid = order_id(row,stage='fbs_status')
             if oid not in batch_ids:
-                raise ValueError('unexpected_order')
+                fail('unexpected_order','fbs_status')
             remember(statuses,oid,row,('supplierStatus','wbStatus'))
     # This endpoint specifically signals orders requiring redispatch; it is not
     # interchangeable with supplierStatus=complete.
-    redispatch = {order_id(row,'orderID') for row in records(await read('fbs_reshipment'),'orders')}
+    redispatch = {order_id(row,'orderID','fbs_reshipment') for row in records(await read('fbs_reshipment'),'orders','fbs_reshipment')}
     result = dict(checked_at=current.isoformat(),window_days=7,orders=len(items),
                   pvz_denied=0,pvz_unknown=0,awaiting_acceptance=0,
                   age_warning=0,status_unknown=0,time_unknown=0,redispatch=len(redispatch))
@@ -240,8 +268,8 @@ async def tick():
             if match:status=int(match.group(1))
         error='token_or_scope' if status in (401,403) else 'rate_limit' if status==429 else 'unavailable'
         stage=getattr(exc,'fbs_stage',None)
-        if stage not in ('fbs_orders','fbs_new','fbs_status','fbs_reshipment'):stage=None
-        reason='timeout' if isinstance(exc,TimeoutError) else next((r for r in ('invalid_cursor','repeated_cursor','page_limit','invalid_response','invalid_order_id','unexpected_order') if str(exc)==r),None)
+        if stage not in STAGES:stage=None
+        reason='timeout' if isinstance(exc,TimeoutError) else next((r for r in FAILURE_REASONS if str(exc)==r),None)
     with Session() as db:
         cfg=locked_state(db,store_id);store=db.get(StoreProfile,store_id);account=effective_account(db,store_id);owner=db.get(User,user_id)
         if (cfg.get('enabled') is not True or cfg.get('owner_id')!=user_id

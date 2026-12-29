@@ -287,3 +287,61 @@ def test_empty_advances_preserve_page_limit(monkeypatch):
     with pytest.raises(ValueError,match='page_limit'):
         asyncio.run(m.collect('synthetic',current=datetime.now(timezone.utc),request=request))
     assert request.await_count==3
+
+@pytest.mark.parametrize('value,expected',[(1,1),('1',1),(2**63-1,2**63-1),(str(2**63-1),2**63-1)])
+def test_exact_order_id_transport(value,expected):
+    assert m.order_id({'id':value},stage='fbs_orders')==expected
+
+
+@pytest.mark.parametrize('row,reason',[
+    ({},'order_id_missing'),({'orderID':1},'order_id_missing'),({'id':None},'order_id_null'),
+    ({'id':False},'order_id_type'),({'id':True},'order_id_type'),({'id':1.0},'order_id_type'),
+    ({'id':-1},'order_id_range'),({'id':0},'order_id_range'),({'id':2**63},'order_id_range'),
+    ({'id':str(2**63)},'order_id_range'),({'id':'01'},'order_id_format'),
+    ({'id':' 1'},'order_id_format'),({'id':'1 '},'order_id_format'),({'id':'1e3'},'order_id_format'),
+    ({'id':'١'},'order_id_format'),({'id':'1.0'},'order_id_format'),
+    ({'id':1,'orderID':2},'order_id_conflict'),({'id':1,'orderID':True},'order_id_type'),
+])
+def test_bad_order_id_not_coerced_or_inferred(row,reason):
+    with pytest.raises(ValueError,match='^'+reason+'$') as err:
+        m.order_id(row,stage='fbs_orders')
+    assert err.value.fbs_stage=='fbs_orders'
+
+
+def test_documented_id_fields_normalize_exactly_across_all_endpoints():
+    now=datetime(2026,12,29,tzinfo=timezone.utc)
+    row={'id':'123','cargoType':1,'createdAt':(now-timedelta(hours=21)).isoformat(),'isPickupPointShipmentAllowed':True}
+    request=AsyncMock(side_effect=[
+        {'orders':[row],'next':0},{'orders':[{**row,'id':123,'orderID':'123'}]},
+        {'orders':[{'id':'123','supplierStatus':'new','wbStatus':'waiting'}]},
+        {'orders':[{'orderID':'123','id':123}]}])
+    result=asyncio.run(m.collect('synthetic',current=now,request=request))
+    assert result['orders']==1 and result['redispatch']==1 and result['age_warning']==1
+    assert request.await_args_list[2].kwargs['body']['orders']==[123]
+
+
+@pytest.mark.parametrize('stage,responses',[
+    ('fbs_orders',[{'orders':[{'id':None}],'next':0}]),
+    ('fbs_new',[{'orders':[],'next':0},{'orders':[{'id':None}]}]),
+    ('fbs_status',[{'orders':[{'id':123}],'next':0},{'orders':[]},{'orders':[{'id':None}]}]),
+    ('fbs_reshipment',[{'orders':[],'next':0},{'orders':[]},{'orders':[{'orderID':None}]}]),
+])
+def test_order_id_rejection_has_safe_stage_on_each_endpoint(stage,responses):
+    with pytest.raises(ValueError,match='^order_id_null$') as err:
+        asyncio.run(m.collect('synthetic',current=datetime.now(timezone.utc),request=AsyncMock(side_effect=responses)))
+    assert err.value.fbs_stage==stage
+
+
+def test_reshipment_does_not_fallback_to_id():
+    with pytest.raises(ValueError,match='^order_id_missing$'):
+        m.order_id({'id':123},'orderID','fbs_reshipment')
+
+
+@pytest.mark.parametrize('stage,expected',[('fbs_orders','id'),('fbs_new','id'),('fbs_status','id'),('fbs_reshipment','orderID')])
+def test_diagnostics_publish_only_fixed_expected_field(stage,expected):
+    from app.penalty_connection import monitor_readback
+    cfg={'enabled':True,'status':'unavailable','check_binding':'bound','failure_reason':'order_id_missing','failure_stage':stage}
+    result=monitor_readback(cfg,'bound','fbs')
+    assert result['expected_field']==expected
+    assert result['reason']=='order_id_missing' and result['stage']==stage
+    assert 'bound' not in str(result)
