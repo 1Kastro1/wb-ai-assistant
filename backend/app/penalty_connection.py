@@ -3,7 +3,7 @@ local prefilters, not signature or provider verification. Never expose a token.
 """
 import base64
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from uuid import UUID
 from sqlalchemy import select
 from .db import Account, StoreProfile, setting, set_setting
@@ -50,12 +50,54 @@ def effective_account(db,store_id):
     return row
 
 
+def monitor_readback(cfg,binding,kind,current=None):
+    """Only display completion for the selected credential and a fresh complete read."""
+    current=current or datetime.now(timezone.utc)
+    if cfg.get('enabled') is not True:return {'status':'disabled','checked_at':None}
+    bound=(cfg.get('check_binding') or cfg.get('snapshot_binding')) if kind=='fbs' else cfg.get('credential_fingerprint')
+    if not binding or bound!=binding:return {'status':'pending','checked_at':None}
+    status=cfg.get('status','pending')
+    snapshot=cfg.get('snapshot') or {}
+    checked=cfg.get('last_check') or (snapshot.get('checked_at') if status=='ok' else None)
+    details={}
+    if kind=='fbs':
+        stamp=cfg.get('last_attempt')
+        if type(stamp) in (int,float) and stamp>0:
+            try:
+                attempt=datetime.fromtimestamp(stamp,timezone.utc)
+                details['next_retry_at']=(attempt+timedelta(seconds=300)).isoformat()
+                if status=='checking':status='checking' if (current-attempt).total_seconds()<=45 else 'pending_retry'
+            except (ValueError,OverflowError,OSError):pass
+        if cfg.get('failure_reason') in ('timeout','invalid_cursor','repeated_cursor','page_limit','invalid_response','invalid_order_id','unexpected_order'):details['reason']=cfg['failure_reason']
+        if cfg.get('failure_stage') in ('fbs_orders','fbs_new','fbs_status','fbs_reshipment'):details['stage']=cfg['failure_stage']
+    if status=='checking' and kind!='fbs':status='pending'
+    if status=='ok':
+        if kind=='fbs' and cfg.get('snapshot_binding')!=binding:
+            return {'status':'pending','checked_at':None}
+        if kind=='fbs' and snapshot.get('coverage_partial'):
+            status='partial'
+        else:
+            try:
+                dt=datetime.fromisoformat(str(snapshot.get('checked_at')).replace('Z','+00:00'))
+                age=(current-dt).total_seconds()
+                if not 0<=age<=(600 if kind=='fbs' else 43200):status='stale'
+                else:status='confirmed'
+            except (TypeError,ValueError):status='pending'
+    if status not in ('confirmed','pending','checking','pending_retry','disabled','partial','pending_pages','pending_penalties','token_or_scope','rate_limit','unavailable','stale'):
+        status='pending'
+    return {'status':status,'checked_at':checked if isinstance(checked,str) else None,**details}
+
+
 def public_connection(db,store_id):
+    from . import fbs_monitor, dimension_monitor
+    lock_store(db,store_id)
     is_dedicated=dedicated(db,store_id)
     account=effective_account(db,store_id)
+    fingerprint=dimension_monitor.account_fingerprint(account.encrypted_token) if account else None
+    checks={kind:monitor_readback(module.state(db,store_id) if account else {},fingerprint,kind) for kind,module in (('fbs',fbs_monitor),('dimensions',dimension_monitor))}
     return {'store_id':store_id,'source':'dedicated' if is_dedicated else 'none',
         'configured':account is not None,'dedicated':is_dedicated,
-        'verification':'unverified' if is_dedicated else 'none'}
+        'verification':'unverified' if is_dedicated else 'none','checks':checks}
 
 
 def lock_store(db,store_id):

@@ -58,7 +58,7 @@ test('manual preparation and automation preview are separate without losing form
  assert.match(ui,/id="penalty-automation" className="penalty-panel" hidden=\{tab!=='automation'\}/);
  assert.match(ui,/В WB ничего не отправлено/);
  assert.match(ui,/<DimensionMonitor key=.*storeId=\{storeId\} connected=\{connectionConfigured\} onPrepare=\{\(\)=>addEvidence\(financeFocus\)\}/);
- assert.match(ui,/<FbsMonitor key=.*storeId=\{storeId\} connected=\{connectionConfigured\}\/>/);
+ assert.match(ui,/<FbsMonitor key=.*storeId=\{storeId\} connected=\{connectionConfigured\} check=\{connectionChecks\?\.fbs\}\/>/);
  const connection=read('PenaltyConnection.tsx');
  assert.match(connection,/type="password"/);
  assert.match(connection,/disconnect:true/);
@@ -72,4 +72,16 @@ test('manual preparation and automation preview are separate without losing form
  assert.doesNotMatch(ui,/aria-controls="penalty-manual"/);
  assert.match(css,/\.penalty-panel\[hidden\]\{display:none\}/);
  assert.match(css,/nav button\[data-coming-soon\] \.nav-copy\{\s*min-width:0;white-space:normal;overflow-wrap:anywhere/);
+});
+
+test('connection separates local save from fresh provider readback and collapses technical detail',()=>{
+ const con=read('PenaltyConnection.tsx'),ui=read('PenaltyArtifacts.tsx'),dim=read('DimensionMonitor.tsx'),fbs=read('FbsMonitor.tsx');
+ assert.match(con,/Отдельный токен сохранён/);
+ assert.match(con,/Чтение подтверждено/);
+ assert.match(con,/pending_pages:/);assert.match(con,/token_or_scope:/);assert.match(con,/rate_limit:/);assert.match(con,/stale:/);
+ assert.match(con,/Последняя проверка:/);
+ assert.match(con,/editor\.current\.open=false/);
+ assert.match(ui,/useEffect\(\(\)=>\{if\(tab==='automation'\).*scrollIntoView/);
+ assert.match(dim,/snapshot&&focusCase&&/);
+ assert.match(fbs,/penalty-monitor-row/);assert.doesNotMatch(ui,/Ручная сверка удержаний FBS/);
 });

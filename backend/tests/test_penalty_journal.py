@@ -138,3 +138,30 @@ def test_read_locks_store_before_snapshot_and_binding(client,monkeypatch):
     monkeypatch.setattr(j,'binding',recorded_binding)
     assert client.get(PATH).status_code==200
     assert events==[('lock','owner'),('snapshot','owner'),('binding','owner')]
+
+def test_expanded_report_preserves_only_exact_structured_inputs(client,monkeypatch):
+    setup(); raw=xlsx(); r=enqueue(client,raw,supply_date='2026-01-20'); assert r.status_code==200
+    details=r.json()['case_details']; assert details['card']=={'width':'10','length':'10','height':'10','volume':'1'}
+    assert details['warehouse']['length']=='20' and details['source_rows']==[2,3]
+    assert details['source_date_from']=='2026-01-01' and details['supply_date']=='2026-01-20'
+    assert 'Сверены фото' in details['operator_evidence']
+    assert not {'raw','photoUrls','xlsx','credential_binding'}&set(details)
+    f=client.post(PATH+'/fbs',json=fbs()).json()['case_details']
+    assert f['source_charge']=='99.30' and f['source_reversal_note']=='Не сторнирован'
+    assert f['elapsed_seconds']==172800 and f['point']=='ПВЗ' and f['acceptance']=='Подтверждена'
+    assert 'remaining' not in f and 'reversal' not in f
+    row={'nm_id':'100001','measurement_id':'900001','charged_at':'2026-12-10T00:00:00Z','amount':'123.45','reversal':'100.10','financial_status':'partial','measurement_status':'canceled','photo_count':2}
+    monitor={'status':'ok','snapshot':{'checked_at':'2026-12-29T00:00:00Z','window':{'dateFrom':'2026-11-29T00:00:00Z','dateTo':'2026-12-29T00:00:00Z'},'penalties':[row]}}
+    monkeypatch.setattr(j.dimension_monitor,'public_state',lambda db,store:monitor)
+    listed=client.get(PATH).json()['items']; assert listed[0]['financial']['remaining']=='23.35'
+    assert listed[0]['financial']['period']==monitor['snapshot']['window']
+    assert listed[0]['financial']['observation']=={'measurement_status':'canceled','photo_count':2}
+    assert 'financial' not in listed[1]
+
+def test_legacy_case_not_guessed_but_exact_reupload_enriches(client):
+    setup(); raw=xlsx(); created=enqueue(client,raw).json()
+    with Session() as db:
+        state=j.journal(db,'owner');state[0].pop('case_details');j.set_setting(db,j.key('owner'),state);db.commit()
+    assert 'case_details' not in client.get(PATH).json()['items'][0]
+    assert enqueue(client,raw,evidence='Другие обстоятельства подтвержденного замера').status_code==400
+    enriched=enqueue(client,raw).json();assert enriched['id']==created['id'] and enriched['case_details']==created['case_details']

@@ -47,12 +47,25 @@ def fbs_case(store,finance,scans,report,line):
     if a.astimezone(msk).date()<date(2026,12,1) or b.astimezone(msk).date()>date(2027,1,31) or b>datetime.now(timezone.utc) or not 0<=(b-a).total_seconds()<=48*3600:fail()
     sec=int((b-a).total_seconds());elapsed=f'{sec//3600} ч {sec%3600//60} мин {sec%60} сек'
     draft=f'Здравствуйте! Просим проверить начисление «{FEE}» на {amount} ₽ в отчёте {report}, строка {line}. Задание {order}, поставка {supply}. По нашим материалам заказ создан {created}, первый скан WB: {scanned} ({elapsed}). Если нарушение не подтвердится, просим сторнировать начисление.'
-    return {'kind':'fbs','report':report,'line':line,'order':order,'supply':supply,'draft_text':draft,'evidence_sha256':sha256(json.dumps([report,line,order,supply,amount,created,scanned,scan_kind,source,acceptance],ensure_ascii=False).encode()).hexdigest(),'evidence_source':'Ручная сверка финансовой строки и записи WB владельцем; исходники не сохранены'}
+    return {'kind':'fbs','report':report,'line':line,'order':order,'supply':supply,'draft_text':draft,'evidence_sha256':sha256(json.dumps([report,line,order,supply,amount,created,scanned,scan_kind,source,acceptance],ensure_ascii=False).encode()).hexdigest(),'evidence_source':'Ручная сверка финансовой строки и записи WB владельцем; исходники не сохранены',
+            'case_details':{'fee':kind,'source_charge':format(Decimal(amount.replace(',','.')),'f'),
+                'source_reversal_note':reversal,'order_created_at':created,'first_scan_at':scanned,
+                'elapsed_seconds':sec,'model':model,'cargo':cargo,'point':point,
+                'scan_kind':scan_kind,'scan_source':source,'acceptance':acceptance}}
 
 def dimension_case(draft,payload):
+    from .penalty_artifacts import GROUNDS
+    g=draft['group']
+    # Persist only the validated selected row's structured evidence, never the workbook/photos.
+    details={'source_date_from':payload.date_from.isoformat(),'source_date_to':payload.date_to.isoformat(),
+        'ground':GROUNDS[payload.ground],'operator_evidence':payload.evidence.strip(),
+        'supply_date':payload.supply_date.isoformat() if payload.supply_date else None,
+        'subject':g.get('subject') or None,'card':g['card'],'warehouse':g['warehouse'],
+        'source_rows':g['rows'][:20],'source_row_count':len(g['rows'])}
     return {'kind':'dimensions','nm_id':payload.nm_id,'measurement_id':payload.measurement_id,
             'draft_text':draft['message'],'report_sha256':draft['report_sha256'],
-            'evidence_source':'Исходный XLSX проверен при постановке в очередь; файл и фото не сохранены'}
+            'evidence_source':'Исходный XLSX проверен при постановке в очередь; файл и фото не сохранены',
+            'case_details':details}
 
 def key(store):return 'penalty-journal:'+store
 
@@ -85,6 +98,12 @@ def enqueue(db,store,case):
         if row.get('credential_binding')!=current:continue
         if identity(row)==ident:
             if all(row.get(k)==v for k,v in case.items()):return visible(row,current)
+            # A legacy row can be enriched only by re-preparing exactly the same
+            # original verified inputs, not by guessing fields from its draft.
+            if not row.get('case_details') and case.get('case_details') and all(row.get(k)==v for k,v in case.items() if k!='case_details'):
+                updated={**row,'case_details':case['case_details']}
+                set_setting(db,key(store),[updated if r['id']==row['id'] else r for r in items])
+                return visible(updated,current)
             raise ValueError('Этот случай уже в журнале с другими материалами; требуется ручная сверка.')
         if case['kind']==row['kind']=='fbs' and (case['order']==row['order'] or (case['report'],case['line'])==(row['report'],row['line'])):
             raise ValueError('Задание или финансовая строка уже в журнале; исключите повторное обращение.')
@@ -158,7 +177,9 @@ def financial_summary(monitor):
             charge=finance_time(row['charged_at']);start=finance_time(snapshot['window']['dateFrom']);end=finance_time(snapshot['window']['dateTo'])
             if not start<=charge<=end:raise ValueError()
         except Exception:excluded+=1;continue
-        indexed[ident]={'status':row['financial_status'],'amount':str(amount),'reversal':str(reversal),'checked_at':snapshot['checked_at'],'source':'WB measurement-penalties','charged_at':row['charged_at'],'snapshot_status':monitor.get('status','unknown')}
+        indexed[ident]={'status':row['financial_status'],'amount':str(amount),'reversal':str(reversal),'checked_at':snapshot['checked_at'],'source':'WB measurement-penalties','charged_at':row['charged_at'],'snapshot_status':monitor.get('status','unknown'),'remaining':str(amount-reversal),
+            'period':{'dateFrom':snapshot['window']['dateFrom'],'dateTo':snapshot['window']['dateTo']},
+            'observation':{k:row[k] for k in ('card','warehouse','excess_pct','measurement_status','decision_at','multiplier_from','multiplier_to','warehouse_match','photo_count') if k in row}}
         included+=1;a+=amount;b+=reversal
     # Totals are suppressed rather than treating excluded rows as zero.
     complete=excluded==0

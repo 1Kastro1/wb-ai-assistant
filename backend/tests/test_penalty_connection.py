@@ -37,7 +37,7 @@ def test_connection_owner_store_csrf_and_primary_unchanged(client):
     assert client.patch(PATH,json={'token':token}).status_code==403
     client.headers['X-CSRF-Token']=csrf
     response=client.patch(PATH,json={'token':token});assert response.status_code==200,response.text
-    assert token not in response.text and response.json()=={'store_id':'owner','source':'dedicated','configured':True,'dedicated':True,'verification':'unverified'}
+    assert token not in response.text and response.json()=={'store_id':'owner','source':'dedicated','configured':True,'dedicated':True,'verification':'unverified','checks':{'fbs':{'status':'disabled','checked_at':None},'dimensions':{'status':'disabled','checked_at':None}}}
     with Session() as db:
         assert wb_token(db,'owner')==old
         assert decrypt_secret(c.effective_account(db,'owner').encrypted_token)==token
@@ -88,7 +88,7 @@ def test_monitor_uses_only_dedicated_even_on_rejection(client,monkeypatch):
     asyncio.run(m.tick())
     assert calls==[(token,m.OPS[0])]
     with Session() as db:
-        assert m.public_state(db,'owner')['status']=='unavailable'
+        assert m.public_state(db,'owner')['status']=='token_or_scope'
         cfg=m.state(db,'owner');cfg['last_attempt']=0;m.set_setting(db,m.key('owner'),cfg)
         m.set_setting(db,m.quota_key(token),{'last':0});db.commit()
     asyncio.run(m.tick());assert calls==[(token,m.OPS[0]),(token,m.OPS[0])]
@@ -135,3 +135,49 @@ def test_enable_locks_store_before_credential_check(client,monkeypatch):
     for route in ('/dimension-monitor/owner','/fbs-monitor/owner'):
         events.clear();assert client.patch(route,json={'enabled':True}).status_code==200
         assert events[:2]==[('lock','owner'),('check','owner')]
+
+def test_connection_readback_current_binding_complete_disabled_stale_and_rotation(client):
+    from app import fbs_monitor as f
+    from datetime import datetime,timezone,timedelta
+    primary();assert client.patch(PATH,json={'token':jwt()}).status_code==200
+    now=datetime.now(timezone.utc);fresh=now.isoformat()
+    with Session() as db:
+        encrypted=c.effective_account(db,'owner').encrypted_token
+        binding=m.account_fingerprint(encrypted)
+        f.set_setting(db,f.key('owner'),{'enabled':True,'status':'ok','snapshot_binding':binding,'snapshot':{'checked_at':fresh,'coverage_partial':False}})
+        m.set_setting(db,m.key('owner'),{'enabled':True,'status':'ok','credential_fingerprint':binding,'snapshot':{'checked_at':fresh}})
+        db.commit()
+    data=client.get(PATH).json();assert all(v['status']=='confirmed' for v in data['checks'].values());assert binding not in str(data)
+    with Session() as db:
+        fc=f.state(db,'owner');fc['snapshot']['coverage_partial']=True;f.set_setting(db,f.key('owner'),fc)
+        mc=m.state(db,'owner');mc.update(status='pending_pages',last_check=fresh);m.set_setting(db,m.key('owner'),mc);db.commit()
+    checks=client.get(PATH).json()['checks'];assert checks['fbs']['status']=='partial' and checks['dimensions']['status']=='pending_pages'
+    with Session() as db:
+        fc=f.state(db,'owner');fc.update(status='rate_limit',check_binding=binding,last_check=fresh);f.set_setting(db,f.key('owner'),fc)
+        mc=m.state(db,'owner');mc.update(status='token_or_scope',last_check=fresh);m.set_setting(db,m.key('owner'),mc);db.commit()
+    checks=client.get(PATH).json()['checks'];assert checks['fbs']=={'status':'rate_limit','checked_at':fresh} and checks['dimensions']['status']=='token_or_scope'
+    with Session() as db:
+        old=(now-timedelta(hours=13)).isoformat()
+        fc=f.state(db,'owner');fc.update(status='ok',snapshot={'checked_at':old,'coverage_partial':False});f.set_setting(db,f.key('owner'),fc)
+        mc=m.state(db,'owner');mc.update(status='ok',snapshot={'checked_at':old});m.set_setting(db,m.key('owner'),mc);db.commit()
+    assert all(v['status']=='stale' for v in client.get(PATH).json()['checks'].values())
+    assert client.patch(PATH,json={'token':jwt()}).status_code==200
+    assert all(v=={'status':'disabled','checked_at':None} for v in client.get(PATH).json()['checks'].values())
+    assert client.patch(PATH,json={'disconnect':True}).status_code==200
+    assert not client.get(PATH).json()['configured']
+
+def test_readback_pending_check_is_bounded_and_reason_sanitized():
+    from datetime import datetime,timezone,timedelta
+    now=datetime.now(timezone.utc)
+    cfg={'enabled':True,'status':'checking','check_binding':'bound','last_attempt':now.timestamp()}
+    r=c.monitor_readback(cfg,'bound','fbs',now)
+    assert r['status']=='checking'
+    assert datetime.fromisoformat(r['next_retry_at'])==now+timedelta(seconds=300)
+    assert c.monitor_readback(cfg,'bound','fbs',now+timedelta(seconds=46))['status']=='pending_retry'
+    cfg.update(status='unavailable',failure_reason='timeout',failure_stage='fbs_status')
+    r=c.monitor_readback(cfg,'bound','fbs',now)
+    assert r['reason']=='timeout' and r['stage']=='fbs_status'
+    cfg.update(failure_reason='private raw data',failure_stage='private raw data')
+    r=c.monitor_readback(cfg,'bound','fbs',now)
+    assert 'reason' not in r and 'stage' not in r
+    assert c.monitor_readback(cfg,'new-binding','fbs',now)=={'status':'pending','checked_at':None}

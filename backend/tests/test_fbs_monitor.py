@@ -251,3 +251,39 @@ def test_failure_notification_matches_classification_only(client,monkeypatch,ups
     with Session() as db:assert m.public_state(db,'fbs1')['status']==classification
     assert len(messages)==1 and expected in messages[0] and 'private-detail' not in messages[0] and 'test-only' not in messages[0]
     if classification=='rate_limit':assert 'менять ключ не требуется' in messages[0] and 'Маркетплейс' not in messages[0]
+
+@pytest.mark.parametrize('pages,cursors',[
+    ([{'orders':[],'next':None}],[0]),
+    ([{'orders':[],'next':0}],[0]),
+    ([{'orders':[],'next':7},{'orders':[],'next':7}],[0,7]),
+    ([{'orders':[],'next':7},{'orders':[],'next':8},{'orders':[],'next':None}],[0,7,8]),
+])
+def test_documented_empty_pages_complete(pages,cursors):
+    request=AsyncMock(side_effect=[*pages,{'orders':[]},{'orders':[]}])
+    result=asyncio.run(m.collect('synthetic',current=datetime.now(timezone.utc),request=request))
+    assert result['orders']==0
+    assert [call.kwargs['params']['next'] for call in request.await_args_list if call.args==('wb','fbs_orders')]==cursors
+    assert [call.args for call in request.await_args_list[-2:]]==[('wb','fbs_new'),('wb','fbs_reshipment')]
+
+
+@pytest.mark.parametrize('pages',[
+    [{'orders':[]}],
+    [{'orders':[],'next':False}],
+    [{'orders':[],'next':True}],
+    [{'orders':[],'next':-1}],
+    [{'orders':[],'next':'0'}],
+    [{'orders':[{'id':1}],'next':None}],
+    [{'orders':[],'next':7},{'orders':[],'next':8},{'orders':[],'next':7}],
+    [{'orders':[],'next':7},{'orders':[{'id':1}],'next':7}],
+])
+def test_invalid_or_cyclic_cursor_never_confirms(pages):
+    with pytest.raises(ValueError):
+        asyncio.run(m.collect('synthetic',current=datetime.now(timezone.utc),request=AsyncMock(side_effect=pages)))
+
+
+def test_empty_advances_preserve_page_limit(monkeypatch):
+    monkeypatch.setattr(m,'MAX_PAGES',3)
+    request=AsyncMock(side_effect=[{'orders':[],'next':x} for x in (1,2,3)])
+    with pytest.raises(ValueError,match='page_limit'):
+        asyncio.run(m.collect('synthetic',current=datetime.now(timezone.utc),request=request))
+    assert request.await_count==3
