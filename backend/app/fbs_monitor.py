@@ -53,7 +53,11 @@ async def collect(token, *, current, request=guard.request, monotonic=time.monot
         if last is not None:
             await sleep(max(0, .2-(monotonic()-last)))
         last=monotonic()
-        return await request('wb', operation, token=token, **kw)
+        try:return await request('wb', operation, token=token, **kw)
+        except Exception as exc:
+            # Internal fixed operation label only; never retain upstream payload.
+            exc.fbs_stage=operation
+            raise
     conflicts=set()
     other_types=set()
     def remember(target,oid,row,fields):
@@ -81,13 +85,18 @@ async def collect(token, *, current, request=guard.request, monotonic=time.monot
         batch = records(packet,'orders')
         for row in batch:
             remember_order(row)
-        next_cursor = packet.get('next')
+        # WB may return an empty page before completion. Null, zero or
+        # unchanged cursor on an empty page terminate; other new cursors advance.
+        if 'next' not in packet:
+            raise ValueError('invalid_cursor')
+        next_cursor = packet['next']
+        if next_cursor is None:
+            if not batch:break
+            raise ValueError('invalid_cursor')
         if type(next_cursor) is not int or next_cursor < 0:
             raise ValueError('invalid_cursor')
-        if next_cursor == 0:
+        if next_cursor == 0 or (not batch and next_cursor == cursor):
             break
-        if not batch:
-            raise ValueError('incomplete_page')
         if next_cursor in seen or next_cursor == cursor:
             raise ValueError('repeated_cursor')
         seen.add(next_cursor);cursor=next_cursor
@@ -217,11 +226,12 @@ async def tick():
         account=effective_account(db,store_id)
         if not account or account.encrypted_token!=encrypted:return
         generation=cfg.get('generation')
-        cfg['last_attempt']=now.timestamp()
+        cfg.update(last_attempt=now.timestamp(),status='checking',check_binding=fingerprint(encrypted))
+        cfg.pop('failure_reason',None);cfg.pop('failure_stage',None)
         set_setting(db,key(store_id),cfg);db.commit()
     try:
         result=await asyncio.wait_for(collect(decrypt_secret(encrypted),current=now),timeout=45)
-        error=None
+        error=None;reason=None;stage=None
     except Exception as exc:
         result=None
         status=getattr(getattr(exc,'response',None),'status_code',None)
@@ -229,14 +239,18 @@ async def tick():
             match=re.match(r'^wb: HTTP (\d{3})\.',str(exc))
             if match:status=int(match.group(1))
         error='token_or_scope' if status in (401,403) else 'rate_limit' if status==429 else 'unavailable'
+        stage=getattr(exc,'fbs_stage',None)
+        if stage not in ('fbs_orders','fbs_new','fbs_status','fbs_reshipment'):stage=None
+        reason='timeout' if isinstance(exc,TimeoutError) else next((r for r in ('invalid_cursor','repeated_cursor','page_limit','invalid_response','invalid_order_id','unexpected_order') if str(exc)==r),None)
     with Session() as db:
         cfg=locked_state(db,store_id);store=db.get(StoreProfile,store_id);account=effective_account(db,store_id);owner=db.get(User,user_id)
         if (cfg.get('enabled') is not True or cfg.get('owner_id')!=user_id
                 or cfg.get('generation')!=generation or cfg.get('last_attempt')!=now.timestamp() or not store or store.provider!='wb'
                 or not account or account.encrypted_token!=encrypted or not owner or not owner.enabled or owner.role!='owner'):
             return
+        cfg['last_check']=datetime.now(timezone.utc).isoformat()
         if result is None:
-            cfg.update(status=error)
+            cfg.update(status=error,failure_reason=reason,failure_stage=stage)
             if error=='rate_limit':cfg['last_attempt']=time.time()  # full five-minute store cooldown after response
             message=update_failure_message(error)
         else:

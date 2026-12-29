@@ -1,11 +1,10 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {api,apiArtifactDownload} from './client';
-import FbsDeductionReview from './FbsDeductionReview';
 import FbsMonitor from './FbsMonitor';
 import DimensionMonitor from './DimensionMonitor';
 import PenaltyJournal from './PenaltyJournal';
-import PenaltyConnection from './PenaltyConnection';
+import PenaltyConnection,{type Checks} from './PenaltyConnection';
 
 type Dimensions={width:string;length:string;height:string;volume:string|null};
 type Measurement={nm_id:string;measurement_id:string;subject:string;card:Dimensions;warehouse:Dimensions;difference:string;rows:number[];conflict:boolean};
@@ -18,9 +17,11 @@ const dims=(d:Dimensions)=>[d.width,d.length,d.height].map(v=>v.replace('.',',')
 function save(blob:Blob,name:string){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 export default function PenaltyArtifacts({storeId,storeName}:{storeId:string;storeName:string}){
  const [tab,setTab]=useState<'journal'|'manual'|'automation'>('journal');
+ useEffect(()=>{if(tab==='automation'){const frame=requestAnimationFrame(()=>document.getElementById('penalty-automation')?.scrollIntoView({block:'start'}));return()=>cancelAnimationFrame(frame)}},[tab]);
  const [journalRevision,setJournalRevision]=useState(0);
  const [connectionRevision,setConnectionRevision]=useState(0);
  const [connectionConfigured,setConnectionConfigured]=useState(false);
+ const [connectionChecks,setConnectionChecks]=useState<Checks>();
  const [evidenceFocus,setEvidenceFocus]=useState<{nm_id:string;measurement_id?:string}>();
  const [financeFocus,setFinanceFocus]=useState<{nm_id:string;measurement_id?:string}|undefined>();
  const [file,setFile]=useState<File|null>(null),[report,setReport]=useState<Report|null>(null),[photos,setPhotos]=useState<File[]>([]);
@@ -97,9 +98,9 @@ export default function PenaltyArtifacts({storeId,storeName}:{storeId:string;sto
   </div>
   <div id="penalty-automation" className="penalty-panel" hidden={tab!=='automation'}>
    <div className="penalty-journal-head"><h2>Источники и настройки</h2><button type="button" onClick={()=>setTab('journal')}>Свернуть источники</button></div>
-   {tab==='automation'&&<><PenaltyConnection key={storeId} storeId={storeId} onStatus={setConnectionConfigured} onChanged={()=>{setConnectionRevision(n=>n+1);setJournalRevision(n=>n+1);setFinanceFocus(undefined);setEvidenceFocus(undefined);choose(null)}}/><FbsMonitor key={storeId+':'+connectionRevision} storeId={storeId} connected={connectionConfigured}/></>}
-   <details className="penalty-source-fold"><summary>Ручная сверка удержаний FBS</summary><FbsDeductionReview key={storeId+':'+connectionRevision} storeId={storeId} onQueued={()=>{setJournalRevision(n=>n+1);setTab('journal')}}/></details>
-   {tab==='automation'&&<DimensionMonitor key={storeId+':'+connectionRevision} storeId={storeId} connected={connectionConfigured} onPrepare={()=>addEvidence(financeFocus)} focusCase={financeFocus} onClearFocus={()=>setFinanceFocus(undefined)}/>}
+   {tab==='automation'&&<><PenaltyConnection key={storeId} storeId={storeId} onStatus={setConnectionConfigured} onChecks={setConnectionChecks} onChanged={()=>{setConnectionRevision(n=>n+1);setJournalRevision(n=>n+1);setFinanceFocus(undefined);setEvidenceFocus(undefined);choose(null)}}/><FbsMonitor key={storeId+':'+connectionRevision} storeId={storeId} connected={connectionConfigured} check={connectionChecks?.fbs}/></>}
+
+   {tab==='automation'&&<DimensionMonitor key={storeId+':'+connectionRevision} storeId={storeId} connected={connectionConfigured} onPrepare={()=>addEvidence(financeFocus)} focusCase={financeFocus} check={connectionChecks?.dimensions} onClearFocus={()=>setFinanceFocus(undefined)}/>}
   </div>
  </section>;
 }

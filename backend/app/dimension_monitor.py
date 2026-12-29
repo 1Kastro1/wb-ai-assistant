@@ -205,7 +205,7 @@ async def tick():
     except Exception as exc:
         data=None
         message=str(exc)
-        status='partial' if message=='partial_report' else 'rate_limit' if message.startswith('wb: HTTP 429.') else 'unavailable'
+        status='partial' if message=='partial_report' else 'rate_limit' if message.startswith('wb: HTTP 429.') else 'token_or_scope' if message.startswith(('wb: HTTP 401.','wb: HTTP 403.')) else 'unavailable'
     with Session() as db:
         # Quota remains reserved even if the owner disables monitoring or rotates credentials during I/O.
         quota(db,token)
@@ -214,7 +214,7 @@ async def tick():
         if (cfg.get('enabled') is not True or cfg.get('owner_id')!=user_id or cfg.get('last_attempt')!=attempt or cfg.get('generation')!=generation
             or not store or store.provider!='wb' or not account or account.encrypted_token!=encrypted
             or not owner or not owner.enabled or owner.role!='owner'):return
-        cfg['status']=status
+        cfg.update(status=status,last_check=datetime.now(timezone.utc).isoformat())
         if status=='pending_pages':
             cfg['progress']=updated
         elif data is not None and operation==OPS[0]:
