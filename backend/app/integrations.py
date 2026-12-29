@@ -261,6 +261,8 @@ web_research = WebResearchProvider()
 
 def wb_token(db, account_id=None):
     account_id = account_id or setting(db, 'active_store', 'owner')
+    if account_id.startswith('penalty:wildberries:'):
+        raise ValueError('Этот токен предназначен только для контроля штрафов')
     row = db.get(Account, account_id)
     if not row:
         raise ValueError('Сначала сохраните WB API Token в настройках')

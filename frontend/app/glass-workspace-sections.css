@@ -407,3 +407,64 @@
  .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] > .main .body .question-card .review-expand[open]>summary:focus-visible>.review-open-label {outline:2px solid Highlight;outline-offset:2px}
  .shell.experience-shell.workspace-design .workspace-command-input>.workspace-command-clear:focus-visible {outline-color:Highlight}
 }
+
+/* Penalty journal: one operational overview and two focused workspaces. */
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Сторнирование штрафов"] .penalty-workspace {
+  & .penalty-main-tabs {position:relative}
+  & .penalty-journal {display:grid;gap:14px;min-width:0}
+  & .penalty-journal-head {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  & .penalty-journal-head>div {min-width:0}
+  & .penalty-journal-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  & :is(.penalty-journal-kpis,.penalty-finance-grid) {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  & .penalty-finance-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+  & :is(.penalty-journal-kpis,.penalty-finance-grid)>button {display:grid;justify-items:start;gap:3px;min-width:0;text-align:left;background:var(--theme-paper);border:1px solid var(--section-edge);border-radius:var(--section-radius);padding:12px;color:var(--theme-ink);box-shadow:none}
+  & .penalty-finance-grid>button {background:var(--section-inset)}
+  & :is(.penalty-journal-kpis,.penalty-finance-grid)>button b {font-size:clamp(18px,2.1vw,30px);line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  & :is(.penalty-journal-kpis,.penalty-finance-grid)>button small {font-size:11px;color:var(--theme-muted)}
+  & .penalty-journal-kpis>button[aria-pressed=true] {border-color:var(--theme-accent);background:var(--section-inset)}
+  & .penalty-journal-tools {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  & .penalty-journal-tools .penalty-section-switch {flex:1}
+  & .penalty-journal-tools input {flex:1 1 200px;min-height:42px}
+  & .penalty-case {min-width:0;border-top:1px solid var(--section-edge)}
+  & .penalty-case-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(75px,auto) minmax(110px,auto) 16px;align-items:center;gap:14px;width:100%;margin:0;padding:13px 4px;background:transparent;border:0;text-align:left;border-radius:var(--section-small-radius);box-shadow:none}
+  & .penalty-case-row:hover {background:var(--section-inset)}
+  & .penalty-case-title {display:grid;gap:4px;min-width:0}
+  & .penalty-case-title small,& .penalty-case-date {color:var(--theme-muted);font-size:12px}
+  & .penalty-case-status {display:grid;min-width:0;gap:3px;border-radius:999px;padding:5px 9px;background:var(--section-inset);color:var(--theme-ink);font-size:12px;text-align:center}
+  & .penalty-case-status[data-status=sent_manual],& .penalty-case-status[data-status=response_manual] {background:var(--theme-ok-bg);color:var(--theme-ok)}
+  & .penalty-case-detail {display:grid;gap:8px;margin:0 0 10px;padding:12px;border-radius:var(--section-small-radius);background:var(--section-inset)}
+  & .penalty-case-finance {display:grid;gap:4px;min-width:0}
+  & .penalty-empty {padding:24px 12px;text-align:center;display:grid;justify-items:center;gap:8px;color:var(--theme-muted)}
+  & .penalty-source-fold {min-width:0;background:var(--theme-paper);padding:10px;border:1px solid var(--section-edge);border-radius:var(--section-radius)}
+  & .penalty-source-fold>summary {cursor:pointer;padding:7px;line-height:1.4;font-weight:600;color:var(--theme-ink)}
+  & .penalty-source-fold[open]>.penalty-card {margin-top:7px;border:0;box-shadow:none;background:transparent;padding:4px}
+  & :is(.penalty-kpi,.penalty-finance-grid button,.penalty-case-row):focus:not(:focus-visible) {outline:none}
+  & :is(.penalty-kpi,.penalty-finance-grid button,.penalty-case-row):focus-visible {outline:2px solid var(--theme-focus);outline-offset:1px}
+  @media(max-width:1000px){& .penalty-journal-kpis {grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:600px){
+   & .penalty-finance-grid {grid-template-columns:minmax(0,1fr)}
+   & .penalty-finance-grid>button {grid-template-columns:minmax(0,1fr) auto;align-items:center}
+   & .penalty-finance-grid>button small {grid-column:1/-1}
+   & .penalty-case-row {grid-template-columns:minmax(0,1fr) 18px;gap:5px 10px}
+   & .penalty-case-row>span:last-child {grid-column:2;grid-row:1}
+   & .penalty-case-date,& .penalty-case-status {grid-column:1;justify-self:start}
+   & .penalty-journal-tools .penalty-section-switch {flex-basis:100%}
+  }
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Сторнирование штрафов"] .penalty-workspace {
+ & .penalty-dashboard-actions {display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+ & .penalty-repeat-list {display:flex;gap:8px;flex-wrap:wrap}
+ & .penalty-journal-tools :is(input,select) {min-height:42px}
+ & #penalty-manual,& #penalty-automation {scroll-margin-top:16px}
+}
+.shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .body[data-section="Сторнирование штрафов"] .penalty-workspace {
+ & .penalty-heading .penalty-dashboard-actions {align-items:center}
+ & .penalty-finance-summary {gap:8px}
+ & .penalty-finance-grid>button,& .penalty-journal-kpis>button {padding:10px 12px}
+ & .penalty-journal-list {gap:8px}
+ & .penalty-journal-tools>button {flex:none}
+ & .penalty-journal-tools>select {flex:0 1 190px;width:auto;min-width:0}
+ & .penalty-case-row {padding:8px 4px}
+ & .penalty-case-status>small {color:inherit;text-align:center;line-height:1.3}
+ @media(max-width:600px){& .penalty-journal-tools>select {flex:1 1 100%;width:100%}}
+}

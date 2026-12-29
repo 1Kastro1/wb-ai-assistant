@@ -4,6 +4,8 @@ import os
 import re
 import hashlib
 import time
+from uuid import uuid4
+from .penalty_connection import effective_account, dedicated, claims, PREFIX
 from datetime import datetime, timezone
 from sqlalchemy import select
 from .db import Account, Session, StoreProfile, User, Setting, setting, set_setting
@@ -147,7 +149,8 @@ def fingerprint(encrypted):
 
 def public_state(db,store_id):
     cfg=state(db,store_id)
-    account=db.get(Account,store_id)
+    account=effective_account(db,store_id)
+    if not account:return {"enabled":False}
     visible={k:cfg[k] for k in ('enabled','status','snapshot') if k in cfg}
     if cfg.get('snapshot') and (not account or cfg.get('snapshot_binding')!=fingerprint(account.encrypted_token)):
         visible.pop('snapshot',None)
@@ -158,40 +161,48 @@ def state(db,store_id):
     return setting(db,key(store_id),{}) or {}
 
 def locked_state(db,store_id):
-    row=db.scalar(select(Setting).where(Setting.key==key(store_id)).with_for_update())
+    row=db.scalar(select(Setting).where(Setting.key==key(store_id)).with_for_update().execution_options(populate_existing=True))
     return dict(row.value or {}) if row else {}
 
-def invalidate_connection(db,store_id):
-    # Called transactionally on token replacement. Keep explicit opt-in but
-    # never show prior-account operational counts, even before the next poll.
+def invalidate_connection(db,store_id,new_primary_token=None):
+    if dedicated(db,store_id):
+        row=db.get(Account,PREFIX+store_id)
+        try:
+            if row and new_primary_token and claims(decrypt_secret(row.encrypted_token))[1]==claims(new_primary_token)[1]:return
+        except Exception:pass
     cfg=locked_state(db,store_id)
-    if not cfg:return
-    if cfg.get('owner_id'):resolve_incident(db,NOTICE,store_id,cfg['owner_id'])
-    for field in ('snapshot','snapshot_binding'):
-        cfg.pop(field,None)
-    cfg.update(status='unavailable',last_attempt=0)
-    set_setting(db,key(store_id),cfg)
+    if cfg:set_enabled(db,store_id,cfg.get("owner_id"),False,preserve_attempt=True)
+    return
 
-def set_enabled(db,store_id,user_id,enabled):
+def set_enabled(db,store_id,user_id,enabled,preserve_attempt=False):
     old=locked_state(db,store_id)
     if old.get('owner_id'):
         resolve_incident(db,NOTICE,store_id,old['owner_id'])
-    value={'enabled':enabled,'owner_id':user_id,'last_attempt':0}
+    value={'enabled':enabled,'owner_id':user_id,'last_attempt':old.get('last_attempt',0) if preserve_attempt else 0,'generation':uuid4().hex}
     set_setting(db,key(store_id),value)
     return value
 
 def plan(db, current):
     candidates=[]
-    for store,account in db.execute(select(StoreProfile,Account).join(Account,Account.id==StoreProfile.id)
-                                    .where(StoreProfile.provider=='wb')):
+    for store in db.scalars(select(StoreProfile).where(StoreProfile.provider=='wb')):
         cfg=state(db,store.id)
         if cfg.get('enabled') is not True or current-float(cfg.get('last_attempt',0))<INTERVAL:
             continue
+        account=effective_account(db,store.id)
+        if not account:continue
         owner=db.get(User,cfg.get('owner_id'))
         if not owner or not owner.enabled or owner.role!='owner':
             continue
         candidates.append((float(cfg.get('last_attempt',0)),store.id,account.encrypted_token,cfg['owner_id']))
     return sorted(candidates)
+
+def update_failure_message(error):
+    if error=='token_or_scope':
+        return 'WB не разрешил чтение данных FBS (401/403). Проверьте подключение выбранного магазина и право «Маркетплейс» у ключа WB. После исправления мониторинг повторит запрос автоматически.'
+    if error=='rate_limit':
+        return f'WB временно ограничил частоту запросов FBS (429). Повтор автоматически не раньше чем через {INTERVAL//60} мин; менять ключ не требуется. Предыдущий снимок, если есть, не обновлён.'
+    return 'Данные FBS не обновлены: WB API недоступен или вернул неполный ответ. Мониторинг повторит запрос автоматически; прежний снимок, если есть, остаётся без обновления.'
+
 
 async def tick():
     # Separate bounded task from review generation. No transaction is held
@@ -203,6 +214,9 @@ async def tick():
         _,store_id,encrypted,user_id=candidates[0]
         cfg=locked_state(db,store_id)
         if cfg.get('enabled') is not True or cfg.get('owner_id')!=user_id or now.timestamp()-float(cfg.get('last_attempt',0))<INTERVAL:return
+        account=effective_account(db,store_id)
+        if not account or account.encrypted_token!=encrypted:return
+        generation=cfg.get('generation')
         cfg['last_attempt']=now.timestamp()
         set_setting(db,key(store_id),cfg);db.commit()
     try:
@@ -216,15 +230,15 @@ async def tick():
             if match:status=int(match.group(1))
         error='token_or_scope' if status in (401,403) else 'rate_limit' if status==429 else 'unavailable'
     with Session() as db:
-        cfg=locked_state(db,store_id);store=db.get(StoreProfile,store_id);account=db.get(Account,store_id);owner=db.get(User,user_id)
+        cfg=locked_state(db,store_id);store=db.get(StoreProfile,store_id);account=effective_account(db,store_id);owner=db.get(User,user_id)
         if (cfg.get('enabled') is not True or cfg.get('owner_id')!=user_id
-                or cfg.get('last_attempt')!=now.timestamp() or not store or store.provider!='wb'
+                or cfg.get('generation')!=generation or cfg.get('last_attempt')!=now.timestamp() or not store or store.provider!='wb'
                 or not account or account.encrypted_token!=encrypted or not owner or not owner.enabled or owner.role!='owner'):
             return
         if result is None:
             cfg.update(status=error)
             if error=='rate_limit':cfg['last_attempt']=time.time()  # full five-minute store cooldown after response
-            message='Данные не обновлены. Проверьте доступ к категории «Маркетплейс» или состояние WB API.'
+            message=update_failure_message(error)
         else:
             cfg.update(status='ok',snapshot=result,snapshot_binding=fingerprint(encrypted))
             message=(f"Повторная отгрузка: {result['redispatch']}; без допуска ПВЗ: {result['pvz_denied']}; "

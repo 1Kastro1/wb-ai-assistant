@@ -11,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import select
 from .db import Account, Session, StoreProfile, User, Setting, setting, set_setting
 from .security import decrypt_secret, guard
+from .penalty_connection import effective_account, dedicated, claims, PREFIX
 
 INTERVAL=21600
 KEY='dimension-monitor:'
@@ -28,14 +29,14 @@ def quota_key(token):
     return 'dimension-monitor-quota:'+sha256(token.encode()).hexdigest()
 
 def quota(db,token):
-    row=db.scalar(select(Setting).where(Setting.key==quota_key(token)).with_for_update())
+    row=db.scalar(select(Setting).where(Setting.key==quota_key(token)).with_for_update().execution_options(populate_existing=True))
     return dict(row.value or {}) if row else {}
 
 def state(db,store_id):
     return setting(db,key(store_id),{}) or {}
 
 def locked_state(db,store_id):
-    row=db.scalar(select(Setting).where(Setting.key==key(store_id)).with_for_update())
+    row=db.scalar(select(Setting).where(Setting.key==key(store_id)).with_for_update().execution_options(populate_existing=True))
     return dict(row.value or {}) if row else {}
 
 def configure(db,store_id,owner_id,enabled):
@@ -45,12 +46,20 @@ def configure(db,store_id,owner_id,enabled):
     set_setting(db,key(store_id),value)
     return value
 
-def invalidate_connection(db,store_id):
+def invalidate_connection(db,store_id,new_primary_token=None):
+    if dedicated(db,store_id):
+        row=db.get(Account,PREFIX+store_id)
+        try:
+            if row and new_primary_token and claims(decrypt_secret(row.encrypted_token))[1]==claims(new_primary_token)[1]:return
+        except Exception:pass
+        cfg=locked_state(db,store_id)
+        if cfg:configure(db,store_id,cfg.get("owner_id"),False)
+        return
     cfg=locked_state(db,store_id)
     if not cfg:return
     # Keep explicit opt-in and cooldown; rotate generation, discard any
     # pending or completed snapshot from the previous account credential.
-    set_setting(db,key(store_id),{'enabled':cfg.get('enabled',False),'owner_id':cfg.get('owner_id'),
+    set_setting(db,key(store_id),{'enabled':False,'owner_id':cfg.get('owner_id'),
         'last_attempt':cfg.get('last_attempt',0),'generation':uuid4().hex,'status':'unavailable'})
 
 def decimal(v,monetary=False):
@@ -156,9 +165,11 @@ async def tick():
     current=datetime.now(timezone.utc)
     with Session() as db:
         candidates=[]
-        for store,account in db.execute(select(StoreProfile,Account).join(Account,Account.id==StoreProfile.id).where(StoreProfile.provider=='wb')):
+        for store in db.scalars(select(StoreProfile).where(StoreProfile.provider=='wb')):
             cfg=state(db,store.id)
             if cfg.get('enabled') is not True or current.timestamp()-float(cfg.get('last_attempt',0))<INTERVAL:continue
+            account=effective_account(db,store.id)
+            if not account:continue
             owner=db.get(User,cfg.get('owner_id'))
             if owner and owner.enabled and owner.role=='owner':
                 try:token=decrypt_secret(account.encrypted_token)
@@ -169,6 +180,8 @@ async def tick():
         _,store_id,encrypted,user_id=min(candidates)
         cfg=locked_state(db,store_id)
         if cfg.get('enabled') is not True or cfg.get('owner_id')!=user_id or current.timestamp()-float(cfg.get('last_attempt',0))<INTERVAL:return
+        account=effective_account(db,store_id)
+        if not account or account.encrypted_token!=encrypted:return
         token=decrypt_secret(encrypted)
         if current.timestamp()-float(quota(db,token).get('last',0))<INTERVAL:return
         fingerprint=account_fingerprint(encrypted)
@@ -197,7 +210,7 @@ async def tick():
         # Quota remains reserved even if the owner disables monitoring or rotates credentials during I/O.
         quota(db,token)
         set_setting(db,quota_key(token),{'last':datetime.now(timezone.utc).timestamp()});db.commit()
-        cfg=locked_state(db,store_id);store=db.get(StoreProfile,store_id);account=db.get(Account,store_id);owner=db.get(User,user_id)
+        cfg=locked_state(db,store_id);store=db.get(StoreProfile,store_id);account=effective_account(db,store_id);owner=db.get(User,user_id)
         if (cfg.get('enabled') is not True or cfg.get('owner_id')!=user_id or cfg.get('last_attempt')!=attempt or cfg.get('generation')!=generation
             or not store or store.provider!='wb' or not account or account.encrypted_token!=encrypted
             or not owner or not owner.enabled or owner.role!='owner'):return
@@ -218,8 +231,9 @@ async def tick():
 
 def public_state(db,store_id):
     cfg=state(db,store_id)
-    account=db.get(Account,store_id)
-    if not account or cfg.get('credential_fingerprint')!=account_fingerprint(account.encrypted_token):
+    account=effective_account(db,store_id)
+    if not account:return {'enabled':False}
+    if cfg.get('credential_fingerprint')!=account_fingerprint(account.encrypted_token):
         return {'enabled':cfg.get('enabled',False)}
     return {k:cfg[k] for k in ('enabled','last_attempt','status','snapshot') if k in cfg}
 
