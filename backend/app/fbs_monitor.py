@@ -1,0 +1,252 @@
+"""Read-only WB FBS monitoring. No shipment mutations, buyer data or LLM calls."""
+import asyncio
+import os
+import re
+import hashlib
+import time
+from datetime import datetime, timezone
+from sqlalchemy import select
+from .db import Account, Session, StoreProfile, User, Setting, setting, set_setting
+from .security import decrypt_secret, guard
+from .notification_center import report_incident, resolve_incident
+
+INTERVAL = 300
+# A local operational warning, not a WB contractual deadline or fine.
+AGE_WARNING_HOURS = 20
+ACTIVE = ('new', 'confirm', 'complete')
+PENDING_WB = ('waiting',)
+KEY = 'fbs-monitor:'
+NOTICE = 'fbs_monitor'
+MAX_PAGES = 20
+
+def key(store_id):
+    return KEY + store_id
+
+def parse_time(value):
+    try:
+        dt = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+        return dt.astimezone(timezone.utc) if dt.tzinfo else None
+    except (ValueError,TypeError):
+        return None
+
+def records(payload, field):
+    if not isinstance(payload, dict) or not isinstance(payload.get(field), list):
+        raise ValueError('invalid_response')
+    if not all(isinstance(row, dict) for row in payload[field]):
+        raise ValueError('invalid_response')
+    return payload[field]
+
+def order_id(row, field='id'):
+    val = row.get(field)
+    if type(val) is not int or val <= 0:
+        raise ValueError('invalid_order_id')
+    return val
+
+async def collect(token, *, current, request=guard.request, monotonic=time.monotonic, sleep=asyncio.sleep):
+    # A store is polled serially. Pace start times to WB's seller limit;
+    # guarded read operations do not retry an upstream failure themselves.
+    last=None
+    async def read(operation, **kw):
+        nonlocal last
+        if last is not None:
+            await sleep(max(0, .2-(monotonic()-last)))
+        last=monotonic()
+        return await request('wb', operation, token=token, **kw)
+    conflicts=set()
+    other_types=set()
+    def remember(target,oid,row,fields):
+        # Exclude addresses, comments and other irrelevant identity information.
+        observation={field:row.get(field) for field in fields}
+        if 'createdAt' in observation:observation['createdAt']=parse_time(observation['createdAt'])
+        if 'cargoType' in observation and type(observation['cargoType']) is not int:observation['cargoType']=None
+        if 'isPickupPointShipmentAllowed' in observation and type(observation['isPickupPointShipmentAllowed']) is not bool:observation['isPickupPointShipmentAllowed']=None
+        if oid in target and target[oid]!=observation:conflicts.add(oid)
+        else:target[oid]=observation
+    # List recent orders including closed supplies, plus every current new order.
+    # A 7-day window is a stated coverage boundary, not a complete order history.
+    now = int(current.timestamp())
+    items, cursor, seen = {}, 0, set()
+    def remember_order(row):
+        oid=order_id(row)
+        if row.get('deliveryType','fbs') != 'fbs':
+            other_types.add(oid)
+            if oid in items:conflicts.add(oid)
+            return
+        if oid in other_types:conflicts.add(oid)
+        remember(items,oid,row,('createdAt','cargoType','isPickupPointShipmentAllowed'))
+    for _ in range(MAX_PAGES):
+        packet = await read('fbs_orders', params={'limit':1000,'next':cursor,'dateFrom':now-7*86400,'dateTo':now})
+        batch = records(packet,'orders')
+        for row in batch:
+            remember_order(row)
+        next_cursor = packet.get('next')
+        if type(next_cursor) is not int or next_cursor < 0:
+            raise ValueError('invalid_cursor')
+        if next_cursor == 0:
+            break
+        if not batch:
+            raise ValueError('incomplete_page')
+        if next_cursor in seen or next_cursor == cursor:
+            raise ValueError('repeated_cursor')
+        seen.add(next_cursor);cursor=next_cursor
+    else:
+        raise ValueError('page_limit')
+    for row in records(await read('fbs_new'),'orders'):
+        # WB new endpoint is FBS, but excludes explicit alternate delivery types.
+        remember_order(row)
+    statuses = {}
+    ids = list(items)
+    for i in range(0,len(ids),1000):
+        batch_ids = ids[i:i+1000]
+        for row in records(await read('fbs_status',body={'orders':batch_ids}),'orders'):
+            oid = order_id(row)
+            if oid not in batch_ids:
+                raise ValueError('unexpected_order')
+            remember(statuses,oid,row,('supplierStatus','wbStatus'))
+    # This endpoint specifically signals orders requiring redispatch; it is not
+    # interchangeable with supplierStatus=complete.
+    redispatch = {order_id(row,'orderID') for row in records(await read('fbs_reshipment'),'orders')}
+    result = dict(checked_at=current.isoformat(),window_days=7,orders=len(items),
+                  pvz_denied=0,pvz_unknown=0,awaiting_acceptance=0,
+                  age_warning=0,status_unknown=0,time_unknown=0,redispatch=len(redispatch))
+    issue_ids = {'redispatch': sorted(redispatch)[:50]}
+    def count(field, oid):
+        result[field]+=1
+        bucket=issue_ids.setdefault(field,[])
+        if len(bucket)<50:bucket.append(oid)
+    for oid,row in items.items():
+        if oid in conflicts:
+            count('status_unknown',oid);continue
+        status=statuses.get(oid,{})
+        supplier,wb=status.get('supplierStatus'),status.get('wbStatus')
+        if supplier not in (*ACTIVE,'cancel','cancel_carrier') or wb not in (
+            'waiting','sorted','sold','canceled','canceled_by_client','declined_by_client',
+            'defect','ready_for_pickup','postponed_delivery','accepted_by_carrier','sent_to_carrier',
+            'delivering_by_carrier','canceled_by_carrier'):
+            count('status_unknown',oid);continue
+        if supplier not in ACTIVE or wb not in PENDING_WB:
+            continue
+        if supplier in ('new','confirm'):
+            allowed=row.get('isPickupPointShipmentAllowed')
+            if allowed is False:count('pvz_denied',oid)
+            elif allowed is not True:count('pvz_unknown',oid)
+        if supplier=='complete':
+            count('awaiting_acceptance',oid)
+        created=parse_time(row.get('createdAt'))
+        # cargoType 2 (СГТ/ODC) has a separate delivery schedule; no deadline inferred.
+        if not created or created>current or row.get('cargoType') not in (1,3):
+            count('time_unknown',oid)
+        elif (current-created).total_seconds()>=AGE_WARNING_HOURS*3600:
+            count('age_warning',oid)
+    result['coverage_partial']=bool(conflicts or result['status_unknown'])
+    result['order_ids']=issue_ids
+    return result
+
+def fingerprint(encrypted):
+    return hashlib.sha256(encrypted.encode()).hexdigest()
+
+def public_state(db,store_id):
+    cfg=state(db,store_id)
+    account=db.get(Account,store_id)
+    visible={k:cfg[k] for k in ('enabled','status','snapshot') if k in cfg}
+    if cfg.get('snapshot') and (not account or cfg.get('snapshot_binding')!=fingerprint(account.encrypted_token)):
+        visible.pop('snapshot',None)
+        visible['status']='unavailable'
+    return visible
+
+def state(db,store_id):
+    return setting(db,key(store_id),{}) or {}
+
+def locked_state(db,store_id):
+    row=db.scalar(select(Setting).where(Setting.key==key(store_id)).with_for_update())
+    return dict(row.value or {}) if row else {}
+
+def invalidate_connection(db,store_id):
+    # Called transactionally on token replacement. Keep explicit opt-in but
+    # never show prior-account operational counts, even before the next poll.
+    cfg=locked_state(db,store_id)
+    if not cfg:return
+    if cfg.get('owner_id'):resolve_incident(db,NOTICE,store_id,cfg['owner_id'])
+    for field in ('snapshot','snapshot_binding'):
+        cfg.pop(field,None)
+    cfg.update(status='unavailable',last_attempt=0)
+    set_setting(db,key(store_id),cfg)
+
+def set_enabled(db,store_id,user_id,enabled):
+    old=locked_state(db,store_id)
+    if old.get('owner_id'):
+        resolve_incident(db,NOTICE,store_id,old['owner_id'])
+    value={'enabled':enabled,'owner_id':user_id,'last_attempt':0}
+    set_setting(db,key(store_id),value)
+    return value
+
+def plan(db, current):
+    candidates=[]
+    for store,account in db.execute(select(StoreProfile,Account).join(Account,Account.id==StoreProfile.id)
+                                    .where(StoreProfile.provider=='wb')):
+        cfg=state(db,store.id)
+        if cfg.get('enabled') is not True or current-float(cfg.get('last_attempt',0))<INTERVAL:
+            continue
+        owner=db.get(User,cfg.get('owner_id'))
+        if not owner or not owner.enabled or owner.role!='owner':
+            continue
+        candidates.append((float(cfg.get('last_attempt',0)),store.id,account.encrypted_token,cfg['owner_id']))
+    return sorted(candidates)
+
+async def tick():
+    # Separate bounded task from review generation. No transaction is held
+    # across network I/O; one store per turn, round-robin by last attempt.
+    now=datetime.now(timezone.utc)
+    with Session() as db:
+        candidates=plan(db,now.timestamp())
+        if not candidates:return
+        _,store_id,encrypted,user_id=candidates[0]
+        cfg=locked_state(db,store_id)
+        if cfg.get('enabled') is not True or cfg.get('owner_id')!=user_id or now.timestamp()-float(cfg.get('last_attempt',0))<INTERVAL:return
+        cfg['last_attempt']=now.timestamp()
+        set_setting(db,key(store_id),cfg);db.commit()
+    try:
+        result=await asyncio.wait_for(collect(decrypt_secret(encrypted),current=now),timeout=45)
+        error=None
+    except Exception as exc:
+        result=None
+        status=getattr(getattr(exc,'response',None),'status_code',None)
+        if status is None:
+            match=re.match(r'^wb: HTTP (\d{3})\.',str(exc))
+            if match:status=int(match.group(1))
+        error='token_or_scope' if status in (401,403) else 'rate_limit' if status==429 else 'unavailable'
+    with Session() as db:
+        cfg=locked_state(db,store_id);store=db.get(StoreProfile,store_id);account=db.get(Account,store_id);owner=db.get(User,user_id)
+        if (cfg.get('enabled') is not True or cfg.get('owner_id')!=user_id
+                or cfg.get('last_attempt')!=now.timestamp() or not store or store.provider!='wb'
+                or not account or account.encrypted_token!=encrypted or not owner or not owner.enabled or owner.role!='owner'):
+            return
+        if result is None:
+            cfg.update(status=error)
+            if error=='rate_limit':cfg['last_attempt']=time.time()  # full five-minute store cooldown after response
+            message='Данные не обновлены. Проверьте доступ к категории «Маркетплейс» или состояние WB API.'
+        else:
+            cfg.update(status='ok',snapshot=result,snapshot_binding=fingerprint(encrypted))
+            message=(f"Повторная отгрузка: {result['redispatch']}; без допуска ПВЗ: {result['pvz_denied']}; "
+                     f"не принято WB: {result['awaiting_acceptance']}; возраст ≥ {AGE_WARNING_HOURS} ч: {result['age_warning']}. "
+                     f"Неизвестны статус/допуск/время: {result['status_unknown']}/{result['pvz_unknown']}/{result['time_unknown']}. "
+                     "Это сигналы для проверки, не доказательство штрафа. Неизвестные данные не считаются нормой.")
+        set_setting(db,key(store_id),cfg)
+        if error or any(result[k] for k in ('redispatch','pvz_denied','awaiting_acceptance','age_warning','pvz_unknown','time_unknown','status_unknown')):
+            # In-app only: external Telegram selects only severity error.
+            # Notification visibility is user-scoped, not store-scoped, in this app.
+            report_incident(db,NOTICE,'Контроль FBS',message,'warning',store_id,user_id)
+        else:
+            resolve_incident(db,NOTICE,store_id,user_id)
+        db.commit()
+
+async def loop():
+    if os.environ.get('WB_BROWSER_SMOKE_ISOLATED')=='1':return
+    while True:
+        await asyncio.sleep(30)
+        try:
+            await tick()
+        except Exception:
+            # Do not stop or change the existing scheduler heartbeat.
+            import logging
+            logging.getLogger(__name__).warning('FBS monitor tick deferred')

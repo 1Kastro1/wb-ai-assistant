@@ -56,7 +56,12 @@ test('manual preparation and automation preview are separate without losing form
  assert.match(ui,/aria-controls="penalty-automation" onClick=\{\(\)=>setTab\('automation'\)\}/);
  assert.match(ui,/id="penalty-manual" className="penalty-panel" hidden=\{tab!=='manual'\}/);
  assert.match(ui,/id="penalty-automation" className="penalty-panel" hidden=\{tab!=='automation'\}/);
- assert.match(ui,/Сейчас автоматический мониторинг не запущен, настройки ещё недоступны/);
+ assert.match(ui,/автоматического оспаривания нет/);
+ assert.match(ui,/<DimensionMonitor key=\{storeId\} storeId=\{storeId\} onPrepare=\{\(\)=>setTab\('manual'\)\}/);
+ assert.match(ui,/{tab==='automation'&&<FbsMonitor key=\{storeId\} storeId=\{storeId\}\/>}/);
+ const monitor=read('FbsMonitor.tsx');
+ assert.match(monitor,/\/fbs-monitor\//);
+ assert.doesNotMatch(monitor,/\/actions\/publish|\/complaints\/submit|\/telegram/);
  const planned=ui.split('id="penalty-automation"')[1];
  assert.doesNotMatch(planned,/type="checkbox"|api\(|apiArtifactDownload\(/);
  assert.match(css,/\.penalty-panel\[hidden\]\{display:none\}/);

@@ -77,6 +77,12 @@ class EgressGuard:
         ('ollama', 'complaint_chat'): ('POST', 'http://127.0.0.1:11434/api/chat'),
         ('uniqom', 'searchall'): ('GET', 'https://uniqom.ru/api/v2.1/searchall.json'),
         ('uniqom', 'goodoems'): ('GET', 'https://uniqom.ru/api/v2.1/goodoems.json'),
+        ('wb', 'dimension_measurements'): ('GET', 'https://seller-analytics-api.wildberries.ru/api/analytics/v1/warehouse-measurements'),
+        ('wb', 'dimension_penalties'): ('GET', 'https://seller-analytics-api.wildberries.ru/api/analytics/v1/measurement-penalties'),
+        ('wb', 'fbs_new'): ('GET', 'https://marketplace-api.wildberries.ru/api/v3/orders/new'),
+        ('wb', 'fbs_orders'): ('GET', 'https://marketplace-api.wildberries.ru/api/v3/orders'),
+        ('wb', 'fbs_status'): ('POST', 'https://marketplace-api.wildberries.ru/api/v3/orders/status'),
+        ('wb', 'fbs_reshipment'): ('GET', 'https://marketplace-api.wildberries.ru/api/v3/supplies/orders/reshipment'),
         ('wb', 'reviews'): ('GET', 'https://feedbacks-api.wildberries.ru/api/v1/feedbacks'),
         ('wb', 'ping'): ('GET', 'https://feedbacks-api.wildberries.ru/ping'),
         ('wb', 'review'): ('GET', 'https://feedbacks-api.wildberries.ru/api/v1/feedback'),
@@ -173,7 +179,7 @@ class EgressGuard:
                        httpx.Timeout(min(6, timeout_seconds or 6), connect=4) if provider == 'uniqom' else
                        httpx.Timeout(60, connect=10, write=30, pool=10))
             async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False, transport=self.transport) as client:
-                attempts = 1 if provider in ('ollama', 'uniqom') or operation in ('publish', 'question_publish') else 3
+                attempts = 1 if provider in ('ollama', 'uniqom') or operation in ('publish', 'question_publish', 'fbs_orders', 'fbs_new', 'fbs_status', 'fbs_reshipment', 'dimension_measurements', 'dimension_penalties') else 3
                 for attempt in range(attempts):
                     safe_headers = dict(headers or {})
                     if token:

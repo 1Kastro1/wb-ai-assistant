@@ -1,6 +1,9 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {api,apiArtifactDownload} from './client';
+import FbsDeductionReview from './FbsDeductionReview';
+import FbsMonitor from './FbsMonitor';
+import DimensionMonitor from './DimensionMonitor';
 
 type Dimensions={width:string;length:string;height:string;volume:string|null};
 type Measurement={nm_id:string;measurement_id:string;subject:string;card:Dimensions;warehouse:Dimensions;difference:string;rows:number[];conflict:boolean};
@@ -47,10 +50,10 @@ export default function PenaltyArtifacts({storeId,storeName}:{storeId:string;sto
  function attach(next:File[]){setError('');if(next.length>3||next.some(p=>!/\.(jpe?g|png)$/i.test(p.name))||(file?.size||0)+next.reduce((n,p)=>n+p.size,0)>MAX){setError('До трёх фото JPG/PNG; отчёт и фото вместе до 10 МБ.');setPhotos([]);invalidate();return}setPhotos(next);invalidate()}
  async function copy(value:string){try{await navigator.clipboard.writeText(value);setNotice('Скопировано.')}catch{setNotice('Не удалось скопировать. Выделите текст вручную.')}}
  return <section className="penalty-workspace">
-  <header className="penalty-heading"><div><p className="eyebrow">ФИНАНСЫ · WILDBERRIES</p><h1>Сторнирование штрафов</h1><p>Габариты упаковки · подготовка обращения по контрольному замеру</p><small>Магазин: <b>{storeName}</b></small></div><a href="https://seller.wildberries.ru/" target="_blank" rel="noopener noreferrer">Кабинет WB ↗</a></header>
+  <header className="penalty-heading"><div><p className="eyebrow">ФИНАНСЫ · WILDBERRIES</p><h1>Сторнирование штрафов</h1><p>Габариты упаковки · сроки передачи FBS</p><small>Магазин: <b>{storeName}</b></small></div><a href="https://seller.wildberries.ru/" target="_blank" rel="noopener noreferrer">Кабинет WB ↗</a></header>
   <div className="penalty-section-switch" role="group" aria-label="Режим работы со штрафами">
    <button type="button" aria-pressed={tab==='manual'} aria-controls="penalty-manual" onClick={()=>setTab('manual')}>Подготовка обращений</button>
-   <button type="button" aria-pressed={tab==='automation'} aria-controls="penalty-automation" onClick={()=>setTab('automation')}>Автоматизация <span className="penalty-planned-badge">Скоро</span></button>
+   <button type="button" aria-pressed={tab==='automation'} aria-controls="penalty-automation" onClick={()=>setTab('automation')}>Автоматизация и сверка FBS</button>
   </div>
   <div id="penalty-manual" className="penalty-panel" hidden={tab!=='manual'}>
   <div className="penalty-banner"><b>Подготовка, а не автоматическое оспаривание</b><p>Расхождение размеров не доказывает ошибку штрафа. Ассистент собирает исходный Excel, проверенные материалы и текст обращения. Отправка и решение — только в кабинете WB.</p><a href="https://seller.wildberries.ru/instructions/ru/ru/material/item-dimensions-measuring" target="_blank" rel="noopener noreferrer">Как оспорить контрольный обмер ↗</a></div>
@@ -85,12 +88,15 @@ export default function PenaltyArtifacts({storeId,storeName}:{storeId:string;sto
   <p className="penalty-footnote">Файлы не сохраняются в базе ассистента: скачайте пакет документов перед уходом со страницы или сменой магазина. Номер диалога и статус обращения проверяются в кабинете WB.</p>
   </div>
   <div id="penalty-automation" className="penalty-panel" hidden={tab!=='automation'}>
+   {tab==='automation'&&<FbsMonitor key={storeId} storeId={storeId}/>}
+   <FbsDeductionReview key={storeId} storeId={storeId}/>
+   {tab==='automation'&&<DimensionMonitor key={storeId} storeId={storeId} onPrepare={()=>setTab('manual')}/>}
    <section className="penalty-card">
     <div className="penalty-heading"><h2>Автоматизация сторнирования</h2><span className="penalty-planned-badge">В разработке</span></div>
-    <p>Планируем отдельный фоновый процесс для поиска и проверки штрафов выбранного магазина. Сейчас автоматический мониторинг не запущен, настройки ещё недоступны.</p>
+    <p>Выше доступны отдельные функции контроля FBS и загрузки замеров и удержаний выбранного магазина. Подготовка и отправка обращений остаются раздельными действиями; автоматического оспаривания нет.</p>
     <ul className="penalty-roadmap">
      {[
-      ['Мониторинг удержаний','Получение новых штрафов по официальному API WB и контроль повторных замеров.'],
+      ['Контроль повторных замеров','История переобмеров и сопоставление проверенных материалов.'],
       ['Проверка доказательств','Сверка размеров, фотографий и подтверждённых обстоятельств, без выдуманных оснований.'],
       ['Подготовка обращений','Пакеты документов по подходящим случаям, контроль сроков и минимальной суммы штрафа.'],
       ['Финансовая сверка','Проверка фактических сторнирований в отчётах WB и уведомления о результатах.']

@@ -124,6 +124,19 @@
   & .penalty-card h2 {font-size:1.0625rem;line-height:1.35;}
   & .penalty-fields {gap:10px}
   & :is(.penalty-file,.penalty-confirm) {padding:11px;border-color:var(--section-edge);border-radius:var(--section-small-radius);background:var(--section-inset);color:var(--theme-ink)}
+  /* The label is the single upload surface; never paint a second native white box. */
+  & .penalty-file {gap:6px;border-style:solid}
+  & .penalty-file input[type=file] {
+    display:block;min-height:44px;margin:0;padding:2px;background:transparent;
+    border:0;border-radius:var(--section-small-radius);box-shadow:none;color:var(--theme-ink);
+    font:inherit;font-weight:400;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  & .penalty-file input[type=file]::file-selector-button {
+    min-height:40px;padding:7px 12px;border:1px solid var(--section-edge);border-radius:var(--section-small-radius);
+    background:var(--theme-paper);color:var(--theme-ink);font:inherit;font-weight:600;
+  }
+  & .penalty-file input[type=file]:enabled:hover::file-selector-button {border-color:var(--theme-accent)}
+  & .penalty-file input[type=file]:focus-visible {outline:2px solid var(--theme-focus);outline-offset:2px}
   & .penalty-confirm span {font-size:.8125rem;line-height:1.5}
   & .penalty-table {border-color:var(--section-edge);border-radius:var(--section-small-radius);scrollbar-width:thin;scrollbar-color:var(--theme-muted) var(--theme-paper)}
   & .penalty-table td,& .penalty-table th {border-color:var(--theme-line);font-size:.8125rem;line-height:1.4;color:var(--theme-ink)}
