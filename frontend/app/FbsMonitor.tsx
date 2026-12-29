@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {api} from './client';
 import {PenaltyReadStatus,type Check} from './PenaltyConnection';
-type Snapshot={checked_at:string;window_days:number;orders:number;pvz_denied:number;pvz_unknown:number;awaiting_acceptance:number;age_warning:number;status_unknown:number;time_unknown:number;redispatch:number;coverage_partial?:boolean;order_ids?:Record<string,number[]>};
+type Snapshot={checked_at:string;window_days:number;orders:number;pvz_denied:number;pvz_unknown:number;awaiting_acceptance:number;age_warning:number;status_unknown:number;time_unknown:number;redispatch:number|null;coverage_partial?:boolean;order_ids?:Record<string,number[]>};
 type State={enabled?:boolean;status?:string;snapshot?:Snapshot};
 export default function FbsMonitor({storeId,connected=false,check}:{storeId:string;connected?:boolean;check?:Check}){
  const url='/fbs-monitor/'+encodeURIComponent(storeId);
@@ -14,6 +14,7 @@ export default function FbsMonitor({storeId,connected=false,check}:{storeId:stri
   <h2>Контроль отгрузок WB · FBS</h2>
   <button type="button" disabled={!connected||busy||!data} aria-pressed={connected&&!!data?.enabled} onClick={()=>void toggle()}>{connected&&data?.enabled?'Выключить контроль':'Включить контроль'}</button>
   {error&&<p role="alert">{error}</p>}
+  {connected&&data?.enabled&&data.status==='partial'&&data.snapshot?.redispatch===null&&<p role="status">Заказы и статусы получены. Повторные отгрузки пока не проверены.</p>}
   {connected?<PenaltyReadStatus check={data?.enabled?check:{status:'disabled',checked_at:null}}/>:<p role="status">Подключите отдельный токен WB.</p>}
  </section>
 }

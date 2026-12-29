@@ -324,7 +324,6 @@ def test_documented_id_fields_normalize_exactly_across_all_endpoints():
     ('fbs_orders',[{'orders':[{'id':None}],'next':0}]),
     ('fbs_new',[{'orders':[],'next':0},{'orders':[{'id':None}]}]),
     ('fbs_status',[{'orders':[{'id':123}],'next':0},{'orders':[]},{'orders':[{'id':None}]}]),
-    ('fbs_reshipment',[{'orders':[],'next':0},{'orders':[]},{'orders':[{'orderID':None}]}]),
 ])
 def test_order_id_rejection_has_safe_stage_on_each_endpoint(stage,responses):
     with pytest.raises(ValueError,match='^order_id_null$') as err:
@@ -337,7 +336,7 @@ def test_reshipment_does_not_fallback_to_id():
         m.order_id({'id':123},'orderID','fbs_reshipment')
 
 
-@pytest.mark.parametrize('stage,expected',[('fbs_orders','id'),('fbs_new','id'),('fbs_status','id'),('fbs_reshipment','orderID')])
+@pytest.mark.parametrize('stage,expected',[('fbs_orders','id'),('fbs_new','id'),('fbs_status','id'),('fbs_reshipment','orderID/orderId')])
 def test_diagnostics_publish_only_fixed_expected_field(stage,expected):
     from app.penalty_connection import monitor_readback
     cfg={'enabled':True,'status':'unavailable','check_binding':'bound','failure_reason':'order_id_missing','failure_stage':stage}
@@ -345,3 +344,84 @@ def test_diagnostics_publish_only_fixed_expected_field(stage,expected):
     assert result['expected_field']==expected
     assert result['reason']=='order_id_missing' and result['stage']==stage
     assert 'bound' not in str(result)
+
+@pytest.mark.parametrize('bad,reason',[
+    ({'orders':[{'id':987654321}]},'order_id_missing'),
+    ({'orders':[{'orderID':1},{'orderID':None}]},'order_id_null'),
+    ({'orders':[{'orderID':1},{'orderID':1,'id':2}]},'order_id_conflict'),
+    ({'orders':[{'orderID':1.0}]},'order_id_type'),
+    ({'orders':{}},'invalid_response'),
+])
+def test_malformed_reshipment_preserves_independent_metrics_unknown_not_zero(bad,reason):
+    now=datetime(2026,12,29,tzinfo=timezone.utc)
+    row={'id':123,'cargoType':1,'createdAt':(now-timedelta(hours=21)).isoformat(),'isPickupPointShipmentAllowed':False}
+    request=AsyncMock(side_effect=[
+        {'orders':[row],'next':0},{'orders':[]},
+        {'orders':[{'id':123,'supplierStatus':'new','wbStatus':'waiting'}]},
+        bad])
+    r=asyncio.run(m.collect('synthetic',current=now,request=request))
+    assert r['orders']==1 and r['pvz_denied']==1 and r['age_warning']==1
+    assert r['redispatch'] is None and r['coverage_partial']
+    assert 'redispatch' not in r['order_ids']
+    assert r['redispatch_error']=={'reason':reason,'stage':'fbs_reshipment'}
+    assert '987654321' not in str(r)
+
+
+@pytest.mark.parametrize('upstream',['wb: HTTP 429. test','wb: HTTP 401. test','wb: HTTP 503. test'])
+def test_reshipment_transport_error_is_not_treated_as_parse_only_partial(upstream):
+    request=AsyncMock(side_effect=[{'orders':[],'next':0},{'orders':[]},ValueError(upstream)])
+    with pytest.raises(ValueError,match=upstream):
+        asyncio.run(m.collect('synthetic',current=datetime.now(timezone.utc),request=request))
+
+
+def test_partial_redispatch_persisted_with_warning_and_not_confirmed(client,monkeypatch):
+    from app.db import Session,StoreProfile
+    from app.penalty_connection import monitor_readback
+    with Session() as db:
+        db.add(StoreProfile(id='fbs1',name='WB1',provider='wb'))
+        seed_tokens(db,'fbs1');db.commit()
+        m.set_enabled(db,'fbs1','owner',True);db.commit()
+    async def collect(token,*,current):
+        request=AsyncMock(side_effect=[{'orders':[],'next':0},{'orders':[]},{'orders':[{'id':999}]}])
+        return await original(token,current=current,request=request)
+    original=m.collect
+    messages=[]
+    monkeypatch.setattr(m,'collect',collect)
+    monkeypatch.setattr(m,'report_incident',lambda db,key,title,message,*args:messages.append(message))
+    asyncio.run(m.tick())
+    with Session() as db:
+        cfg=m.state(db,'fbs1');visible=m.public_state(db,'fbs1')
+        assert cfg['status']=='partial' and visible['snapshot']['redispatch'] is None
+        check=monitor_readback(cfg,cfg['check_binding'],'fbs')
+        assert check['status']=='partial' and check['reason']=='order_id_missing' and check['expected_field']=='orderID/orderId'
+    assert messages and 'Повторная отгрузка: не проверена' in messages[0] and '999' not in messages[0]
+
+def test_live_reshipment_casing_fourteen_unique_int_rows_and_legacy_casing():
+    # Synthetic reproduction of metadata-only observation: 14 integer orderId
+    # values; no orderID, id or order_id fields. No actual seller IDs used.
+    request=AsyncMock(side_effect=[{'orders':[],'next':0},{'orders':[]},
+                                   {'orders':[{'orderId':i} for i in range(1,15)]}])
+    r=asyncio.run(m.collect('synthetic',current=datetime.now(timezone.utc),request=request))
+    assert r['redispatch']==14 and not r['coverage_partial']
+    assert r['order_ids']['redispatch']==list(range(1,15))
+    request=AsyncMock(side_effect=[{'orders':[],'next':0},{'orders':[]},
+                                   {'orders':[{'orderID':1},{'orderId':'1'},{'orderId':2,'orderID':'2'}]}])
+    r=asyncio.run(m.collect('synthetic',current=datetime.now(timezone.utc),request=request))
+    assert r['redispatch']==2 and not r['coverage_partial']
+
+
+@pytest.mark.parametrize('row,reason',[
+    ({'orderId':True},'order_id_type'),({'orderId':None},'order_id_null'),
+    ({'orderID':None,'orderId':1},'order_id_null'),
+    ({'orderID':1,'orderId':True},'order_id_type'),
+    ({'orderID':1,'orderId':2},'order_id_conflict'),
+    ({'order_id':1},'order_id_missing'),({'id':1},'order_id_missing'),
+])
+def test_reshipment_exact_alias_only_no_fallback(row,reason):
+    with pytest.raises(ValueError,match='^'+reason+'$'):
+        m.order_id(row,'orderID','fbs_reshipment')
+
+
+def test_lowercase_alias_not_accepted_outside_reshipment():
+    with pytest.raises(ValueError,match='^order_id_missing$'):
+        m.order_id({'orderId':1},'id','fbs_orders')

@@ -13,7 +13,7 @@ const descriptions:Record<string,[string,string]>={
  pending_retry:['Ожидает повторной проверки','Предыдущая проверка не завершилась; мониторинг повторит попытку.'],
  pending_pages:['Загрузка продолжается','WB возвращает отчёт по частям. Доступ будет подтверждён после полной загрузки.'],
  pending_penalties:['Замеры загружены частично','Следующий запрос проверит отчёт удержаний.'],
- partial:['Данные неполные','Доступ к полному отчёту не подтверждён. Сверьте данные в кабинете WB.'],
+ partial:['Данные неполные','Часть информации получена, но полная проверка не завершена.'],
  token_or_scope:['WB отказал в доступе','Проверьте срок действия и нужную категорию доступа у отдельного токена.'],
  rate_limit:['Лимит запросов WB','Не меняйте ключ: следующая проверка выполняется автоматически после ограничения.'],
  unavailable:['Не удалось прочитать данные','Мониторинг повторит попытку.'],
@@ -25,7 +25,7 @@ function label(status:string){return descriptions[status]||descriptions.pending}
 function tone(status:string){return status==='confirmed'?'ok':status==='token_or_scope'||status==='unavailable'?'error':status==='disabled'?'neutral':'wait'}
 export function PenaltyReadStatus({check}:{check?:Check}){
  const status=check?.status||'pending',[name,detail]=label(status);
- return <div className="penalty-read-status" data-tone={tone(status)} role="status"><b>{name}</b><small>{detail}</small>{check?.reason&&reasons[check.reason]&&<small>{reasons[check.reason]}</small>}{check?.stage&&stages[check.stage]&&<small>Этап: {stages[check.stage]}{['id','orderID'].includes(check.expected_field||'')?' · поле '+check.expected_field:''}</small>}<small>Последняя проверка: {check?.checked_at&&Number.isFinite(Date.parse(check.checked_at))?new Date(check.checked_at).toLocaleString('ru-RU'):'ещё не завершена'}</small>{check?.next_retry_at&&['rate_limit','unavailable','pending_retry'].includes(status)&&Number.isFinite(Date.parse(check.next_retry_at))&&<small>Следующая попытка не раньше: {new Date(check.next_retry_at).toLocaleString('ru-RU')}</small>}</div>
+ return <div className="penalty-read-status" data-tone={tone(status)} role="status"><b>{name}</b><small>{detail}</small>{check?.reason&&reasons[check.reason]&&<small>{reasons[check.reason]}</small>}{check?.stage&&stages[check.stage]&&<small>Этап: {stages[check.stage]}{['id','orderID/orderId'].includes(check.expected_field||'')?' · поле '+check.expected_field:''}</small>}<small>Последняя проверка: {check?.checked_at&&Number.isFinite(Date.parse(check.checked_at))?new Date(check.checked_at).toLocaleString('ru-RU'):'ещё не завершена'}</small>{check?.next_retry_at&&['rate_limit','unavailable','pending_retry','partial'].includes(status)&&Number.isFinite(Date.parse(check.next_retry_at))&&<small>Следующая попытка не раньше: {new Date(check.next_retry_at).toLocaleString('ru-RU')}</small>}</div>
 }
 export default function PenaltyConnection({storeId,onChanged,onStatus,onChecks}:{storeId:string;onChanged:()=>void;onStatus:(configured:boolean)=>void;onChecks:(checks?:Checks)=>void}){
  const path=PATH+'?store_id='+encodeURIComponent(storeId);
