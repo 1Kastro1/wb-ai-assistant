@@ -2849,7 +2849,7 @@ def complaint_review(db, auth, review_id, *, lock=False):
     from .review_context import buyer_message
     query = select(Review).where(Review.id == review_id, Review.wb_account_id == active_store(db, auth),
                                 Review.marketplace == 'wb', Review.rating.between(1, 3))
-    review = db.scalar(query.with_for_update() if lock else query)
+    review = db.scalar(query.with_for_update().execution_options(populate_existing=True) if lock else query)
     if not review or not buyer_message(review).strip():
         raise HTTPException(404, 'Текстовый отзыв Wildberries не найден')
     can_operate_store(auth, db.get(StoreProfile, review.wb_account_id))
@@ -2858,7 +2858,8 @@ def complaint_review(db, auth, review_id, *, lock=False):
 
 @app.get('/reviews/{review_id}/complaint')
 def get_review_complaint(review_id: str, auth: MARKET_OPERATOR, db: DB):
-    from .review_complaints import REASONS, draft_key
+    from .review_complaints import REASONS, draft_key, complaint_status
+    from .complaint_observations import is_reported
     from .review_context import buyer_message
     from .complaint_automation import stale
     review = complaint_review(db, auth, review_id)
@@ -2867,7 +2868,9 @@ def get_review_complaint(review_id: str, auth: MARKET_OPERATOR, db: DB):
     if stale(review, draft):
         draft = {**draft, 'auto_stale': True}
     return {
-        'reasons': REASONS, 'draft': draft,
+        'reasons': REASONS, 'draft': draft, 'wb_reported': is_reported(db, review),
+        'can_mark_hidden': bool(auth['role'] == 'owner' and draft and
+                                complaint_status(draft) in ('draft', 'pending', 'wb_reported')),
         'review': {
             'id': review.id, 'external_id': review.wb_review_id,
             'product_id': review.product_id, 'product': product.name if product else '',
@@ -2931,7 +2934,7 @@ def complaint_automation_set(body: ComplaintAutomationInput, auth: OWNER, db: DB
 
 @app.get('/review-complaints')
 def list_review_complaints(auth: MARKET_OPERATOR, db: DB,
-                           status: Literal['all', 'draft', 'pending', 'resolved', 'approved', 'rejected'] = 'all',
+                           status: Literal['all', 'draft', 'pending', 'resolved', 'approved', 'rejected', 'wb_reported', 'owner_hidden'] = 'all',
                            offset: Annotated[int, Query(ge=0)] = 0,
                            limit: Annotated[int, Query(ge=1, le=50)] = 20,
                            article: Annotated[str, Query(max_length=80)] = '',
@@ -2950,7 +2953,9 @@ def list_review_complaints(auth: MARKET_OPERATOR, db: DB,
     ).join(Product, Product.id == Review.product_id).where(
         Setting.key.startswith('review-complaint:'), Review.wb_account_id == store.id, Review.marketplace == 'wb')
     if status == 'resolved':
-        query = query.where(complaint_state.in_(('approved', 'rejected')))
+        query = query.where(complaint_state.in_(('approved', 'rejected', 'owner_hidden')))
+    elif status == 'pending':
+        query = query.where(complaint_state.in_(('pending', 'wb_reported')))
     elif status != 'all':
         query = query.where(complaint_state == status)
     if article.strip():
@@ -2978,20 +2983,63 @@ def list_review_complaints(auth: MARKET_OPERATOR, db: DB,
 
 @app.post('/reviews/{review_id}/complaint/suggest')
 async def suggest_review_complaint(review_id: str, body: ReviewComplaintInput, auth: MARKET_OPERATOR, db: DB):
-    from .review_complaints import suggest
+    from .review_complaints import suggest, complaint_status, draft_key
+    from .complaint_observations import is_reported
+    from .complaint_automation import proof
     review = complaint_review(db, auth, review_id)
+    def reject_closed(current):
+        existing = setting(db, draft_key(current), {}) or {}
+        if is_reported(db, current) or complaint_status(existing) in ('wb_reported', 'owner_hidden'):
+            raise HTTPException(409, 'Жалоба уже подана в WB или отзыв скрыт. Новый черновик не нужен.')
+    reject_closed(review)
+    input_proof = proof(review)
     if not setting(db, 'assistant_enabled', True):
         raise HTTPException(409, 'Ассистент выключен. Черновик можно заполнить вручную.')
     product = db.get(Product, review.product_id)
     try:
-        return await suggest(review, product, body.reason, body.evidence)
+        suggestion = await suggest(review, product, body.reason, body.evidence)
     except (ValueError, TimeoutError, KeyError, TypeError, AttributeError):
         raise HTTPException(503, 'Ollama не подготовила черновик. Попробуйте ещё раз или заполните текст вручную.') from None
+    # The model runs without a row lock. Re-open a fresh transaction before
+    # returning suggestions so an intervening WB observation/owner mark wins.
+    db.rollback()
+    latest = complaint_review(db, auth, review_id, lock=True)
+    reject_closed(latest)
+    if proof(latest) != input_proof:
+        raise HTTPException(409, 'Отзыв изменился. Откройте форму заново.')
+    return suggestion
+
+
+class ComplaintHiddenInput(Payload):
+    revision: int = Field(ge=0)
+
+
+@app.post('/reviews/{review_id}/complaint/hidden')
+def hide_review_complaint_locally(review_id: str, body: ComplaintHiddenInput, auth: OWNER, db: DB):
+    from .review_complaints import complaint_status, draft_key
+    review = complaint_review(db, auth, review_id, lock=True)
+    key = draft_key(review)
+    previous = setting(db, key, None)
+    if not previous:
+        raise HTTPException(404, 'Сохранённая жалоба не найдена')
+    if body.revision != previous.get('revision', 0):
+        raise HTTPException(409, 'Жалоба изменилась в другой вкладке. Откройте форму заново.')
+    previous_status = complaint_status(previous)
+    if previous_status == 'owner_hidden':
+        return previous
+    if previous_status not in ('draft', 'pending', 'wb_reported'):
+        raise HTTPException(409, 'Решение по жалобе уже отмечено.')
+    draft = {**previous, 'status': 'owner_hidden', 'status_source': 'owner_observed_hidden',
+             'previous_status': previous_status, 'revision': body.revision + 1, 'updated_at': now()}
+    set_setting(db, key, draft)
+    db.commit()
+    return draft
 
 
 @app.put('/reviews/{review_id}/complaint')
 def save_review_complaint(review_id: str, body: ReviewComplaintDraft, auth: MARKET_OPERATOR, db: DB):
     from .review_complaints import clean_text, complaint_status, draft_key
+    from .complaint_observations import is_reported
     review = complaint_review(db, auth, review_id, lock=True)
     key = draft_key(review)
     previous = setting(db, key, {}) or {}
@@ -3000,6 +3048,26 @@ def save_review_complaint(review_id: str, body: ReviewComplaintDraft, auth: MARK
         raise HTTPException(409, 'Жалоба изменилась в другой вкладке. Скопируйте свои правки и откройте форму заново.')
     text = clean_text(body.text)
     status = body.status
+    previous_status = complaint_status(previous)
+    if previous_status == 'owner_hidden':
+        raise HTTPException(409, 'Владелец уже отметил, что отзыв скрыт.')
+    if is_reported(db, review) or previous_status == 'wb_reported':
+        # A provider report marker is not a moderation outcome or proof that
+        # our local draft was ever submitted. Only record a manually observed
+        # decision on an existing case without changing the prior evidence.
+        if (previous_status not in ('pending', 'wb_reported', 'approved', 'rejected')
+                or status not in ('approved', 'rejected')
+                or any(previous.get(k, '') != v for k, v in
+                       [('reason', body.reason), ('text', text), ('evidence', clean_text(body.evidence))])):
+            raise HTTPException(409, 'Жалоба уже подана в WB. Можно только отметить решение из кабинета.')
+        if previous_status in ('approved', 'rejected') and status != previous_status:
+            raise HTTPException(409, 'Решение по жалобе уже отмечено.')
+        draft = {**previous, 'status': status, 'revision': revision + 1, 'updated_at': now(),
+                 'status_source': ('manual_wb_reported' if previous_status == 'wb_reported'
+                                   else previous.get('status_source', 'manual'))}
+        set_setting(db, key, draft)
+        db.commit()
+        return draft
     if status is None:
         status = complaint_status(previous)
         if body.submitted is not None and body.submitted != (status != 'draft'):

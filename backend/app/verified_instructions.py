@@ -37,9 +37,29 @@ def _exact_records(product):
 def matching_instructions(product):
     articles=_articles(product)
     name=getattr(product,'name','') or ''
+    # Verified WB refill identity only; vendorCode alone is never sufficient.
+    if getattr(product, 'marketplace', '') == 'wb' and str(getattr(product, 'id', '')) == '195989315':
+        if (str(getattr(product, 'brand', '')).strip().upper() != 'KANGAROO'
+                or not re.fullmatch(r'очиститель универсальный profoam 2000,? сменный блок', ' '.join(name.casefold().split()))
+                or articles - {'320409-X'}):
+            return []
+        articles = {'320409-X'}
     if len(articles)!=1 or 'набор' in name.lower():return []
     brand=str(getattr(product,'brand','')).strip().upper()
-    return [row for row in instruction_catalog() if row['brand']==brand and row['part_number'].upper() in articles and not (row.get('identity_source') and re.search(r'комплект|ассорти',name,re.I)) and (row['source_type']=='manufacturer' or row['source_type']=='supplier' and row.get('supplier_role')=='exclusive_distributor' and getattr(product,'marketplace',None)==row.get('retailer_marketplace') and str(getattr(product,'id',''))==row.get('retailer_article'))]
+    def applicable(row):
+        if row['brand'] != brand or row['part_number'].upper() not in articles:
+            return False
+        if row.get('required_model'):
+            models = re.findall(r'\bprofoam\s*[- ]?\s*(\d+)\b', name, re.I)
+            if models != [row['required_model']] or re.search(r'комплект|ассорти', name, re.I):
+                return False
+        if row.get('identity_source') and re.search(r'комплект|ассорти', name, re.I):
+            return False
+        return row['source_type'] == 'manufacturer' or (
+            row['source_type'] == 'supplier' and row.get('supplier_role') == 'exclusive_distributor'
+            and getattr(product, 'marketplace', None) == row.get('retailer_marketplace')
+            and str(getattr(product, 'id', '')) == row.get('retailer_article'))
+    return [row for row in instruction_catalog() if applicable(row)]
 
 
 def _fact_matches(row,fact):
@@ -51,6 +71,10 @@ def reviewed_supplier_fact_current(product,fact):
 
 
 def exact_catalog_fact_current(product,fact):
+    # A cached recipe for another item is not evidence for the refill (or vice versa).
+    if fact.get('catalog_instruction') and (fact.get('manufacturer_article') == '320409-X'
+            or getattr(product, 'marketplace', '') == 'wb' and str(getattr(product,'id','')) == '195989315'):
+        return any(_fact_matches(row, fact) for row in matching_instructions(product))
     records=[row for row in instruction_catalog() if row.get('identity_source')]
     source=str(fact.get('source') or '')
     try:host=urlsplit(source).hostname or ''

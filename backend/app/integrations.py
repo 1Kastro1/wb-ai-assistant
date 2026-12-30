@@ -364,6 +364,7 @@ class WildberriesProvider:
         raise ValueError('Достигнут лимит страниц синхронизации')
 
     async def sync_reviews(self, db, account_id=None, progress=None, cancelled=None, resume=None, checkpoint=None, between_pages=None):
+        from .complaint_observations import observe_report
         from .review_sections import wb_review_context
         from .external_reply_edits import observe, published_baselines
         from .publication_reconciliation import account_identity
@@ -426,6 +427,7 @@ class WildberriesProvider:
                     elif row.manual:
                         row.status = 'manual_review'
                     db.add(row)
+                    observe_report(db, row, account_id, item.get('id'), item.get('supplierFeedbackValuation'))
                     total += 1
                     if total % 100 == 0 and between_pages:
                         db.commit()

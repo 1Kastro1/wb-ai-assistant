@@ -6,7 +6,7 @@ import {api} from './client';
 import {createBackgroundPoller} from './background-work.mjs';
 import AppIcon from './AppIcon';
 import ProductThumbnail from './ProductThumbnail';
-import ReviewComplaint,{complaintStatuses,type ComplaintStatus,type ComplaintInitial} from './ReviewComplaint';
+import ReviewComplaint,{complaintStatuses,ComplaintHiddenAction,ComplaintStateNote,type ComplaintDraft,type ComplaintStatus,type ComplaintInitial} from './ReviewComplaint';
 import ComplaintHandoff from './ComplaintHandoff';
 import './review-complaint.css';
 
@@ -26,7 +26,7 @@ type Moderation = {approved:number;rejected:number;source:'local';by_reason?:Rec
 type Automation = {recent_scan?:{checked:number;prepared:number;reviewed_ai:number;deferred_ai:number;checked_at:string}|null;semantic_enabled?:boolean;scan_breakdown?:{exact:number;strict:number;semantic:number;rejected:number}|null;last_model_elapsed_ms?:number|null;reviewed_ai?:number;deferred_ai?:number;model_note?:string;moderation?:Moderation;supported:boolean;submission_supported:boolean;store_id?:string;name?:string;enabled?:boolean;active?:boolean;can_configure?:boolean;running?:boolean;scan_status?:'queued'|'running'|'scheduled'|'paused';scan_attempts?:number;pause_reason?:string;checked?:number;prepared?:number;last_checked_at?:string|null;last_pass_at?:string|null;pass_complete?:boolean;next_due?:number|null};
 const emptyFilters=():Filters=>({reason:'',rating:''});
 const pageSize=20;
-const views = [['pending','Ждут ответа'],['resolved','Есть ответ']] as const;
+const views = [['pending','Ждут ответа'],['resolved','Есть ответ / история']] as const;
 const sellerUrl='https://seller.wildberries.ru/';
 
 export function complaintQuery(view:View,article:string,filters:Filters,offset:number){
@@ -91,7 +91,7 @@ export function ComplaintTable({items,onOpen}:{items:Complaint[];onOpen:(item:Co
       <tbody>{items.map(item=><tr key={item.id} onClick={event=>{event.currentTarget.querySelector('button')?.focus({preventScroll:true});onOpen(item)}}>
         <td className="complaint-cell-product"><button className="complaint-open" type="button" aria-haspopup="dialog" aria-label={'Открыть жалобу: '+item.product+', артикул '+item.product_id} onClick={e=>{e.stopPropagation();onOpen(item)}}><Product name={item.product} article={item.product_id} image={item.image_url}/></button></td>
         <td className="complaint-cell-reason"><strong>{item.reason}</strong>{item.status!=='pending'&&<Status status={item.status}/>}
-          {item.source==='automatic'&&<span className="complaint-origin">{item.verification==='semantic_two_models'?'Требует ручной сверки':item.verification==='two_models'?'Две модели':'Автоматически'}</span>}{item.auto_stale&&<span className="complaint-origin stale">Отзыв изменился</span>}</td>
+          {item.source==='automatic'&&<span className="complaint-origin">{item.verification==='semantic_two_models'?'Требует ручной сверки':item.verification==='two_models'?'Две модели':'Автоматически'}</span>}{item.auto_stale&&item.status==='draft'&&<span className="complaint-origin stale">Отзыв изменился</span>}</td>
         <td className="complaint-cell-description"><p title={item.text||undefined}>{item.text||'—'}</p></td>
         <td className="complaint-cell-review"><Stars rating={item.rating}/><small>{dateTime(item.date)}</small></td>
       </tr>)}</tbody>
@@ -118,22 +118,25 @@ export function ComplaintDrawerFrame({onClose,children}:{onClose:()=>void;childr
   </dialog>;
 }
 
-export function ComplaintDetails({item,detail}:{item:Complaint;detail:Detail}){
+export function ComplaintDetails({item,detail,onSaved}:{item:Complaint;detail:Detail;onSaved?:(draft:ComplaintDraft)=>void}){
   const {review,draft,reasons}=detail;
   if(!draft)return <div className="complaint-state" role="status">Локальная запись жалобы больше не найдена. Обновите список.</div>;
-  const status=draft.status||(draft.submitted?'pending':'draft');
+  const storedStatus=draft.status||(draft.submitted?'pending':'draft');
+  const status=detail.wb_reported&&storedStatus==='draft'?'wb_reported':storedStatus;
   return <>
     <div className="complaint-detail-product"><Product name={review.product||item.product} article={review.product_id} image={review.image_url}/></div>
     <section className="complaint-detail-card">
       <div className="complaint-detail-title"><h3>Жалоба</h3><Status status={status}/></div>
       <dl className="complaint-detail-meta"><div><dt>Причина</dt><dd>{reasons[draft.reason]||'Другое'}</dd></div>{draft.updated_at&&<div><dt>Обновлено</dt><dd>{dateTime(draft.updated_at)}</dd></div>}</dl>
       {draft.source==='automatic'&&<p className="complaint-origin">Подготовлено автоматически · {draft.verification==='semantic_two_models'?'смысловой отбор · требуется ручная сверка · ':draft.verification==='two_models'?'проверено двумя моделями · ':draft.verification==='exact_rule'?'проверено строгим правилом · ':''}{status==='draft'?'не отправлено в WB':'локальный статус'}</p>}
-      {draft.auto_stale&&<p className="orange" role="status">Покупатель изменил отзыв после подготовки. Сверьте основание перед отправкой.</p>}
+      {draft.auto_stale&&status==='draft'&&<p className="orange" role="status">Покупатель изменил отзыв после подготовки. Сверьте основание перед отправкой.</p>}
       <h4>Описание</h4><p className="complaint-detail-text">{draft.text||'Описание не указано'}</p>
       {draft.evidence&&<><h4>Подтверждённые обстоятельства</h4><p className="complaint-detail-text">{draft.evidence}</p></>}
       <ComplaintHandoff key={JSON.stringify([review.id,draft.revision,status,draft.auto_stale,review.external_id,review.product_id])}
         status={status} article={review.product_id||''} externalId={review.external_id||''} reason={draft.reason||''} text={draft.text||''} stale={draft.auto_stale} requiresReview={draft.verification==='semantic_two_models'}/>
-      <p className="complaint-source-note"><AppIcon name="shield"/>Статус сохранён в ассистенте. Решение модератора — в кабинете WB.</p>
+      {(status==='wb_reported'||status==='owner_hidden')&&<ComplaintStateNote status={status}/>}
+      {onSaved&&detail.can_mark_hidden&&<ComplaintHiddenAction key={draft.revision} reviewId={review.id} draft={draft} onSaved={onSaved}/>}
+      {status!=='wb_reported'&&status!=='owner_hidden'&&<p className="complaint-source-note"><AppIcon name="shield"/>Статус сохранён в ассистенте. Решение модератора — в кабинете WB.</p>}
     </section>
     <section className="complaint-detail-card">
       <div className="complaint-detail-title"><h3>Отзыв покупателя</h3><Stars rating={review.rating}/></div>
@@ -156,9 +159,12 @@ function ComplaintDrawer({item,assistantEnabled,onClose,onSaved}:{item:Complaint
       .catch(e=>{if(active)setError(e instanceof Error?e.message:'Не удалось загрузить жалобу')});
     return()=>{active=false};
   },[item.id,revision]);
+  function saved(value:ComplaintDraft){
+    setDetail(current=>current?{...current,draft:value}:current);onSaved();
+  }
   return <ComplaintDrawerFrame onClose={onClose}>
     {error?<div className="complaint-state" role="alert">{error}<button type="button" onClick={()=>setRevision(n=>n+1)}>Повторить</button></div>:detail?
-      <><ComplaintDetails item={item} detail={detail}/>{detail.draft&&<ReviewComplaint reviewId={item.id} assistantEnabled={assistantEnabled} initial={detail} onSaved={saved=>{setDetail(current=>current?{...current,draft:saved}:current);onSaved()}}/>}</>:
+      <><ComplaintDetails item={item} detail={detail} onSaved={saved}/>{detail.draft&&detail.draft.status!=='owner_hidden'&&<ReviewComplaint key={detail.draft.revision} reviewId={item.id} assistantEnabled={assistantEnabled} initial={detail} onSaved={saved}/>}</>:
       <div className="complaint-state" role="status">Загружаем карточку жалобы…</div>}
   </ComplaintDrawerFrame>;
 }
@@ -220,7 +226,7 @@ export default function ReviewComplaintsList({assistantEnabled}:{assistantEnable
     </div>}
     {current?.stale&&<p className="muted" role="status">Не удалось обновить список. Показаны последние полученные данные.</p>}
     <div aria-busy={loading}>
-      {loading?<div className="complaint-state" role="status">Загружаем жалобы…</div>:current.error?<div className="complaint-state" role="alert">{current.error}<button type="button" onClick={()=>setRefresh(n=>n+1)}>Повторить</button></div>:current.items.length?<ComplaintTable items={current.items} onOpen={setSelected}/>:<div className="complaint-state"><AppIcon name="Отзывы"/><strong>{article||filterCount?'Ничего не найдено':'В этом разделе пока нет жалоб'}</strong><span>{article||filterCount?'Попробуйте изменить поиск или фильтры.':view==='draft'?'Ассистент сохранит черновики, когда найдёт подтверждённое основание.':'Здесь появятся жалобы после отправки и сверки в кабинете WB.'}</span></div>}
+      {loading?<div className="complaint-state" role="status">Загружаем жалобы…</div>:current.error?<div className="complaint-state" role="alert">{current.error}<button type="button" onClick={()=>setRefresh(n=>n+1)}>Повторить</button></div>:current.items.length?<ComplaintTable items={current.items} onOpen={setSelected}/>:<div className="complaint-state"><AppIcon name="Отзывы"/><strong>{article||filterCount?'Ничего не найдено':'В этом разделе пока нет жалоб'}</strong><span>{article||filterCount?'Попробуйте изменить поиск или фильтры.':view==='draft'?'Ассистент сохранит черновики, когда найдёт подтверждённое основание.':view==='pending'?'Здесь — жалобы, ожидающие решения в WB.':'Здесь — результаты и отзывы, отмеченные скрытыми.'}</span></div>}
     </div>
     {(offset>0||current?.has_more)&&<div className="complaint-pagination"><small>Страница {Math.floor(offset/pageSize)+1}</small><button type="button" disabled={loading||offset===0} onClick={()=>setOffset(n=>Math.max(0,n-pageSize))}>Назад</button><button type="button" disabled={loading||!current?.has_more} onClick={()=>setOffset(n=>n+pageSize)}>Далее</button></div>}
     <p className="complaint-list-note"><AppIcon name="shield"/>Локальные записи · Отправка и сверка статусов в кабинете WB.</p>

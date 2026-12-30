@@ -1,6 +1,7 @@
 """Product-specific advice from the same trusted facts used by generation."""
 import re
 from .plain_text import plain_text
+from . import partial_cleaning
 
 
 def is_cleaner(product):
@@ -34,7 +35,7 @@ def positive_detail(text):
         details.append('часть ароматов из набора Вам понравилась' if partial and 0 < int(partial[1]) < int(partial[2]) else 'аромат Вам понравился')
     if 'пенится' in value:
         details.append('Вы отметили хорошее пенообразование')
-    if any(x in value for x in ('отмывает', 'отмыл', 'чистит', 'очистил', 'чистят')) and not re.search(r'не\s+(?:отмы|чист|очист)|плохо\s+чист', value):
+    if any(x in value for x in ('отмывает', 'отмыл', 'чистит', 'очистил', 'чистят')) and not any(partial_cleaning.observed(clause) for clause in re.split(r'[.,!;?\n]+',text)) and not re.search(r'не\s+(?:отмы|чист|очист)|плохо\s+чист', value):
         details.append('результат очистки Вам понравился')
     elif any(x in value for x in ('отработал', 'работает', 'рабочими')):
         details.append('Вы довольны работой товара')
@@ -86,7 +87,7 @@ def positive_review_reply(review, product, revision=0):
     analysis = analyze_customer_message(review.text, review.rating)
     if not review.text.strip() or review.rating < 4 or analysis['sentiment'] in ('negative', 'mixed') or analysis['is_question']:
         return None
-    thanks = ['Спасибо, что поделились впечатлениями!', 'Спасибо за добрые слова!', 'Спасибо за Ваш отзыв!'][int(revision) % 3]
+    thanks = ['Спасибо, что поделились впечатлениями!', 'Спасибо за высокую оценку!', 'Спасибо за Ваш отзыв!'][int(revision) % 3]
     detail = positive_detail(review.text)
     if untested_review(review.text) and not detail:
         detail = 'Будем рады Вашим впечатлениям после использования.'
@@ -188,6 +189,8 @@ def product_usage_reply(review, product, facts, revision=0):
         return None
     complaints = set(analysis['complaints'])
     name = (getattr(product, 'name', '') + ' ' + getattr(product, 'category', '')).lower()
+    if is_cleaner(product) and partial_cleaning.observed(buyer_message(review)):
+        return partial_cleaning.reply(product, facts)
     if (fusso_instruction(product) and 'SURFACE_MARKS' in complaints
             and not complaints - {'SURFACE_MARKS', 'NO_RESULT'}):
         intro = ['Спасибо за отзыв.', 'Благодарим за обратную связь.', 'Спасибо, что поделились опытом.'][int(revision) % 3]

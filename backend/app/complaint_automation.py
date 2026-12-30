@@ -16,6 +16,7 @@ from .complaint_recent import recent_query, RECENT_BATCH_SIZE
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+from .complaint_observations import is_reported
 from .db import Account, Job, Review, Session, Setting, StoreProfile, now, setting, set_setting
 from .review_context import buyer_message
 from . import complaint_agent, complaint_semantic
@@ -210,7 +211,8 @@ def _model_work(job_id, session_factory, current, batch_size):
             if candidate(review):
                 continue
             draft = complaint_agent.model_proposal(review, include_semantic=include_semantic)
-            if not draft or setting(db, 'review-complaint:' + review.id) is not None or cached_rejection(db, review, draft):
+            if (not draft or setting(db, 'review-complaint:' + review.id) is not None
+                    or is_reported(db, review) or cached_rejection(db, review, draft)):
                 continue
             # One additional candidate per turn. Later records remain behind
             # the cursor for the next turn. No flood of expensive model calls.
@@ -281,7 +283,7 @@ def run_step(job_id, session_factory=Session, *, current=None, batch_size=BATCH_
             latest = db.scalar(select(Review).where(
                 Review.id == review.id, Review.wb_account_id == store_id,
                 Review.marketplace == 'wb').with_for_update().execution_options(populate_existing=True))
-            if not latest:
+            if not latest or is_reported(db, latest):
                 continue
             draft = candidate(latest)
             if not draft:
@@ -382,6 +384,7 @@ def moderation_summary(db, store_id):
         .join(Review, Setting.key == ('review-complaint:' + Review.id))
         .where(Setting.key.startswith('review-complaint:'), Review.wb_account_id == store_id,
                Review.marketplace == 'wb', Setting.value['source'].as_string() == 'automatic',
+               func.coalesce(Setting.value['status_source'].as_string(), '') != 'manual_wb_reported',
                decision.in_(('approved', 'rejected'))).group_by(decision, reason)).all()
     result = {'approved': 0, 'rejected': 0, 'source': 'local', 'by_reason': {}}
     for state, ground, count in rows:

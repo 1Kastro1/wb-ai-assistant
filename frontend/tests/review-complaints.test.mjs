@@ -223,3 +223,47 @@ test('fresh complaint scan shows separate last-slice counts rather than archive 
  assert.match(html,/Отдельно от архивного прохода/);
  assert.doesNotMatch(renderToStaticMarkup(e(ComplaintAutomationPanel,{data:{...data,recent_scan:null},busy:false,error:'',onToggle:noop})),/Последняя приоритетная порция/);
 });
+
+test('already reported draft shows pending WB result without generation or another manual submission',()=>{
+ const Editor=component(path.resolve('app/ReviewComplaint.tsx')).default;
+ const reported={...detail,wb_reported:true,can_mark_hidden:true,draft:{...detail.draft,status:'wb_reported',source:'automatic',submitted:false}};
+ const html=renderToStaticMarkup(e(ComplaintDetails,{item,detail:reported,onSaved:noop}));
+ assert.match(html,/Жалоба уже подана — решение в WB/);
+ assert.match(html,/скрытие отзыва не подтверждено/);
+ assert.match(html,/Отзыв уже скрыт<\/button>/);
+ assert.doesNotMatch(html,/Копировать жалобу|Ручная подача в WB/);
+ const editor=renderToStaticMarkup(e(Editor,{reviewId:item.id,assistantEnabled:true,initial:reported}));
+ assert.doesNotMatch(editor,/Подготовить текст|Копировать текст|Сохранить черновик/);
+ assert.match(editor,/Отметить: одобрена/);
+ assert.match(editor,/Отметить: отклонена/);
+ const withoutDraft=renderToStaticMarkup(e(Editor,{reviewId:item.id,assistantEnabled:true,initial:{...reported,draft:null}}));
+ assert.match(withoutDraft,/Повторно подавать её не нужно/);
+ assert.doesNotMatch(withoutDraft,/Подготовить текст|Сохранить черновик|Отметить: одобрена/);
+});
+
+test('owner-hidden case stays in history with no new generation, copy or outcome claim',()=>{
+ const Editor=component(path.resolve('app/ReviewComplaint.tsx')).default;
+ const hidden={...detail,can_mark_hidden:true,draft:{...detail.draft,status:'owner_hidden',submitted:false}};
+ const html=renderToStaticMarkup(e(ComplaintDetails,{item,detail:hidden,onSaved:noop}));
+ assert.match(html,/Отзыв уже скрыт/);
+ assert.match(html,/по отметке пользователя/);
+ assert.match(html,/решение модератора через API WB не подтверждено/);
+ assert.doesNotMatch(html,/Отзыв уже скрыт<\/button>|Копировать жалобу|Одобрена/);
+ const editor=renderToStaticMarkup(e(Editor,{reviewId:item.id,assistantEnabled:true,initial:hidden}));
+ assert.doesNotMatch(editor,/Подготовить текст|Копировать текст|Отметить: одобрена|Сохранить черновик/);
+ const listing=renderToStaticMarkup(e(List,{assistantEnabled:true}));
+ assert.match(listing,/Есть ответ \/ история/);
+});
+
+test('hidden action is visible only to authorized users with a saved active exact case',()=>{
+ const {isHiddenConfirmationAvailable}=component(path.resolve('app/ReviewComplaint.tsx'));
+ for(const status of ['draft','pending','wb_reported']){
+  const candidate={...detail,draft:{...detail.draft,status}};
+  const permitted=renderToStaticMarkup(e(ComplaintDetails,{item,detail:{...candidate,can_mark_hidden:true},onSaved:noop}));
+  const denied=renderToStaticMarkup(e(ComplaintDetails,{item,detail:{...candidate,can_mark_hidden:false},onSaved:noop}));
+  assert.match(permitted,/Отзыв уже скрыт<\/button>/);
+  assert.doesNotMatch(denied,/Отзыв уже скрыт<\/button>/);
+ }
+ assert.equal(isHiddenConfirmationAvailable(null),false);
+ for(const status of ['owner_hidden','approved','rejected'])assert.equal(isHiddenConfirmationAvailable({...detail.draft,status}),false);
+});

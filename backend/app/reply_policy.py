@@ -62,6 +62,8 @@ def strip_other_product_comparisons(text):
 
 
 def weak_cleaning_result(text):
+    from .partial_cleaning import observed
+    if observed(text): return True
     value = ' '.join((text or '').lower().replace('ё', 'е').split())
     for match in re.finditer(r'(?<!\w)(?:слабо|плохо|неважно|почти не|не)\s+(?:смыва\w*|отмыва\w*|очища\w*|чистит|чистят|чистил\w*|удаля\w*|справля\w*)', value):
         if not re.search(r'(?<!\w)не\s*$', value[:match.start()]): return True
@@ -303,6 +305,9 @@ def analyze_customer_message(text, rating=None):
             return any(not re.search(r'(?<!\w)(?:не|без)\s*$', value[:match.start()]) for match in re.finditer(r'(?<!\w)' + re.escape(marker), value))
         return bool(re.search(r'(?<!\w)' + re.escape(marker), value)) if marker.startswith('не ') else marker in value
     complaints = [kind for kind, markers in COMPLAINT_PATTERNS.items() if any(matches(x) for x in markers)]
+    from .wrong_delivery_observation import observation as wrong_delivery
+    if 'WRONG_ITEM' not in complaints and wrong_delivery(text) is not None:
+        complaints.append('WRONG_ITEM')
     from .quality_review_concern import quality_clause
     if 'QUALITY_ISSUE' not in complaints and quality_clause(text):
         complaints.append('QUALITY_ISSUE')
@@ -494,6 +499,13 @@ def semantic_reply_issues(review, product, reply, *, verified_facts=None):
         issues.append(NEGATIVE_RATING_MISMATCH if not message.strip() and review.rating>=4 and RATING_NEGATIVE.search(reply) else POSITIVE_MISMATCH)
     details = review_details(message)
     complaints = set(analysis['complaints'])
+    from .partial_cleaning import observed as partial_cleaning, issues as partial_cleaning_issues
+    if partial_cleaning(message) and is_cleaner(product):
+        issues.extend(partial_cleaning_issues(product, verified_facts, reply))
+    if re.fullmatch(r'(?:(?:очень )?(?:отличный|хороший) товар|товар (?:хороший|отличный)|отлично|класс|супер)[.!…]*', buyer.strip()) and 'добрые слова' in text:
+        issues.append('поблагодарить за оценку товара, не приписывать покупателю добрые слова')
+    from .wrong_delivery_observation import issues as wrong_delivery_issues
+    issues.extend(wrong_delivery_issues(review, analysis, reply))
     shipment_issues = {'MISSING_PARTS', 'PACKAGING_ISSUE'}
     # Explicit, unambiguous single praise about a comfortable housing in a
     # mixed review. Acknowledge this actual feature, not generic thanks. Skip
