@@ -84,3 +84,65 @@ def test_non_due_complaint_does_not_change_oldest_served_order(client, state):
         job = next_job(db)
         assert job.id == 'old-import'
         assert job.result['checkpoint'] == {'processed': 51100}
+
+
+def manual_result(*, requested, served=None):
+    result = {'manual_check':True, 'check_only':True, 'retry_draft_id':'d', 'target_revision':1}
+    if requested is not None:
+        result['requested_check_at'] = requested
+    if served is not None:
+        result['last_served_at'] = served
+    return result
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+def test_manual_continuations_cannot_permanently_veto_complaint_slice(client, legacy):
+    with Session() as db:
+        db.add(Job(id='complaints', kind='review_complaint_scan', created_at=at(120),
+                   result={'last_served_at':at(90), 'cursor':7300}))
+        for i in range(25):
+            db.add(Job(id=f'manual-{i}', kind='draft_recheck', created_at=at(200),
+                result=manual_result(requested=None if legacy else at(180), served=at(1))))
+        db.commit()
+        for _ in range(3):
+            job = next_job(db)
+            assert job.id == 'complaints' and job.result['cursor'] == 7300
+            # A scanner page completes, so manual checks regain their normal
+            # lane. Simulate progress on another manual continuation.
+            job.result = {**job.result, 'last_served_at':at(0)}
+            db.commit()
+            manual = next_job(db)
+            assert manual.id.startswith('manual-') and manual.result['manual_check']
+            manual.result = {**manual.result, 'last_served_at':at(0)}
+            job.result = {**job.result, 'last_served_at':at(6)}
+            db.commit()
+
+
+@pytest.mark.parametrize('mode', ['first', 'repeat', 'legacy', 'direct'])
+def test_unserved_click_stays_ahead_then_releases_reserve(client, mode):
+    with Session() as db:
+        db.add(Job(id='complaints',kind='review_complaint_scan',created_at=at(60)))
+        result = manual_result(requested=at(1), served=at(10) if mode=='repeat' else None)
+        if mode=='legacy': result.pop('requested_check_at')
+        db.add(Job(id='direct',kind='single_draft' if mode=='direct' else 'draft_recheck',
+                   created_at=at(20),result=result))
+        db.commit()
+        assert next_job(db).id == 'direct'
+        direct=db.get(Job,'direct')
+        if mode == 'direct': direct.status='completed'
+        else: direct.result={**direct.result,'last_served_at':at(0)}
+        db.commit()
+        assert next_job(db).id == 'complaints'
+
+
+def test_aged_confirmed_send_precedes_complaint_despite_manual_continuation(client):
+    with Session() as db:
+        db.add_all([Job(id='complaints',kind='review_complaint_scan',created_at=at(120)),
+                    Job(id='manual',kind='draft_recheck',created_at=at(180),
+                        result=manual_result(requested=at(180),served=at(1))),
+                    Job(id='send',kind='publication_reconcile',created_at=at(3))])
+        db.commit()
+        assert next_job(db).id=='send'
+        db.get(Job,'send').status='completed'
+        db.commit()
+        assert next_job(db).id=='complaints'

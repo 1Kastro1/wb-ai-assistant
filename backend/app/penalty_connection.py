@@ -79,6 +79,12 @@ def monitor_readback(cfg,binding,kind,current=None):
         try:
             dt=datetime.fromisoformat(str(snapshot.get('checked_at')).replace('Z','+00:00'))
             age=(current-dt).total_seconds()
+            if kind=='dimensions':
+                # The last page can arrive much later than the report cutoff.
+                cutoff=datetime.fromisoformat(str((snapshot.get('window') or {}).get('dateTo')).replace('Z','+00:00'))
+                cutoff_age=(current-cutoff).total_seconds()
+                if cutoff_age<0 or age<0:return {'status':'pending','checked_at':checked}
+                age=max(age,cutoff_age)
             if not 0<=age<=(600 if kind=='fbs' else 43200):
                 status='stale'
             elif kind=='fbs' and (status=='partial' or snapshot.get('coverage_partial')):

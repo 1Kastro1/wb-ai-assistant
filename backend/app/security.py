@@ -12,6 +12,24 @@ from .db import Session, Audit, setting
 from .publication_errors import PublicationError
 
 
+class DimensionRateLimit(ValueError):
+    """Only numeric cooldown metadata escapes the credentialed transport."""
+    def __init__(self,headers):
+        from datetime import datetime, timezone
+        from email.utils import parsedate_to_datetime
+        import math
+        seconds=21600
+        for key in ('Retry-After','X-Ratelimit-Retry','X-Ratelimit-Reset'):
+            raw=headers.get(key,'').strip()
+            if raw.isascii() and raw.isdigit():
+                seconds=max(seconds,int(raw) if len(raw)<12 else 10**12)
+            elif key=='Retry-After' and raw:
+                try:seconds=max(seconds,math.ceil((parsedate_to_datetime(raw)-datetime.now(timezone.utc)).total_seconds()))
+                except (TypeError,ValueError,OverflowError):pass
+        self.retry_seconds=seconds
+        super().__init__('wb: HTTP 429. Превышен лимит запросов.')
+
+
 def redact(text):
     text = re.sub(r'(?i)(authorization|bearer|token|api_key|password|cookie|session|secret)\s*[:= ]\s*[^\s,;]+', r'\1=[REDACTED]', str(text))
     return re.sub(r'\b[A-HJ-NPR-Z0-9]{17}\b', '[VIN скрыт]', text, flags=re.I)
@@ -230,6 +248,8 @@ class EgressGuard:
                             outcome='rejected' if refused else 'uncertain',
                             retryable=response.status_code in (420, 429),
                             retry_after=int(delay) if delay.isdigit() else 60)
+                    if provider=='wb' and operation in ('dimension_measurements','dimension_penalties') and response.status_code==429:
+                        raise DimensionRateLimit(response.headers)
                     raise ValueError(f'{provider}: HTTP {response.status_code}. {advice}')
                 if return_text:
                     return response.text

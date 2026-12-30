@@ -346,8 +346,20 @@ def queue_ordering(*, current=None, due_at=None):
     # confirmed sends/reconciliation ahead. Ordinary publication can still
     # run in the existing parallel I/O lane during a complaint scan.
     complaint_overdue = (Job.kind == 'review_complaint_scan') & (served < generation_cutoff)
-    complaint_due = complaint_overdue & ~direct_waiting
-    complaint_waiting = ready_expedited(complaint_overdue) & ~direct_waiting
+    # A direct recheck can yield multiple model groups (or a retry), while
+    # manual_check stays true for its whole lifetime. Only the first slice
+    # after the actual click owns the complaint reserve veto. The recheck
+    # keeps its normal lane/priority; no flags, cursor or proofs are reset.
+    # A second click refreshes requested_check_at and restores the veto.
+    # Old jobs without an explicit request timestamp fall back to creation.
+    request_time = func.coalesce(Job.result['requested_check_at'].as_string(), Job.created_at)
+    unserved_manual = manual_check & or_(Job.result['last_served_at'].as_string().is_(None),
+        Job.result['last_served_at'].as_string() == '',
+        Job.result['last_served_at'].as_string() < request_time)
+    fresh_direct_waiting = ready_expedited(or_(Job.kind.in_(('single_draft', 'single_question_draft')),
+                                               unserved_manual))
+    complaint_due = complaint_overdue & ~fresh_direct_waiting
+    complaint_waiting = ready_expedited(complaint_overdue) & ~fresh_direct_waiting
     # Without a ready overdue complaint, preserve the original ordering of
     # older imports, confirmed sends and policy checks exactly. In particular,
     # an absent, cancelled, running, delayed or recently served complaint

@@ -1,5 +1,5 @@
 """Opt-in bounded read-only WB dimensions snapshot, no photo retrieval or appeal.
-Each store attempts at most one analytics call per six hours (even on failure).
+Personal-token reads share one seller reservation; errors back off conservatively.
 A fixed UTC period is scanned over bounded persisted pages.
 """
 import asyncio
@@ -10,10 +10,12 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from sqlalchemy import select
 from .db import Account, Session, StoreProfile, User, Setting, setting, set_setting
-from .security import decrypt_secret, guard
+from .security import DimensionRateLimit, decrypt_secret, guard
 from .penalty_connection import effective_account, dedicated, claims, PREFIX
 
-INTERVAL=21600
+INTERVAL=21600  # errors, unknown/legacy reservations
+PERSONAL_INTERVAL=900
+SELLER_QUOTA="dimension-monitor-seller:"
 KEY='dimension-monitor:'
 OPS=('dimension_measurements','dimension_penalties')
 LIMIT=1000
@@ -28,9 +30,30 @@ def account_fingerprint(encrypted):
 def quota_key(token):
     return 'dimension-monitor-quota:'+sha256(token.encode()).hexdigest()
 
-def quota(db,token):
-    row=db.scalar(select(Setting).where(Setting.key==quota_key(token)).with_for_update().execution_options(populate_existing=True))
-    return dict(row.value or {}) if row else {}
+def seller_key(token):
+    # Only called after effective_account verifies the dedicated credential and
+    # its binding to the store. A rotated token does not rotate seller quota.
+    return SELLER_QUOTA+sha256(claims(token)[1].encode()).hexdigest()
+
+def deadline(record,field='last'):
+    if 'next_allowed' in record:return float(record['next_allowed'])
+    last=float(record.get(field,0))
+    return last+INTERVAL if last else 0
+
+def legacy_deadline(db):
+    # Old token hashes cannot be linked back to a seller after rotation.
+    # Honor the latest outstanding old reservation, even in another store.
+    values=db.scalars(select(Setting.value).where(Setting.key.startswith('dimension-monitor-quota:')))
+    return max((deadline(v) for v in values if 'next_allowed' not in v),default=0)
+
+def locked_quota(db,key):
+    # SELECT FOR UPDATE alone does not lock a missing row. Conflict-safe
+    # insertion handles simultaneous first requests for different local stores.
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+    insert={'postgresql':pg_insert,'sqlite':sqlite_insert}[db.get_bind().dialect.name]
+    db.execute(insert(Setting).values(key=key,value={}).on_conflict_do_nothing(index_elements=['key']))
+    return db.scalar(select(Setting).where(Setting.key==key).with_for_update().execution_options(populate_existing=True))
 
 def state(db,store_id):
     return setting(db,key(store_id),{}) or {}
@@ -42,7 +65,7 @@ def locked_state(db,store_id):
 def configure(db,store_id,owner_id,enabled):
     old=locked_state(db,store_id)
     # Toggling never resets cooldown.
-    value={'enabled':enabled,'owner_id':owner_id,'last_attempt':old.get('last_attempt',0),'generation':uuid4().hex}
+    value={'enabled':enabled,'owner_id':owner_id,'last_attempt':old.get('last_attempt',0),'next_allowed':deadline(old,'last_attempt'),'generation':uuid4().hex}
     set_setting(db,key(store_id),value)
     return value
 
@@ -165,25 +188,29 @@ async def tick():
     current=datetime.now(timezone.utc)
     with Session() as db:
         candidates=[]
+        legacy_until=legacy_deadline(db)
+        if current.timestamp()<legacy_until:return
         for store in db.scalars(select(StoreProfile).where(StoreProfile.provider=='wb')):
             cfg=state(db,store.id)
-            if cfg.get('enabled') is not True or current.timestamp()-float(cfg.get('last_attempt',0))<INTERVAL:continue
+            if cfg.get('enabled') is not True or current.timestamp()<deadline(cfg,'last_attempt'):continue
             account=effective_account(db,store.id)
             if not account:continue
             owner=db.get(User,cfg.get('owner_id'))
             if owner and owner.enabled and owner.role=='owner':
                 try:token=decrypt_secret(account.encrypted_token)
                 except Exception:continue
-                if current.timestamp()-float(setting(db,quota_key(token),{}).get('last',0))>=INTERVAL:
+                if current.timestamp()>=deadline(setting(db,seller_key(token),{})):
                     candidates.append((float(cfg.get('last_attempt',0)),store.id,account.encrypted_token,owner.id))
         if not candidates:return
         _,store_id,encrypted,user_id=min(candidates)
         cfg=locked_state(db,store_id)
-        if cfg.get('enabled') is not True or cfg.get('owner_id')!=user_id or current.timestamp()-float(cfg.get('last_attempt',0))<INTERVAL:return
+        if cfg.get('enabled') is not True or cfg.get('owner_id')!=user_id or current.timestamp()<deadline(cfg,'last_attempt'):return
         account=effective_account(db,store_id)
         if not account or account.encrypted_token!=encrypted:return
         token=decrypt_secret(encrypted)
-        if current.timestamp()-float(quota(db,token).get('last',0))<INTERVAL:return
+        scope=seller_key(token)
+        seller=locked_quota(db,scope)
+        if current.timestamp()<deadline(seller.value):return
         fingerprint=account_fingerprint(encrypted)
         if cfg.get('credential_fingerprint')!=fingerprint:
             for k in ('snapshot','pending_params','pending_measures','progress'):cfg.pop(k,None)
@@ -194,27 +221,41 @@ async def tick():
         params['offset']=len(progress.get('rows',[]))
         attempt=current.timestamp()
         generation=cfg.get('generation')
-        cfg.update(last_attempt=attempt,status='checking',pending_params={**params,'offset':0})
-        set_setting(db,key(store_id),cfg);set_setting(db,quota_key(token),{'last':attempt});db.commit()
+        cfg.update(last_attempt=attempt,next_allowed=attempt+INTERVAL,status='checking',pending_params={**params,'offset':0})
+        seller.value={'last':attempt,'next_allowed':attempt+INTERVAL}
+        set_setting(db,quota_key(token),{'last':attempt,'next_allowed':attempt+INTERVAL})
+        set_setting(db,key(store_id),cfg);db.commit()
     status='ok'
+    delay=INTERVAL
     try:
         total,rows=await asyncio.wait_for(fetch_page(token,operation,params,progress.get('total')),timeout=45)
         updated=append_page(progress,params['offset'],total,rows)
         data=merge_rows(updated['rows']) if len(updated['rows'])==total else None
         if data is None:status='pending_pages'
+        delay=PERSONAL_INTERVAL  # a successful WB read using the strictly validated personal token
     except Exception as exc:
         data=None
+        if isinstance(exc,DimensionRateLimit):delay=max(delay,exc.retry_seconds)
         message=str(exc)
         status='partial' if message=='partial_report' else 'rate_limit' if message.startswith('wb: HTTP 429.') else 'token_or_scope' if message.startswith(('wb: HTTP 401.','wb: HTTP 403.')) else 'unavailable'
     with Session() as db:
         # Quota remains reserved even if the owner disables monitoring or rotates credentials during I/O.
-        quota(db,token)
-        set_setting(db,quota_key(token),{'last':datetime.now(timezone.utc).timestamp()});db.commit()
+        seller=locked_quota(db,scope)
+        finished=datetime.now(timezone.utc).timestamp()
+        next_allowed=finished+delay
+        if seller.value.get('last')==attempt:
+            seller.value={'last':attempt,'next_allowed':next_allowed}
+        else:  # an obsolete completion may extend a backoff, never shorten one
+            seller.value={**seller.value,'next_allowed':max(deadline(seller.value),next_allowed)}
+        legacy=locked_quota(db,quota_key(token))
+        if legacy.value.get('last')==attempt:
+            legacy.value={'last':finished,'next_allowed':next_allowed}
+        db.commit()
         cfg=locked_state(db,store_id);store=db.get(StoreProfile,store_id);account=effective_account(db,store_id);owner=db.get(User,user_id)
         if (cfg.get('enabled') is not True or cfg.get('owner_id')!=user_id or cfg.get('last_attempt')!=attempt or cfg.get('generation')!=generation
             or not store or store.provider!='wb' or not account or account.encrypted_token!=encrypted
             or not owner or not owner.enabled or owner.role!='owner'):return
-        cfg.update(status=status,last_check=datetime.now(timezone.utc).isoformat())
+        cfg.update(status=status,next_allowed=next_allowed,last_check=datetime.now(timezone.utc).isoformat())
         if status=='pending_pages':
             cfg['progress']=updated
         elif data is not None and operation==OPS[0]:
