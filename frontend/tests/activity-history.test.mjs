@@ -6,6 +6,13 @@ import {fileURLToPath} from 'node:url';
 import {activityGroups} from '../app/activity-groups.mjs';
 import {activityDescription} from '../app/activity-labels.mjs';
 
+test('publication history distinguishes the original snapshot from reconciled outcomes',()=>{
+ const details={event:'scheduled_publication_completed',published:0,uncertain:2};
+ assert.equal(activityDescription({details}),'Автоматическая выгрузка завершена: отправлено 0, требуют сверки 2');
+ const current_publication={published:1,answer_pending:1,rejected:2,mismatch:1};
+ assert.equal(activityDescription({details,current_publication}),'Автоматическая выгрузка · сейчас опубликовано 1, на модерации 1, расхождения 1, отклонено 2');
+});
+
 test('errors are never described as successful actions',()=>{
  assert.equal(activityDescription({path:'/settings/wb-test',status:500}),'Ошибка выполнения действия');
  assert.equal(activityDescription({status:500,details:{event:'job_failed',job_kind:'products'}}),'Синхронизация завершилась с ошибкой');

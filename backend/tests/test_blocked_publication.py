@@ -1,0 +1,234 @@
+import asyncio
+
+import pytest
+from sqlalchemy import select
+
+from app import (blocked_publication as blocked, config, integrations, pending_canary,
+                 publication_reconciliation as recovery, scheduled_publication as queue, services)
+from app.db import (Account, Action, Audit, Draft, Job, Product, Publication, Review,
+                    Session, StoreProfile, User, now, set_setting, setting)
+from app.publication_errors import PublicationError
+from app.review_sections import review_sections
+from app.security import guard
+
+
+@pytest.fixture
+def prepare(monkeypatch):
+    monkeypatch.setattr(config, 'REAL_PUBLISH', True)
+    monkeypatch.setattr(services, 'REAL_PUBLISH', True)
+    monkeypatch.setattr(pending_canary, 'publication_fenced', lambda *_: False)
+    monkeypatch.setattr(integrations, 'decrypt_secret', lambda _: 'fixture')
+    monkeypatch.delenv('WB_LIVE_CANARY_ONLY', raising=False)
+
+    def seed(provider='wb'):
+        timestamp = '2024-02-01T12:30:00Z'
+        product = '123' if provider == 'wb' else 'ozon:s:123'
+        data = {'id': 'ext', 'text': 'Отлично!'}
+        if provider == 'wb':
+            data.update(answer=None, pros='', cons='', productValuation=5, productDetails={'nmId':123},
+                        createdDate=timestamp)
+        else:
+            data.update(sku=123, rating=5, published_at=timestamp)
+        with Session() as db:
+            db.add(User(id='owner', username='owner', display_name='Owner', role='owner', password_hash='unused'))
+            db.add(StoreProfile(id='s', name='Shop', provider=provider, config={'client_id':'45'}))
+            db.add(Account(id='s', encrypted_token='fixture'))
+            db.add(Product(id=product, name='Товар', marketplace=provider))
+            db.flush()
+            review = Review(id='r', product_id=product, marketplace=provider, wb_account_id='s',
+                wb_review_id='ext', rating=5, text=data['text'], sections=review_sections(data, provider),
+                created_at=timestamp, status='publishing')
+            db.add(review)
+            db.flush()
+            message = 'Добрый день! Спасибо за высокую оценку!'
+            draft = Draft(id='d', review_id='r', text=message, original=message, revision=3, quality={
+                'passed':True, 'score':100, 'owner_rules':{'checked':True, 'passed':True, 'checked_at':now()}})
+            db.add(draft)
+            item = dict(review_id='r', draft_id='d', text=message, revision=3, kind='review', rating=5)
+            action = Action(id='old', kind='publish', status='needs_review', payload={
+                'items':[item], 'test_mode':False, 'scheduled_job_id':'prior-job'})
+            db.add(action)
+            pub = Publication(id='p', review_id='r', action_id='old', scheduled_job_id='prior-job', status='in_flight')
+            db.add(pub)
+            db.flush()
+            recovery.prepare_attempt(db, pub, review, item)
+            db.add(Audit(provider=provider, operation='publish', host='blocked', status='BLOCKED'))
+            db.flush()
+            recovery.record_outcome(db, pub, review, error=PublicationError(blocked.LOCAL_DENIAL, outcome='not_sent'))
+            action.result = {'test_mode':False, 'confirmed_by':'owner', 'confirmed_at':now(),
+                             'items':[{'review_id':'r','status':'rejected'}]}
+            set_setting(db, 'test_mode', False)
+            set_setting(db, 'automation_schedule', dict(enabled=True, publication_enabled=True,
+                publication_authorized_by='owner', publication_authorization='auth',
+                publication_markets={provider:True}, publication_review_since='2024-01-01T00:00:00Z'))
+            set_setting(db, 'live-canary-retirement-v1', {'closed_at':now()})
+            db.commit()
+        calls = []
+        comments = {'comments': [], 'has_next':False}
+
+        async def remote(market, operation, **kwargs):
+            assert market == provider and operation in ('review', 'review_comments')
+            calls.append(operation)
+            if provider == 'wb':
+                assert kwargs['params'] == {'id':'ext'}
+                return {'data':data}
+            assert kwargs['body']['review_id'] == 'ext'
+            return {'result': data if operation == 'review' else comments}
+
+        monkeypatch.setattr(guard, 'request', remote)
+        return data, comments, calls
+    return seed
+
+
+def reconcile():
+    return asyncio.run(blocked.reconcile_blocked('p', actor_id='owner', store_id='s'))
+
+
+@pytest.mark.parametrize('provider', ['wb', 'ozon'])
+def test_exact_readback_only_queues_one_and_preserves_history(prepare, provider, monkeypatch):
+    _, _, calls = prepare(provider)
+    assert reconcile()['status'] == 'queued'
+    assert calls == (['review'] if provider == 'wb' else ['review', 'review_comments'])
+    with pytest.raises(ValueError):
+        reconcile()
+    with Session() as db:
+        pub, review = db.get(Publication, 'p'), db.get(Review, 'r')
+        assert pub.status == 'retryable' and not recovery.can_retry(db, pub, review)
+        assert db.get(Action, 'old').status == 'needs_review'
+        job = db.scalars(select(Job)).one()
+        assert job.result['priority_reviews'] == {'r':3}
+        job_id = job.id
+        receipt = setting(db, recovery.key(pub))['blocked_readback']
+        assert setting(db, receipt)['attempt']['last_error'] == blocked.LOCAL_DENIAL
+
+    class Fake:
+        async def publish(self, db, review, message):
+            calls.append('fake')
+            raise PublicationError('timeout', outcome='not_sent', retryable=True)
+
+    monkeypatch.setattr(services, 'provider_for', lambda _: Fake())
+    asyncio.run(queue.run_step(job_id))
+    with Session() as db:
+        pub = db.get(Publication, 'p')
+        assert calls.count('fake') == 1 and pub.status == 'rejected'
+        attempt = setting(db, recovery.key(pub))
+        assert attempt['previous_action_ids'] == ['old'] and attempt['blocked_origin'] == receipt
+        assert setting(db, receipt)['scheduled_job_id'] == 'prior-job'
+        assert not attempt['retryable']
+    with pytest.raises(ValueError):
+        reconcile()
+
+
+@pytest.mark.parametrize('field', ['host','audit','token','status','outcome','error','draft','action',
+                                  'canary','old','owner','safe','fence','later','previous','quality','malformed'])
+def test_refuse_unproven_or_unauthorized_attempt(prepare, field, monkeypatch):
+    _, _, calls = prepare()
+    with Session() as db:
+        pub, review = db.get(Publication, 'p'), db.get(Review, 'r')
+        state = dict(setting(db, recovery.key(pub)))
+        if field == 'host': db.scalar(select(Audit)).host = 'example.invalid'
+        if field == 'audit': db.scalar(select(Audit)).status = 'NETWORK_ERROR'
+        if field == 'token': db.get(Account, 's').encrypted_token = 'rotated'
+        if field == 'status': pub.status = 'uncertain'
+        if field == 'outcome': state['outcome'] = 'rejected'
+        if field == 'error': state['last_error'] = 'HTTP 403'
+        if field == 'draft': db.get(Draft, 'd').revision += 1
+        if field == 'action': db.get(Action, 'old').status = 'executing'
+        if field == 'canary': state['live_canary'] = True
+        if field == 'old': review.created_at = '2023-12-31T23:59:59Z'
+        if field == 'owner': db.get(User, 'owner').enabled = False
+        if field == 'safe': set_setting(db, 'safe_mode', True)
+        if field == 'fence': monkeypatch.setattr(pending_canary, 'publication_fenced', lambda *_: True)
+        if field == 'later': set_setting(db, 'live-canary-retirement-v1', {'closed_at':'2023-01-01T00:00:00Z'})
+        if field == 'previous': state['previous_action_ids'] = ['another']
+        if field == 'malformed': db.get(Action, 'old').result = {'test_mode':False, 'confirmed_by':'owner', 'items':None}
+        if field == 'quality': db.get(Draft, 'd').quality = {'passed':False}
+        set_setting(db, recovery.key(pub), state)
+        db.commit()
+    with pytest.raises(ValueError):
+        reconcile()
+    assert not calls or field == 'quality'
+    with Session() as db:
+        assert db.get(Publication, 'p').status != 'retryable' and not db.scalar(select(Job))
+        assert setting(db, recovery.key(db.get(Publication, 'p'))) == state
+
+
+@pytest.mark.parametrize('provider,change', [
+    ('wb','answer'),('wb','missing'),('wb','product'),('wb','sections'),('wb','id'),
+    ('ozon','id'),('ozon','seller'),('ozon','malformed'),('ozon','partial'),('ozon','product')])
+def test_remote_disagreement_keeps_prior_rejection(prepare, provider, change):
+    data, comments, calls = prepare(provider)
+    if change == 'answer': data['answer'] = {'text':'Ответ'}
+    if change == 'missing': data.pop('answer')
+    if change == 'product': data.update(productDetails={'nmId':999}, sku=999)
+    if change == 'sections': data['pros'] = 'Новое'
+    if change == 'id': data['id'] = 'other'
+    if change == 'seller': comments['comments'] = [{'is_owner':True,'status':'PENDING','text':'Ответ'}]
+    if change == 'malformed': comments['comments'] = [{}]
+    if change == 'partial': comments.pop('has_next')
+    with pytest.raises(ValueError):
+        reconcile()
+    with Session() as db:
+        assert calls and db.get(Publication, 'p').status == 'rejected' and not db.scalar(select(Job))
+
+
+def test_change_during_read_is_not_overwritten(prepare, monkeypatch):
+    data, _, _ = prepare()
+    async def change(*args, **kwargs):
+        with Session() as db:
+            db.get(Draft, 'd').text = 'Правка'
+            db.commit()
+        return {'data':data}
+    monkeypatch.setattr(guard, 'request', change)
+    with pytest.raises(ValueError):
+        reconcile()
+    with Session() as db:
+        assert db.get(Draft, 'd').text == 'Правка' and db.get(Publication, 'p').status == 'rejected'
+
+
+@pytest.mark.parametrize('metadata,expected_count,allowed', [
+    ({'total': 0}, None, True), ({'total': '0'}, '0', True), ({}, 0, True),
+    ({'total': 1}, None, False), ({'total': 1, 'has_next':False}, None, False),
+    ({'total': 0}, 1, False), ({'total':False}, None, False)])
+def test_ozon_absence_requires_complete_comment_list(prepare, metadata, expected_count, allowed):
+    data, comments, _ = prepare('ozon')
+    data['comments_amount'] = expected_count
+    comments.pop('has_next')
+    comments.update(metadata)
+    if allowed:
+        assert reconcile()['status'] == 'queued'
+    else:
+        with pytest.raises(ValueError):
+            reconcile()
+
+
+def test_queue_receipt_expires_and_requires_new_readback(prepare):
+    _, _, calls = prepare()
+    reconcile()
+    with Session() as db:
+        pub, review = db.get(Publication, 'p'), db.get(Review, 'r')
+        previous = setting(db, recovery.key(pub))['blocked_readback']
+        assert recovery.can_retry(db, pub, review, schedule=setting(db, 'automation_schedule'))
+        set_setting(db, previous, {**setting(db, previous), 'checked_at':1})
+        db.commit()
+        assert not recovery.can_retry(db, pub, review, schedule=setting(db, 'automation_schedule'))
+    assert reconcile()['status'] == 'queued'
+    assert calls == ['review', 'review']
+    with Session() as db:
+        latest = setting(db, recovery.key(db.get(Publication, 'p')))['blocked_readback']
+        assert latest != previous and setting(db, latest)['previous'] == previous
+
+
+@pytest.mark.parametrize('change', ['authorization','store','draft','review','fence'])
+def test_queue_rechecks_binding_before_reservation(prepare, monkeypatch, change):
+    prepare()
+    reconcile()
+    with Session() as db:
+        pub, review = db.get(Publication, 'p'), db.get(Review, 'r')
+        schedule = dict(setting(db, 'automation_schedule'))
+        if change == 'authorization': schedule['publication_authorization'] = 'other'
+        if change == 'store': db.get(Account, 's').encrypted_token = 'rotated'
+        if change == 'draft': db.get(Draft, 'd').text = 'Правка'
+        if change == 'review': review.text = 'Дополнение'
+        if change == 'fence': monkeypatch.setattr(pending_canary, 'publication_fenced', lambda *_: True)
+        assert not recovery.can_retry(db, pub, review, schedule=schedule)

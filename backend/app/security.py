@@ -144,14 +144,21 @@ class EgressGuard:
                     # Only the exact committed one-shot canary may pass; this
                     # never authorizes other operations or changes global mode.
                     live_canary.authorize_egress(db,provider,operation,body,token=token,headers=headers,params=params)
-                elif self._preparation_fence(db) or setting(db, 'safe_mode', False) or setting(db, 'test_mode', True) or not REAL_PUBLISH:
+                elif (not REAL_PUBLISH or setting(db, 'safe_mode', False) or setting(db, 'test_mode', True)
+                      or self._preparation_fence(db, provider, operation, body)):
                     raise ValueError('WB WRITE заблокирован режимом безопасности')
         return endpoint
 
     @staticmethod
-    def _preparation_fence(db):
-        from .pending_canary import fence_exists
-        return fence_exists(db)
+    def _preparation_fence(db, provider, operation, body):
+        from .pending_canary import publication_fenced
+        if publication_fenced(db, provider, operation, body):
+            return True
+        from .pending_canary import RETIREMENT
+        if setting(db, RETIREMENT) is not None:
+            from .canary_retirement import scheduled_write
+            return not scheduled_write(db, provider, body)
+        return False
 
     async def request(self, provider, operation, *, token=None, params=None, body=None, headers=None, url=None, return_text=False, timeout_seconds=None):
         from .ozon_one_shot_proof import local_egress_check

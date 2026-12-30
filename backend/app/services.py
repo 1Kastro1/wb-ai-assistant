@@ -2084,8 +2084,13 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
             raise ValueError('Текст требует очистки. Подготовьте новое подтверждение')
         if not test:
             from .publication_reconciliation import can_retry, prepare_attempt
+            from .pending_canary import RETIREMENT, publication_fenced
+            if not live_canary and (publication_fenced(db, review.marketplace, 'publish',
+                    {'id' if review.marketplace == 'wb' else 'review_id': review.wb_review_id})
+                    or (setting(db, RETIREMENT) is not None and not scheduled_job_id)):
+                raise ValueError('Пробная или неподтверждённая отправка исключена из выгрузки.')
             publication = db.scalar(select(Publication).where(Publication.review_id == review.id).with_for_update())
-            if publication and (live_canary or not can_retry(db, publication, review)):
+            if publication and (live_canary or not can_retry(db, publication, review, schedule=scheduled_config)):
                 raise ValueError('Для ответа уже выполнялась публикация. Сначала проверьте его в маркетплейсе')
             if publication:
                 publication.action_id, publication.status = action.id, 'in_flight'
@@ -2157,7 +2162,17 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
                     with canary_gate.egress_scope(action.id,job.id):
                         evidence = await provider.publish(db, review, item['text'])
                 else:
-                    evidence = await provider.publish(db, review, item['text'])
+                    from .canary_retirement import reservation
+                    if review.marketplace == 'ozon' and setting(db, RETIREMENT) is not None:
+                        from .publication_errors import PublicationError
+                        try:
+                            await canary_gate.remote_preflight(db, review,
+                                review_since=scheduled_config['publication_review_since'])
+                        except (ValueError, KeyError, TypeError):
+                            raise PublicationError('Ozon не подтвердил точный отзыв без ответа. Нужна сверка.',
+                                                   outcome='not_sent') from None
+                    with reservation(action.id,job.id):
+                        evidence = await provider.publish(db, review, item['text'])
                 if live_canary and not canary_gate.write_used(db,action.id,job.id):
                     # WB can discover another answer during its second read.
                     # Never count an existing provider answer as our canary.

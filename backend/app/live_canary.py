@@ -150,7 +150,8 @@ def locked_state(db):
     from .editorial_trial import locked_mode_values
     from .db import Setting
     test,editorial=locked_mode_values(db)
-    if not enabled() or not test or editorial:
+    from .pending_canary import RETIREMENT
+    if not enabled() or not test or editorial or db.get(Setting, RETIREMENT) is not None:
         raise ValueError(DENIED)
     row=db.scalar(select(Setting).where(Setting.key==STATE_SETTING_NAME).with_for_update().execution_options(populate_existing=True))
     return dict(row.value or {}) if row else {}
@@ -505,7 +506,7 @@ async def close_after_readback(db,actor_id,action_id,ack):
     db.commit()
     return {'status':'closed','test_mode':True,'provider_readback':observed}
 
-async def validate_wb_response(review,response,linked_feedback):
+async def validate_wb_response(review,response,linked_feedback,*,review_since=None):
     """Same exact no-write preflight for both WB reads; no extra GET."""
     from .review_context import buyer_message
     from .review_sections import wb_review_context
@@ -513,7 +514,8 @@ async def validate_wb_response(review,response,linked_feedback):
     if (not isinstance(data,dict) or str(data.get('id'))!=review.wb_review_id
             or 'answer' not in data or data['answer'] not in (None,{})
             or type(data.get('productValuation')) is not int or data['productValuation']!=review.rating
-            or not current_provider_time(data.get('createdDate'),review,config())
+            or not current_provider_time(data.get('createdDate'),review,
+                    config() if review_since is None else {'cutoff':review_since})
             or not all(isinstance(data.get(k),str) for k in ('text','pros','cons'))):
         raise ValueError(DENIED)
     details=data.get('productDetails')
@@ -523,8 +525,8 @@ async def validate_wb_response(review,response,linked_feedback):
     if ' '.join(msg.split())!=' '.join(buyer_message(review).split()) or sections!=(review.sections or {}):
         raise ValueError(DENIED)
 
-async def remote_preflight(db,review):
-    """Canary-specific read-only remote current context & no prior seller answer."""
+async def remote_preflight(db,review,*,review_since=None):
+    """Read current context and check absence. Canary calls use their own cutoff."""
     from .integrations import store_credentials,wb_token,wb,ozon
     from .security import guard
     from .review_context import buyer_message
@@ -538,17 +540,18 @@ async def remote_preflight(db,review):
     if store.provider=='wb':
         token=wb_token(db,store.id)
         response=await guard.request('wb','review',token=token,params={'id':review.wb_review_id})
-        await validate_wb_response(review,response,lambda rid:wb.linked_feedback(token,rid))
+        await validate_wb_response(review,response,lambda rid:wb.linked_feedback(token,rid),review_since=review_since)
     elif store.provider=='ozon':
         from .ozon_reviews import seller_reply
         _,token=store_credentials(db,store.id)
         headers=ozon.headers(store,token)
         response=await guard.request('ozon','review',headers=headers,body={'review_id':review.wb_review_id})
         item=response.get('result',response) if isinstance(response,dict) else None
-        if (not isinstance(item,dict) or str(item.get('id'))!=review.wb_review_id
+        if (not isinstance(item,dict) or response.get('error') or str(item.get('id'))!=review.wb_review_id
                 or type(item.get('rating')) is not int or item['rating']!=review.rating
                 or not any(k in item for k in ('text','positive','negative'))
-                or not current_provider_time(item.get('published_at') or item.get('created_at'),review,config())):
+                or not current_provider_time(item.get('published_at') or item.get('created_at'),review,
+                    config() if review_since is None else {'cutoff':review_since})):
             raise ValueError(DENIED)
         external=item.get('sku') or item.get('product_id')
         if not external:
@@ -561,7 +564,9 @@ async def remote_preflight(db,review):
         if (product_id!=review.product_id or ' '.join(actual.split())!=' '.join(buyer_message(review).split())
                 or sections!=(review.sections or {})):
             raise ValueError(DENIED)
-        evidence=await seller_reply(headers,review.wb_review_id)
+        options = {} if review_since is None else {
+            'strict_absence': True, 'expected_count': item.get('comments_amount')}
+        evidence=await seller_reply(headers,review.wb_review_id,**options)
         if evidence.get('state')!='absent':
             raise ValueError(DENIED)
     else:

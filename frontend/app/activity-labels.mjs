@@ -3,7 +3,12 @@ const events={product_knowledge_refreshed:'Обновлена проверенн
 /** @param {any} item */
 export function activityDescription(item){
  if(item.details?.event==='wb_external_reply_edit')return 'Обнаружено изменение опубликованного ответа в Wildberries · артикул '+(item.details.product_id||'—');
- if(item.details?.event==='scheduled_publication_completed')return `Автоматическая выгрузка завершена: отправлено ${item.details.published??0}, требуют сверки ${item.details.uncertain??0}`;
+ if(item.details?.event==='scheduled_publication_completed'){
+  const counts=item.current_publication;
+  if(!counts)return `Автоматическая выгрузка завершена: отправлено ${item.details.published??0}, требуют сверки ${item.details.uncertain??0}`;
+  const labels={published:'опубликовано',answer_pending:'на модерации',uncertain:'требуют сверки',mismatch:'расхождения',rejected:'отклонено',retryable:'ожидают повтора'};
+  return 'Автоматическая выгрузка · сейчас '+Object.entries(labels).filter(([key])=>counts[key]>0).map(([key,label])=>label+' '+counts[key]).join(', ');
+ }
  if(item.details?.event==='owner_policy_cleanup')return `Обновлены правила ответов: архивировано ${item.details.archived??0}, добавлено ${item.details.created??0}. Сохранённые тексты поставлены на перепроверку`;
  if(item.details?.event==='job_failed'&&item.details.job_kind==='scheduled_publication')return 'Автоматическая выгрузка завершилась с ошибкой';
  if(item.details?.event==='job_failed')return ['products','reviews','questions'].includes(item.details.job_kind)?'Синхронизация завершилась с ошибкой':'Подготовка ответов завершилась с ошибкой';
