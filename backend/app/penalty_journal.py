@@ -156,39 +156,50 @@ def finance_time(value):
 def financial_summary(monitor):
     snapshot=monitor.get('snapshot')
     if not snapshot:return None,{}
-    indexed={};a=Decimal(0);b=Decimal(0);included=excluded=0
+    indexed={};a=Decimal(0);b=Decimal(0);included=0
+    reasons={}
+    def exclude(reason,count=1):
+        reasons[reason]=reasons.get(reason,0)+count
     groups={}
     for row in snapshot.get('penalties',[]):
         ident=(row.get('nm_id'),row.get('measurement_id'));groups.setdefault(ident,[]).append(row)
     for ident,group in groups.items():
-        if len(group)!=1 or not all(isinstance(v,str) and re.fullmatch(r'[1-9][0-9]{0,18}',v) for v in ident):
-            excluded+=len(group);continue
+        if len(group)!=1:
+            exclude('duplicate_or_conflict',len(group));continue
+        if not all(isinstance(v,str) and re.fullmatch(r'[1-9][0-9]{0,18}',v) for v in ident):
+            exclude('invalid_identity');continue
         row=group[0]
-        if row.get('conflict') or row.get('financial_status') not in ('none','partial','full') or not row.get('charged_at'):
-            excluded+=1;continue
+        if row.get('conflict'):
+            exclude('duplicate_or_conflict');continue
+        if row.get('financial_status') not in ('none','partial','full'):
+            exclude('unverified_amount');continue
         try:amount=Decimal(row['amount']);reversal=Decimal(row['reversal'])
-        except Exception:excluded+=1;continue
+        except Exception:exclude('unverified_amount');continue
         if not amount.is_finite() or not reversal.is_finite() or amount<=0 or reversal<0 or reversal>amount or amount.as_tuple().exponent<-2 or reversal.as_tuple().exponent<-2:
-            excluded+=1;continue
+            exclude('unverified_amount');continue
         expected='none' if reversal==0 else 'full' if amount==reversal else 'partial'
         if expected!=row['financial_status']:
-            excluded+=1;continue
+            exclude('unverified_amount');continue
         try:
             charge=finance_time(row['charged_at']);start=finance_time(snapshot['window']['dateFrom']);end=finance_time(snapshot['window']['dateTo'])
-            if not start<=charge<=end:raise ValueError()
-        except Exception:excluded+=1;continue
+        except (ValueError,TypeError,KeyError):
+            exclude('invalid_period_or_date');continue
+        if not start<=charge<=end:
+            exclude('outside_charge_window');continue
         indexed[ident]={'status':row['financial_status'],'amount':str(amount),'reversal':str(reversal),'checked_at':snapshot['checked_at'],'source':'WB measurement-penalties','charged_at':row['charged_at'],'snapshot_status':monitor.get('status','unknown'),'remaining':str(amount-reversal),
             'period':{'dateFrom':snapshot['window']['dateFrom'],'dateTo':snapshot['window']['dateTo']},
             'observation':{k:row[k] for k in ('card','warehouse','excess_pct','measurement_status','decision_at','multiplier_from','multiplier_to','warehouse_match','photo_count') if k in row}}
         included+=1;a+=amount;b+=reversal
     # Totals are suppressed rather than treating excluded rows as zero.
+    excluded=sum(reasons.values())
     complete=excluded==0
     by_sku={}
     for nm,dim in indexed:by_sku.setdefault(nm,[]).append(dim)
     repeats=[{'nm_id':nm,'count':len(dims),'measurement_ids':sorted(dims)} for nm,dims in sorted(by_sku.items()) if len(dims)>1]
     return {'period':snapshot['window'],'checked_at':snapshot['checked_at'],'status':monitor.get('status','unknown'),
             'charged':str(a) if complete else None,'reversed':str(b) if complete else None,'remaining':str(a-b) if complete else None,
-            'included':included,'excluded':excluded,'repeats':repeats},indexed
+            'observed':{'charged':str(a),'reversed':str(b),'remaining':str(a-b)} if included else None,
+            'included':included,'excluded':excluded,'exclusion_reasons':reasons,'repeats':repeats},indexed
 
 def read(db,store):
     # Hold the same store lock as credential rotation and enqueue until the

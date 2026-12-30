@@ -51,14 +51,14 @@ export function NotificationInboxView({data,stores,busy,loadError,onConnections,
     const server=['incident:model','incident:scheduler','incident:worker','incident:database'].includes(item.kind);
     return <article className={'notification-incident '+(item.severity==='error'?'critical':'attention')} key={item.id}>
      <span className="notification-indicator" aria-hidden="true"><AppIcon name={server?'shield':connection?'bolt':'Уведомления'}/></span>
-     <div className="notification-copy"><div className="notification-title"><h3>{item.title}</h3><span>{item.severity==='error'?'Критично':'Нужна проверка'}</span></div><p>{item.message}</p><IncidentMeta item={item} stores={stores}/></div>
+     <div className="notification-copy"><div className="notification-title"><h3>{item.title}</h3><span>{item.severity==='error'?'Критично':'Нужна проверка'}</span></div><p className={['incident:fbs_monitor','resolved:fbs_monitor'].includes(item.kind)?'fbs-notice-text':undefined}>{item.message}</p><IncidentMeta item={item} stores={stores}/></div>
      {connection?<button type="button" disabled={busy} onClick={onConnections}>Подключения →</button>:publication&&onAutomation?<button type="button" disabled={busy} onClick={onAutomation}>Автоматизация →</button>:server&&onHome?<button type="button" disabled={busy} onClick={onHome}>Состояние сервера →</button>:null}
     </article>;
    })}
   </div>:<div className="notification-list notification-history-list">
    <p className="notification-history-caption">Последние {data.history_limit||100} записей. Ранее зарегистрированные события не означают, что проблема существует сейчас.</p>
    {groups.map((group:any)=>{const item=group.latest;return <article className="notification-incident historical" key={group.key}>
-    <span className="notification-indicator" aria-hidden="true"><AppIcon name={item.kind?.startsWith('resolved:')?'check':'История действий'}/></span><div className="notification-copy"><div className="notification-title"><h3>{item.title}</h3><span>{item.kind?.startsWith('resolved:')?'Закрыто':'В истории'}</span>{group.count>1&&<span>{group.count} событий</span>}</div><p>{item.message}</p><IncidentMeta item={item} stores={stores}/>
+    <span className="notification-indicator" aria-hidden="true"><AppIcon name={item.kind?.startsWith('resolved:')?'check':'История действий'}/></span><div className="notification-copy"><div className="notification-title"><h3>{item.title}</h3><span>{item.kind?.startsWith('resolved:')?'Закрыто':'В истории'}</span>{group.count>1&&<span>{group.count} событий</span>}</div><p className={['incident:fbs_monitor','resolved:fbs_monitor'].includes(item.kind)?'fbs-notice-text':undefined}>{item.message}</p><IncidentMeta item={item} stores={stores}/>
     {group.count>1&&<details><summary>Предыдущие события</summary>{group.events.filter((row:Row)=>row.id!==item.id).map((row:Row)=><p key={row.id}><small>{stamp(row.created_at)}</small><br/>{row.message}</p>)}</details>}</div>
    </article>})}
    {!groups.length&&<div className="notification-clear"><span aria-hidden="true"><AppIcon name="История действий"/></span><div><h3>История пока пуста</h3><p>Закрытые проблемы и прежние события появятся здесь.</p></div></div>}

@@ -16,14 +16,14 @@ def test_read_only_fbs_coverage():
     statuses=[dict(id=i,supplierStatus='complete' if i==3 else 'new',
                    wbStatus='sold' if i==4 else 'waiting') for i in [1,2,3,4,5,7]]
     request=AsyncMock(side_effect=[{'orders':orders,'next':0},{'orders':[]},
-                                   {'orders':statuses},{'orders':[{'orderID':3,'supplyID':'WB-test'}]}])
+                                   {'orders':statuses},{'orders':[{'orderID':3,'supplyID':'WB-test'}]}, {'id':'WB-test','done':False}])
     r=asyncio.run(m.collect('test',current=now,request=request))
     assert r['pvz_denied']==1 and r['pvz_unknown']==1 and r['redispatch']==1
     assert r['awaiting_acceptance']==1 and r['age_warning']==4
     assert r['status_unknown']==1 and r['time_unknown']==1
     assert 5 in r['order_ids']['time_unknown'] and 7 in r['order_ids']['age_warning']
     assert 'private' not in str(r)
-    assert [c.args for c in request.await_args_list]==[('wb','fbs_orders'),('wb','fbs_new'),('wb','fbs_status'),('wb','fbs_reshipment')]
+    assert [c.args for c in request.await_args_list]==[('wb','fbs_orders'),('wb','fbs_new'),('wb','fbs_status'),('wb','fbs_reshipment'),('wb','fbs_supply')]
 
 def test_bad_cursor_and_api_failure_not_empty_success():
     row={'id':1,'deliveryType':'fbs'}
@@ -197,6 +197,7 @@ def test_pacing_conflicts_and_exact_redacted_repeats():
     result=asyncio.run(m.collect('test',current=now,request=req,monotonic=lambda:t[0],sleep=sleep))
     assert min(y-x for x,y in zip(starts,starts[1:]))>=.19999
     assert result['coverage_partial'] and result['order_ids']['status_unknown']==[1,3,4]
+    assert result['status_causes']=={'missing':0,'unrecognized':0,'conflict':3}
     assert result['order_ids']['pvz_denied']==[2] and result['order_ids']['age_warning']==[2]
 
 def test_reconnect_resolves_old_warning(client):
@@ -394,7 +395,7 @@ def test_partial_redispatch_persisted_with_warning_and_not_confirmed(client,monk
         assert cfg['status']=='partial' and visible['snapshot']['redispatch'] is None
         check=monitor_readback(cfg,cfg['check_binding'],'fbs')
         assert check['status']=='partial' and check['reason']=='order_id_missing' and check['expected_field']=='orderID/orderId'
-    assert messages and 'Повторная отгрузка: не проверена' in messages[0] and '999' not in messages[0]
+    assert messages and 'Не удалось проверить повторные отгрузки' in messages[0] and '999' not in messages[0]
 
 def test_live_reshipment_casing_fourteen_unique_int_rows_and_legacy_casing():
     # Synthetic reproduction of metadata-only observation: 14 integer orderId
@@ -425,3 +426,22 @@ def test_reshipment_exact_alias_only_no_fallback(row,reason):
 def test_lowercase_alias_not_accepted_outside_reshipment():
     with pytest.raises(ValueError,match='^order_id_missing$'):
         m.order_id({'orderId':1},'id','fbs_orders')
+
+
+def test_assessment_text_labels_unknown_and_overlapping_groups():
+    result=dict(status_unknown=2,orders=9,redispatch=3,pvz_denied=1,awaiting_acceptance=4,age_warning=5,
+                pvz_unknown=0,time_unknown=0,order_ids={'status_unknown':['PRIVATE']})
+    message=m.assessment_message(result)
+    assert 'статус заданий: 2 из 9' in message and 'повторных отгрузок WB требует сверки' in message
+    assert 'нельзя сдать в ПВЗ: 1' in message and 'не подтвердил приёмку: 4' not in message
+    assert '20 ч назад или раньше: 5' in message and 'несколько строк' in message and 'не подтверждают штраф' in message
+    assert 'PRIVATE' not in message and ': 0' not in message and len(message.splitlines())==5
+
+
+def test_missing_and_unrecognized_status_causes_are_disjoint():
+    packets=[{'orders':[{'id':i} for i in (1,2,3)],'next':0},{'orders':[]},
+             {'orders':[{'id':2,'supplierStatus':'private-status','wbStatus':'waiting'},
+                        {'id':3,'supplierStatus':'new','wbStatus':'waiting'}]}, {'orders':[]}]
+    result=asyncio.run(m.collect('synthetic',current=datetime.now(timezone.utc),request=AsyncMock(side_effect=packets)))
+    assert result['status_causes']=={'missing':1,'unrecognized':1,'conflict':0}
+    assert result['status_unknown']==2 and result['coverage_partial']

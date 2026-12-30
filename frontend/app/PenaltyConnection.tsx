@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {api} from './client';
-export type Check={status:string;checked_at:string|null;next_retry_at?:string;reason?:string;stage?:string;expected_field?:string};
+export type Check={status:string;checked_at:string|null;next_retry_at?:string;reason?:string;stage?:string;expected_field?:string;unclear_orders?:number;orders_read?:number;reshipment_unchecked?:boolean;status_causes?:Partial<Record<'missing'|'conflict'|'unrecognized',number>>};
 export type Checks={fbs:Check;dimensions:Check};
 type Connection={store_id:string;source:'dedicated'|'none';configured:boolean;dedicated:boolean;verification:'unverified'|'none';checks?:Checks};
 const PATH='/analytics/dimensions/connection';
@@ -25,7 +25,12 @@ function label(status:string){return descriptions[status]||descriptions.pending}
 function tone(status:string){return status==='confirmed'?'ok':status==='token_or_scope'||status==='unavailable'?'error':status==='disabled'?'neutral':'wait'}
 export function PenaltyReadStatus({check}:{check?:Check}){
  const status=check?.status||'pending',[name,detail]=label(status);
- return <div className="penalty-read-status" data-tone={tone(status)} role="status"><b>{name}</b><small>{detail}</small>{check?.reason&&reasons[check.reason]&&<small>{reasons[check.reason]}</small>}{check?.stage&&stages[check.stage]&&<small>Этап: {stages[check.stage]}{['id','orderID/orderId'].includes(check.expected_field||'')?' · поле '+check.expected_field:''}</small>}<small>Последняя проверка: {check?.checked_at&&Number.isFinite(Date.parse(check.checked_at))?new Date(check.checked_at).toLocaleString('ru-RU'):'ещё не завершена'}</small>{check?.next_retry_at&&['rate_limit','unavailable','pending_retry','partial'].includes(status)&&Number.isFinite(Date.parse(check.next_retry_at))&&<small>Следующая попытка не раньше: {new Date(check.next_retry_at).toLocaleString('ru-RU')}</small>}</div>
+ const unclear=check?.unclear_orders,total=check?.orders_read;
+ const hasCounts=status==='partial'&&typeof unclear==='number'&&Number.isSafeInteger(unclear)&&typeof total==='number'&&Number.isSafeInteger(total)&&unclear>0&&unclear<=total;
+ const causeLabels={missing:'WB не вернул строку статуса',conflict:'Данные одного задания противоречат друг другу',unrecognized:'В строке WB отсутствует или не распознан статус'} as const;
+ const missingReshipment=status==='partial'&&check?.reshipment_unchecked===true;
+ const explained=hasCounts||missingReshipment;
+ return <div className="penalty-read-status" data-tone={tone(status)} role="status"><b>{explained?'Данные FBS получены частично':name}</b>{explained?<>{hasCounts&&<small>Не удалось определить статус заданий: {check?.unclear_orders} из {check?.orders_read}.</small>}{hasCounts&&(Object.keys(causeLabels) as (keyof typeof causeLabels)[]).map(k=>{const n=check?.status_causes?.[k];return typeof n==='number'&&Number.isSafeInteger(n)&&n>0&&n<=unclear?<small key={k}>{causeLabels[k]}: {n}.</small>:null})}{missingReshipment&&<small>Список заказов получен. Не удалось проверить повторные отгрузки.</small>}<small>Это не подтверждает штраф.</small></>:<small>{detail}</small>}{check?.reason&&reasons[check.reason]&&<small>{reasons[check.reason]}</small>}{check?.stage&&stages[check.stage]&&<small>Этап: {stages[check.stage]}{['id','orderID/orderId'].includes(check.expected_field||'')?' · поле '+check.expected_field:''}</small>}<small>Последняя проверка: {check?.checked_at&&Number.isFinite(Date.parse(check.checked_at))?new Date(check.checked_at).toLocaleString('ru-RU'):'ещё не завершена'}</small>{check?.next_retry_at&&['rate_limit','unavailable','pending_retry','partial'].includes(status)&&Number.isFinite(Date.parse(check.next_retry_at))&&<small>Следующая попытка не раньше: {new Date(check.next_retry_at).toLocaleString('ru-RU')}</small>}</div>
 }
 export default function PenaltyConnection({storeId,onChanged,onStatus,onChecks}:{storeId:string;onChanged:()=>void;onStatus:(configured:boolean)=>void;onChecks:(checks?:Checks)=>void}){
  const path=PATH+'?store_id='+encodeURIComponent(storeId);

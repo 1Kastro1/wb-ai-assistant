@@ -73,18 +73,29 @@ def monitor_readback(cfg,binding,kind,current=None):
         if 'stage' in details and (details.get('reason')=='invalid_order_id' or details.get('reason','').startswith('order_id_')):
             details['expected_field']='orderID/orderId' if details['stage']=='fbs_reshipment' else 'id'
     if status=='checking' and kind!='fbs':status='pending'
-    if status=='ok':
+    if status=='ok' or (kind=='fbs' and status=='partial'):
         if kind=='fbs' and cfg.get('snapshot_binding')!=binding:
             return {'status':'pending','checked_at':None}
-        if kind=='fbs' and snapshot.get('coverage_partial'):
-            status='partial'
-        else:
-            try:
-                dt=datetime.fromisoformat(str(snapshot.get('checked_at')).replace('Z','+00:00'))
-                age=(current-dt).total_seconds()
-                if not 0<=age<=(600 if kind=='fbs' else 43200):status='stale'
-                else:status='confirmed'
-            except (TypeError,ValueError):status='pending'
+        try:
+            dt=datetime.fromisoformat(str(snapshot.get('checked_at')).replace('Z','+00:00'))
+            age=(current-dt).total_seconds()
+            if not 0<=age<=(600 if kind=='fbs' else 43200):
+                status='stale'
+            elif kind=='fbs' and (status=='partial' or snapshot.get('coverage_partial')):
+                status='partial'
+                unknown,total=snapshot.get('status_unknown'),snapshot.get('orders')
+                if type(unknown) is int and type(total) is int and 0<unknown<=total:
+                    details.update(unclear_orders=unknown,orders_read=total)
+                    causes=snapshot.get('status_causes')
+                    keys=('missing','conflict','unrecognized')
+                    if (isinstance(causes,dict) and all(type(causes.get(k)) is int and causes[k]>=0 for k in keys)
+                            and sum(causes[k] for k in keys)==unknown):
+                        details['status_causes']={k:causes[k] for k in keys if causes[k]}
+                if isinstance(snapshot.get('redispatch_error'),dict) and snapshot['redispatch_error'].get('stage')=='fbs_reshipment':
+                    details['reshipment_unchecked']=True
+            else:
+                status='confirmed'
+        except (TypeError,ValueError):status='pending'
     if status not in ('confirmed','pending','checking','pending_retry','disabled','partial','pending_pages','pending_penalties','token_or_scope','rate_limit','unavailable','stale'):
         status='pending'
     return {'status':status,'checked_at':checked if isinstance(checked,str) else None,**details}
