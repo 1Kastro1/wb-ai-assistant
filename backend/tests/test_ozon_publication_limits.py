@@ -18,7 +18,7 @@ def prepared(client,monkeypatch):
     monkeypatch.setattr(config,'REAL_PUBLISH',True)
     monkeypatch.setattr(services,'REAL_PUBLISH',True)
     monkeypatch.setattr(main,'run_job_queue',AsyncMock())
-    provider=SimpleNamespace(publish=AsyncMock(return_value={'state':'published'}))
+    provider=SimpleNamespace(publish=AsyncMock(return_value={'state':'accepted','comment_id':'accepted-id'}))
     monkeypatch.setattr(services,'provider_for',lambda store:provider)
     with Session() as db:
         set_setting(db,'test_mode',False);set_setting(db,'safe_mode',False)
@@ -78,10 +78,12 @@ def test_scheduled_empty_rating_does_not_stop_textual_review(client,prepared):
     with Session() as db:
         job=db.get(Job,jid)
         assert job.status=='completed'
-        assert job.result['published']==1 and job.result['skipped']==0 and job.result['uncertain']==0
+        assert job.result['published']==0 and job.result['moderation']==1 and job.result['skipped']==0 and job.result['uncertain']==0
         assert db.scalar(select(func.count()).select_from(Publication).where(Publication.review_id=='a-empty'))==0
         assert db.get(Draft,'a-empty').revision==7
-        assert db.get(Review,'b-text').is_answered
+        assert not db.get(Review,'b-text').is_answered
+        pub = db.scalar(select(Publication).where(Publication.review_id=='b-text'))
+        assert db.get(Action,pub.action_id).result['items'][0]['comment_id'] == 'accepted-id'
     assert prepared.publish.await_count==1
 
 

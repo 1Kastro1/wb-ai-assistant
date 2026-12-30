@@ -69,6 +69,13 @@ def test_schedule_recovers_timeout_and_publishes_exact_saved_text_once(client,re
         assert d.text==ANSWER and d.original==ANSWER and d.revision==9 and not d.edits
         assert d.quality['owner_rules']['verification_method']=='local_saved_positive'
         assert not d.quality_technical and d.quality_passed
+        if store == 'oz':
+            from app.publication_reconciliation import record_outcome
+            pub = db.scalar(select(Publication).where(Publication.review_id == store+'review'))
+            review = db.get(Review,store+'review')
+            assert pub.status == 'answer_pending' and not review.is_answered
+            assert record_outcome(db,pub,review,{'state':'published',
+                'comment_id':'test-'+store+'review','text':ANSWER}) == 'published'
         assert db.get(Review,store+'review').is_answered
         assert len(list(db.scalars(select(Publication).where(Publication.review_id==store+'review'))))==1
 

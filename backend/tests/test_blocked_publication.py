@@ -232,3 +232,68 @@ def test_queue_rechecks_binding_before_reservation(prepare, monkeypatch, change)
         if change == 'review': review.text = 'Дополнение'
         if change == 'fence': monkeypatch.setattr(pending_canary, 'publication_fenced', lambda *_: True)
         assert not recovery.can_retry(db, pub, review, schedule=schedule)
+
+
+def corrected():
+    return asyncio.run(blocked.reconcile_blocked('p', actor_id='owner', store_id='s', corrected_revision=4))
+
+
+def set_corrected():
+    from app.review_context import context_proof
+    with Session() as db:
+        draft, review = db.get(Draft, 'd'), db.get(Review, 'r')
+        services.edit_draft(db, draft.id, 'Здравствуйте! Спасибо за отзыв!', 3, learn_preferences=False)
+        draft = db.get(Draft, 'd')
+        verdict = {**draft.quality['owner_rules'], 'checked_at':now(), 'review_context_proof':context_proof(review,draft.text)}
+        draft.quality = {**draft.quality, 'owner_rules':verdict}
+        db.commit()
+
+
+def test_corrected_revision_queues_only_new_text(prepare, monkeypatch):
+    prepare()
+    set_corrected()
+    with pytest.raises(ValueError):
+        reconcile()
+    assert corrected()['status'] == 'queued'
+    with Session() as db:
+        pub, draft = db.get(Publication,'p'), db.get(Draft,'d')
+        receipt = setting(db, setting(db,recovery.key(pub))['blocked_readback'])
+        assert receipt['attempt']['revision'] == 3 and receipt['attempt']['text'] != draft.text
+        assert db.get(Action,'old').payload['items'][0]['revision'] == 3
+        assert db.scalar(select(Job)).result['priority_reviews'] == {'r':4}
+        assert recovery.can_retry(db,pub,db.get(Review,'r'),schedule=setting(db,'automation_schedule'))
+        job_id = db.scalar(select(Job)).id
+        new_text = draft.text
+    calls=[]
+    class Fake:
+        async def publish(self, db, review, message):
+            calls.append(message)
+            raise PublicationError('timeout', outcome='not_sent', retryable=True)
+    monkeypatch.setattr(services,'provider_for',lambda _:Fake())
+    asyncio.run(queue.run_step(job_id))
+    assert calls == [new_text]
+    with Session() as db:
+        attempt=setting(db,recovery.key(db.get(Publication,'p')))
+        assert attempt['revision'] == 4 and attempt['text'] == new_text
+        assert attempt['previous_action_ids'] == ['old'] and not attempt['retryable']
+        assert setting(db,attempt['blocked_origin'])['attempt']['revision'] == 3
+
+
+@pytest.mark.parametrize('change',['proof','quality','action','old_text','remote','revision'])
+def test_corrected_revision_refuses_unproven_candidate(prepare,change):
+    data,_,_ = prepare()
+    set_corrected()
+    with Session() as db:
+        d = db.get(Draft,'d')
+        if change == 'proof': d.quality = {**d.quality,'owner_rules':{**d.quality['owner_rules'],'checked_at':'2020-01-01T00:00:00Z'}}
+        if change == 'quality': d.quality = {**d.quality,'passed':False}
+        if change == 'action': db.get(Action,'old').status = 'executing'
+        if change == 'old_text':
+            state = setting(db,recovery.key(db.get(Publication,'p')))
+            set_setting(db,recovery.key(db.get(Publication,'p')),{**state,'text':'tampered'})
+        if change == 'revision': d.revision = 5
+        if change == 'remote': data['answer'] = {'text':'Опубликован'}
+        db.commit()
+    with pytest.raises(ValueError): corrected()
+    with Session() as db:
+        assert db.get(Publication,'p').status == 'rejected' and db.scalar(select(Job)) is None

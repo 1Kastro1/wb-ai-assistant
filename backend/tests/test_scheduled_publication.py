@@ -14,7 +14,10 @@ def ready(client, monkeypatch):
     calls = []
     class Provider:
         def __init__(self, store): self.store = store
-        async def publish(self, db, review, text): calls.append((self.store.id, review.id, text))
+        async def publish(self, db, review, text):
+            calls.append((self.store.id, review.id, text))
+            if review.marketplace == 'ozon':
+                return {'state': 'accepted', 'comment_id': 'test-' + review.id}
     monkeypatch.setattr(services, 'provider_for', Provider)
     with Session() as db:
         set_setting(db, 'test_mode', False); set_setting(db, 'safe_mode', False)
@@ -160,7 +163,7 @@ def test_minion_verdict_queues_only_approved_revision_without_waiting_for_schedu
     assert [call[1] for call in ready] == [rid]
     with Session() as db:
         assert db.get(Job, jid).status == 'completed'
-        assert db.scalar(select(Publication).where(Publication.review_id == rid)).status == 'published'
+        assert db.scalar(select(Publication).where(Publication.review_id == rid)).status == ('answer_pending' if store == 'oz' else 'published')
 
 
 def test_recent_approval_bypasses_archive_cursor_without_rewinding_it(client,ready,monkeypatch):
@@ -242,7 +245,8 @@ def test_disabled_by_default_and_enabling_enqueues_every_connected_market_once(c
     for jid in jobs(): asyncio.run(automatic.run_step(jid))
     assert len(ready) == 6  # completed jobs and existing publication slots cannot replay
     with Session() as db:
-        assert all(job.status == 'completed' for job in db.scalars(select(Job)))
+        assert all(job.status == 'completed' for job in db.scalars(select(Job).where(Job.kind == automatic.KIND)))
+        assert db.get(Job, 'publication_reconcile:oz').status == 'queued'
         assert all(d.text == d.original and d.revision == 9 and not d.edits for d in db.scalars(select(Draft)))
 
 
@@ -358,7 +362,9 @@ def test_checkpoint_resume_keeps_exact_counts_and_never_repeats_a_reply(client, 
         for jid in jobs(): asyncio.run(automatic.run_step(jid))
     assert len(ready) == 6 and len({row[1] for row in ready}) == 6
     with Session() as db:
-        assert all(job.result['published']==2 and job.status=='completed' for job in db.scalars(select(Job)))
+        for job in db.scalars(select(Job).where(Job.kind == automatic.KIND)):
+            pending = int(job.result['account_id'] == 'oz')
+            assert (job.status, job.result['published'], job.result['moderation']) == ('completed', 2 - pending, pending)
 
 
 @pytest.mark.parametrize('reviews,questions', [(True,False),(False,True)])
@@ -467,6 +473,13 @@ def test_recheck_delivers_exact_low_rating_revision_without_waiting_for_schedule
     asyncio.run(automatic.run_step(send_id))
     assert [call[1] for call in ready] == [rid]
     with Session() as db:
+        if store == 'oz':
+            assert approval_delivery_latency(db, store)['samples'] == 0
+            from app.publication_reconciliation import record_outcome
+            pub = db.scalar(select(Publication).where(Publication.review_id == rid))
+            assert record_outcome(db, pub, db.get(Review,rid), {'state':'published',
+                'comment_id':'test-' + rid, 'text':db.get(Draft,rid).text}) == 'published'
+            db.commit()
         assert approval_delivery_latency(db, store)['samples'] == 1
 
 
