@@ -39,19 +39,25 @@ def prepare_attempt(db, publication, review, item, *, verified_at=None, live_can
         'marketplace': review.marketplace, 'text': item['text'],
         'revision': item['revision'], 'draft_id': item['draft_id'],
         'action_id': publication.action_id, 'attempted_at': now(), 'verified_at': verified_at,
+        **({'blocked_origin': previous['blocked_readback']} if previous.get('blocked_readback') else {}),
         **({'live_canary':True} if live_canary or previous.get('live_canary') is True else {}),
         'attempt_number': int(previous.get('attempt_number', 0)) + 1,
         'previous_action_ids': list(previous.get('previous_action_ids', [])) +
             ([previous['action_id']] if previous.get('action_id') else [])})
 
 
-def can_retry(db, publication, review):
+def can_retry(db, publication, review, *, schedule=None):
     if not publication or publication.status != 'retryable':
         return False
     state = setting(db, key(publication), {})
     action=db.get(Action,publication.action_id)
     if state.get('live_canary') or action and (action.payload or {}).get('live_canary'):
         return False
+    if 'blocked_origin' in state:
+        return False
+    if 'blocked_readback' in state:
+        from .blocked_publication import admissible
+        return admissible(db, publication, review, state, schedule)
     store = db.get(StoreProfile, review.wb_account_id)
     return bool(store and state.get('identity') == account_identity(db, store) and
         not state.get('legacy_identity_unknown') and
@@ -91,7 +97,7 @@ def record_outcome(db, publication, review, result=None, error=None):
         action=db.get(Action,publication.action_id)
         canary=state.get('live_canary') is True or bool(action and (action.payload or {}).get('live_canary'))
         if canary: state['live_canary']=True
-        retryable = not canary and isinstance(error, PublicationError) and error.retryable
+        retryable = not canary and 'blocked_origin' not in state and isinstance(error, PublicationError) and error.retryable
         # A safe retry remains subject to a new Action and all current checks.
         status = 'retryable' if retryable and outcome in ('not_sent', 'rejected') else (
             'rejected' if outcome in ('not_sent', 'rejected') else 'uncertain')
@@ -157,7 +163,7 @@ def record_outcome(db, publication, review, result=None, error=None):
 
 def wb_evidence(response, external_id, expected_text):
     data = response.get('data') if isinstance(response, dict) else None
-    if response.get('error') or not isinstance(data, dict) or str(data.get('id')) != str(external_id):
+    if not isinstance(data, dict) or response.get('error') or str(data.get('id')) != str(external_id):
         raise ValueError('WB не подтвердил выбранный отзыв.')
     answer = data.get('answer') or {}
     if not answer:
@@ -168,6 +174,8 @@ def wb_evidence(response, external_id, expected_text):
         return {'state': 'mismatch'}
     if answer.get('state') in ('rejected', 'banned'):
         return {'state': 'rejected'}
+    if 'state' in answer and answer['state'] != 'wbRu':
+        return {'state': 'answer_pending'}
     return {'state': 'published', 'text': answer['text']}
 
 

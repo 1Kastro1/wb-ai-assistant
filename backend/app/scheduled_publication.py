@@ -149,6 +149,10 @@ def eligibility_reason(db, review, draft, schedule):
     from .editorial_trial import draft_trial,BLOCKED as TRIAL_BLOCKED
     if draft_trial(draft):
         return TRIAL_BLOCKED
+    from .pending_canary import RETIREMENT
+    retired = setting(db, RETIREMENT)
+    if review and isinstance(retired, dict) and review.id == retired.get('review_id'):
+        return TRIAL_BLOCKED
     from .editorial_audit_gate import issue as editorial_issue
     if reason:=editorial_issue(db,review,draft):return reason
     from .services import matching_owner_rules, saved_rule_quality, validate_reply
@@ -195,7 +199,7 @@ def eligibility_reason(db, review, draft, schedule):
     publication = db.scalar(select(Publication).where(Publication.review_id == review.id))
     if publication:
         from .publication_reconciliation import can_retry
-        if not can_retry(db, publication, review):
+        if not can_retry(db, publication, review, schedule=schedule):
             return 'Публикация уже выполнялась или ожидает безопасного повтора.'
     from .confirmed_reply_repair import BLOCKED, UNCHECKED, confirmed_issue, repair_unverified
     if confirmed_issue(review, draft.text):
@@ -379,7 +383,7 @@ def finish(db, job, schedule, message):
         actor = db.get(User, schedule['publication_authorized_by'])
         db.add(Activity(user_id=schedule['publication_authorized_by'], username=actor.username if actor else 'automation',
             method='POST', path='/jobs/scheduled-publication', status=200,
-            details={'event': 'scheduled_publication_completed', 'store_id': state['account_id'],
+            details={'event': 'scheduled_publication_completed', 'store_id': state['account_id'], 'job_id': job.id,
                 'published': state['published'], 'uncertain': state['uncertain']}))
     job.result = {**state, 'completion_logged': True, 'finished_at': now(), 'updated_at': now(), 'message': message}
     db.commit()

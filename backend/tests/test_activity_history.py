@@ -6,8 +6,9 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from fastapi import Request
 from fastapi.testclient import TestClient
-from app.db import Base,Activity,User,Memory,StoreProfile
+from app.db import Base,Activity,User,Memory,StoreProfile,Job,Publication,Review,Product
 from app.activity_history import activity_page,rule_details
+from app.scheduled_publication import finish
 from app import main
 
 
@@ -55,6 +56,62 @@ class ActivityHistoryTests(unittest.TestCase):
         result=self.client.get('/activity/page').json()
         self.assertEqual(len(result['items']),3)
         self.assertEqual(result['items'][1]['actor_name'],'Коллега')
+
+    def test_scheduled_history_reads_current_outcome_without_rewriting_completion(self):
+        with self.factory() as db:
+            db.add(Product(id='p', name='Product'))
+            db.add(StoreProfile(id='oz', name='Store', provider='ozon'))
+            db.flush()
+            for store, market, initial in [('owner', 'wb', 'uncertain'), ('oz', 'ozon', 'answer_pending')]:
+                job = Job(id='job-'+store, kind='scheduled_publication',
+                          result={'account_id':store,'requested_by':'owner','authorization':'private-key'})
+                db.add(job)
+                db.add(Review(id=store, wb_account_id=store, wb_review_id='external', marketplace=market,
+                              product_id='p', rating=4, text='private-review'))
+                db.flush()
+                db.add(Publication(id=store, review_id=store, action_id='private-action',
+                                   scheduled_job_id=job.id, status=initial))
+                db.flush()
+                finish(db,job,{'publication_authorized_by':'owner'},'done')
+
+        def history():
+            response = self.client.get('/activity/page?category=answers')
+            self.assertEqual(response.status_code,200)
+            self.assertNotIn('private-',response.text)
+            return {row['details']['store_id']:row for row in response.json()['items']}
+
+        before = history()
+        self.assertEqual(before['owner']['current_publication'], {'uncertain':1})
+        self.assertEqual(before['oz']['current_publication'], {'answer_pending':1})
+        with self.factory() as db:
+            wb = db.get(Publication,'owner')
+            wb.status, wb.confirmed_at = 'published', '2026-12-01T10:01:00+00:00'
+            db.get(Publication,'oz').status = 'rejected'
+            db.commit()
+        after = history()
+        self.assertEqual(after['owner']['current_publication'], {'published':1})
+        self.assertEqual(after['oz']['current_publication'], {'rejected':1})
+        with self.factory() as db:
+            for store, item in before.items():
+                self.assertEqual(item['details'], after[store]['details'])
+                self.assertEqual(db.get(Activity,item['id']).details, item['details'])
+            self.assertEqual(db.get(Job,'job-owner').result['uncertain'],1)
+            db.get(Publication,'owner').confirmed_at = ''
+            db.get(Publication,'oz').scheduled_job_id = 'job-owner'
+            db.commit()
+        scoped = history()
+        self.assertEqual(scoped['owner']['current_publication'], {'uncertain':1})
+        self.assertNotIn('current_publication', scoped['oz'])
+
+    def test_unlinked_history_preserves_original_snapshot(self):
+        details = {'event':'scheduled_publication_completed','store_id':'owner','published':5,'uncertain':1}
+        with self.factory() as db:
+            db.add(Activity(user_id='owner',username='owner',path='/jobs/scheduled-publication',
+                            method='POST',status=200,details=details))
+            db.commit()
+        row = self.client.get('/activity/page').json()['items'][0]
+        self.assertEqual(row['details'],details)
+        self.assertNotIn('current_publication',row)
 
     def test_technical_noise_is_hidden_without_deleting_audit_records(self):
         self.seed()

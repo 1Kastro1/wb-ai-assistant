@@ -10,6 +10,7 @@ from sqlalchemy import select
 from . import live_canary as gate
 
 KEY = 'live-canary-preparation-v1'
+RETIREMENT = 'live-canary-retirement-v1'
 MARKER = 'live_canary_pending_source_v1'
 OFF_MARKETS = {'wb': False, 'ozon': False, 'yandex': False}
 
@@ -25,7 +26,24 @@ def fence_exists(db):
     # Even an empty/malformed row indicates an attempt whose history cannot
     # safely be inferred. No environment rotation is a fresh owner consent.
     from . import canary_successor as successor
-    return selection_row(db) is not None or successor.exists(db)
+    return selection_row(db) is not None or successor.exists(db) or successor.row(db, RETIREMENT) is not None
+
+
+def publication_fenced(db, provider, operation, body):
+    """A closed pilot is still ineligible. Only ordinary reviews in scope resume."""
+    from . import canary_successor as successor
+    row = selection_row(db)
+    receipt = successor.row(db, RETIREMENT)
+    if successor.exists(db):
+        return True
+    if row is None and receipt is None:
+        return False
+    if (not row or not receipt or gate.enabled() or operation != 'publish'
+            or provider not in ('wb','ozon') or not isinstance(body,dict)
+            or successor.row(db,gate.STATE_SETTING_NAME) is not None):
+        return True
+    from .canary_retirement import allowed
+    return not allowed(db,row.value,receipt.value,provider,body)
 
 
 def state(db, *, lock=False):

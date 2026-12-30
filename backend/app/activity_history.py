@@ -1,6 +1,6 @@
 """Readable audit details, with no generic request-body logging."""
-from sqlalchemy import select, or_, and_
-from .db import Activity, User, public
+from sqlalchemy import select, or_, and_, func, case
+from .db import Activity, User, Job, Publication, Review, public
 
 RULE_EVENTS = {'rule_proposed','rule_updated','rule_added','rule_deleted','rule_rejected'}
 
@@ -43,6 +43,34 @@ def rule_details(payload, event):
             'kind':str(payload.get('kind') or 'GLOBAL_RULE')[:100]}
 
 
+def _publication_statuses(db, items):
+    """Project current outcomes separately from the immutable completion event."""
+    ids = [item['id'] for item in items if item['path'] == '/jobs/scheduled-publication'
+           and item['details'].get('event') == 'scheduled_publication_completed'
+           and item['details'].get('job_id')]
+    if not ids:
+        return
+    store = Activity.details['store_id'].as_string()
+    status = case((and_(Publication.status == 'published', Publication.confirmed_at == ''), 'uncertain'),
+                  else_=Publication.status)
+    rows = db.execute(select(Activity.id, status, func.count()).select_from(Activity)
+        .join(Job, Job.id == Activity.details['job_id'].as_string())
+        .join(Publication, Publication.scheduled_job_id == Job.id)
+        .join(Review, Review.id == Publication.review_id)
+        .where(Activity.id.in_(ids), Job.kind == 'scheduled_publication', Job.status == 'completed',
+               Job.result['account_id'].as_string() == store, Review.wb_account_id == store,
+               Job.result['requested_by'].as_string() == Activity.user_id)
+        .group_by(Activity.id, status))
+    totals = {}
+    for event_id, outcome, count in rows:
+        counts = totals.setdefault(event_id, {})
+        key = outcome if outcome in ('published', 'answer_pending', 'rejected', 'retryable', 'mismatch') else 'uncertain'
+        counts[key] = counts.get(key, 0) + count
+    for item in items:
+        if item['id'] in totals:
+            item['current_publication'] = totals[item['id']]
+
+
 def activity_page(db, auth, q='', user_id='', before=0, limit=50, category='all'):
     limit = max(1,min(int(limit),100))
     statement = select(Activity,User.display_name).outerjoin(User,User.id==Activity.user_id).where(important_activity())
@@ -54,7 +82,8 @@ def activity_page(db, auth, q='', user_id='', before=0, limit=50, category='all'
         statement = statement.where(Activity.id<before)
     if category == 'errors': statement = statement.where(Activity.status >= 400)
     elif category == 'rules': statement = statement.where(Activity.path.startswith('/memory'))
-    elif category == 'answers': statement = statement.where(or_(Activity.path.startswith('/drafts/'), Activity.path.startswith('/actions/')))
+    elif category == 'answers': statement = statement.where(or_(Activity.path.startswith('/drafts/'), Activity.path.startswith('/actions/'),
+        Activity.details['event'].as_string() == 'scheduled_publication_completed'))
     elif category == 'jobs': statement = statement.where(or_(Activity.path.startswith('/jobs/'), Activity.path.startswith('/auto-replies/')))
     elif category == 'settings': statement = statement.where(or_(Activity.path.startswith('/settings/'), Activity.path.startswith('/users'), Activity.path.startswith('/stores')))
     if q.strip():
@@ -65,4 +94,6 @@ def activity_page(db, auth, q='', user_id='', before=0, limit=50, category='all'
             Activity.details['product_id'].as_string().contains(term,autoescape=True)))
     rows = db.execute(statement.order_by(Activity.id.desc()).limit(limit+1)).all()
     items = [{**public(row),'actor_name':name or ('Система' if row.user_id == 'system' else row.username)} for row,name in rows[:limit]]
+    if auth['role'] == 'owner':
+        _publication_statuses(db, items)
     return {'items':items,'has_more':len(rows)>limit,'next_before':items[-1]['id'] if items else None}

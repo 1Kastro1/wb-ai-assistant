@@ -11,17 +11,54 @@ from .review_sections import review_sections
 from .queue_policy import QueueYield
 
 
-async def seller_reply(headers, review_id, cancelled=None, *, expected_text=None, comment_id=None):
+def _count(value):
+    if isinstance(value, str) and value.isascii() and value.isdecimal():
+        value = int(value)
+    if type(value) is not int or value < 0:
+        raise ValueError('Не удалось проверить число комментариев Ozon')
+    return value
+
+
+async def seller_reply(headers, review_id, cancelled=None, *, expected_text=None, comment_id=None,
+                       strict_absence=False, expected_count=None):
     offset, seen, pending, rejected, mismatch = 0, set(), None, None, False
     for _ in range(100):
         if cancelled and cancelled():
             raise asyncio.CancelledError()
         data = await guard.request('ozon', 'review_comments', headers=headers,
             body={'review_id':str(review_id), 'sort_dir':'DESC', 'limit':100, 'offset':offset})
+        if strict_absence and (not isinstance(data, dict) or data.get('error')
+                               or not isinstance(data.get('result', data), dict)):
+            raise ValueError('Ozon не подтвердил список комментариев')
         payload = data.get('result', data)
         comments = payload.get('comments')
         if not isinstance(comments, list):
             raise ValueError('Ozon не вернул список комментариев; статус ответа сохранён')
+        if strict_absence:
+            if (payload.get('error') or len(comments) > 100
+                    or any(not isinstance(c, dict) or c.get('is_owner') is not False
+                           or str(c.get('review_id', review_id)) != str(review_id) for c in comments)):
+                raise ValueError('Отсутствие ответа продавца Ozon не подтверждено')
+            # Some responses include only a total, others a pagination flag.
+            # Never infer absence from a short or inconsistent page alone.
+            if expected_count is not None:
+                expected_count = _count(expected_count)
+            if 'total' in payload:
+                total = _count(payload['total'])
+                if expected_count is not None and total != expected_count:
+                    raise ValueError('Число комментариев Ozon изменилось')
+                expected_count = total
+            end = offset + len(comments)
+            more = payload.get('has_next', end < expected_count if expected_count is not None else None)
+            if (type(more) is not bool or (expected_count is not None
+                    and (end > expected_count or more != (end < expected_count)))):
+                raise ValueError('Список комментариев Ozon не подтверждён полностью')
+            if not more:
+                return {'state':'absent', 'text':''}
+            if not comments or _count(payload.get('offset', end)) != end:
+                raise ValueError('Ozon не подтвердил следующую страницу комментариев')
+            offset = end
+            continue
         published, unknown = [], False
         for comment in comments:
             if comment.get('is_owner') is not True or comment.get('parent_comment_id'):

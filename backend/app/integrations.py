@@ -524,6 +524,9 @@ class WildberriesProvider:
             from .publication_reconciliation import wb_evidence
             return wb_evidence(current, review.wb_review_id, text)
         data = current['data']
+        from .pending_canary import RETIREMENT
+        if setting(db, RETIREMENT) is not None and ('answer' not in data or data['answer'] not in (None, {})):
+            raise PublicationError('WB не подтвердил отсутствие ответа.', outcome='not_sent')
         if canary_scope:
             try:
                 await validate_wb_response(review,current,lambda rid:self.linked_feedback(token,rid))
