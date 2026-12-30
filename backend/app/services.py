@@ -888,6 +888,9 @@ async def generate_question_draft(db, question, instruction='', *, catalog_only=
     expected_question_input = (question.text, question.rating, question.product_id)
     product = db.get(Product, question.product_id)
     existing = db.scalar(select(Draft).where(Draft.review_id == question.id))
+    from .manual_question_draft import is_manual
+    if is_manual(existing):
+        raise ValueError('Собственный ответ сохранён. Используйте редактор или повторную проверку текста.')
     expected_revision = existing.revision if existing else None
     memories = matching_owner_rules(db, product, for_questions=True)
     context_memories, _ = select_rules(memories, question, product)
@@ -1060,8 +1063,21 @@ async def generate_question_draft(db, question, instruction='', *, catalog_only=
         quality['question_research'] = official.record(question,product,reply,researched,grounded)
         quality['analysis_summary'] = 'Официальные источники сопоставлены с вопросом; проверен итоговый текст.'
     else:
-        from .reply_supervisor import observe
-        await observe(skills, question, reply, verified_facts, quality)
+        from .reply_supervisor import observe, check_reply
+        if fitment and fitment.get('owner_exact'):
+            from .fitment_catalog import exact_fitment_proof
+            model='catalog-fitment-owner-1.0'
+            expected=fitment['text']
+            fact={'text':'Владелец подтвердил по каталогу для указанного VIN: '+expected, 'source':'Подтверждённый каталог'}
+            if quality.get('passed') is True and expected.split('! ',1)[-1] in reply:
+                quality['reply_supervisor']=await check_reply(question,reply,[*verified_facts,fact],skills=skills,enforce=True)
+                if quality['reply_supervisor'].get('status')=='clear':
+                    quality['fitment_owner_proof']=exact_fitment_proof(question,fitment,reply)
+            if not quality.get('fitment_owner_proof'):
+                quality['passed']=False
+                quality.setdefault('issues',[]).append('Требуется полная проверка ответа по подтверждённому подбору.')
+        else:
+            await observe(skills, question, reply, verified_facts, quality)
     skills.save(quality, model, route)
     quality['timing'] = {'total_seconds': round(time.monotonic() - question_started, 3), 'web_seconds': round(web_seconds, 3), 'model_seconds': round(model_seconds, 3), 'route': route, 'fallback_reason': (fallback_reason or 'quality') if route == 'fallback' else ''}
     quality['candidates_evaluated'] = len(checked)
@@ -1078,7 +1094,7 @@ async def generate_question_draft(db, question, instruction='', *, catalog_only=
     if (draft.revision if draft else None) != expected_revision:
         raise ValueError('Черновик изменён во время генерации')
     if draft:
-        edit_draft(db, draft.id, reply, draft.revision, learn_preferences=False)
+        edit_draft(db, draft.id, reply, draft.revision, learn_preferences=False,commit=not bool(fitment and fitment.get('owner_exact')))
         draft.model, draft.quality = model, quality
     else:
         draft = Draft(id=str(uuid4()), review_id=question.id, text=reply, original=reply, model=model, quality=quality)

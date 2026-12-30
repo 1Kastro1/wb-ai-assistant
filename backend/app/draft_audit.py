@@ -10,7 +10,8 @@ VERSION = 'review-repair-2026-10-25-v3'
 
 
 def manually_edited(draft):
-    return bool(any(edit.get('by') not in (None, '', 'automation') for edit in draft.edits or [])
+    from .manual_question_draft import is_manual
+    return bool(is_manual(draft) or any(edit.get('by') not in (None, '', 'automation') for edit in draft.edits or [])
                 or (draft.updated_by and draft.text != draft.original))
 
 
@@ -118,6 +119,10 @@ async def repair_step(job_id, session_factory=Session, limit=25):
 
 async def recheck_step(job_id, session_factory=Session):
     with session_factory() as db:
+        if (db.get(Job,job_id).result or {}).get('manual_question_check'):
+            from .manual_question_draft import step
+            return await step(job_id,session_factory)
+    with session_factory() as db:
         if (db.get(Job, job_id).result or {}).get('policy_regeneration'):
             from .review_regeneration import step
             return await step(job_id, session_factory)
@@ -219,6 +224,8 @@ async def _recheck_one(job_id, session_factory=Session):
             review, draft = db.get(Review, rid), db.get(Draft, did)
             if not review or not draft or review.is_answered or review.status in ('publishing', 'published'):
                 return False
+            from .manual_question_draft import is_manual
+            if is_manual(draft):return False  # verified by the dedicated exact-text job
             expected = (draft.revision, draft.text, review.text, review.rating, review.product_id)
             if state.get('repair_revision', state.get('target_revision', draft.revision)) != draft.revision:
                 return False

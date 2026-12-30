@@ -99,6 +99,8 @@ def candidate_query(store_id, schedule, cursor=None):
     # Exclude known unsupported cases before scanning, not thousands of times
     # in the send loop. The provider's actual publication guard remains intact.
     query = query.where(~and_(Review.marketplace == 'ozon', func.trim(Review.text) == ''))
+    from .manual_question_draft import MODEL as MANUAL_QUESTION,FIT_MODEL as MANUAL_FIT
+    query=query.where(~Draft.model.in_((MANUAL_QUESTION,MANUAL_FIT)))
     lower = schedule.get('publication_review_since')
     if isinstance(lower, str) and lower:
         # Coarse index bound. Recheck the exact instant even on priority handoffs.
@@ -146,6 +148,8 @@ def recover_positive_verdict(db, review, draft):
 
 
 def eligibility_reason(db, review, draft, schedule):
+    from .manual_question_draft import is_manual
+    if is_manual(draft):return 'Собственный ответ на вопрос отправляется только после явного подтверждения.'
     from .editorial_trial import draft_trial,BLOCKED as TRIAL_BLOCKED
     if draft_trial(draft):
         return TRIAL_BLOCKED

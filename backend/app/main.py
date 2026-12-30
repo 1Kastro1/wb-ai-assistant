@@ -2117,7 +2117,7 @@ def jobs(auth: AUTH, db: DB, request: Request, compact: bool = False):
         fields = ('account_id', 'requested_by', 'manual_batch', 'operation_key', 'total', 'processed', 'failed',
                   'message', 'timing', 'started_at', 'finished_at', 'updated_at', 'failures', 'selected_ids', 'since', 'last_served_at', 'retry_at', 'detail', 'checked', 'changed', 'manual_preserved',
                   'skipped', 'attention', 'manual_errors', 'remaining', 'retrying', 'current_reviews', 'queue_version', 'requested_total',
-                  'retry_draft_id', 'check_retries', 'manual_check')
+                  'retry_draft_id', 'check_retries', 'manual_check','manual_question_check')
         columns = [column for column in Job.__table__.columns if column.name != 'result']
         query = select(*columns, *(Job.result[key].label('r_' + key) for key in fields))
         if auth['role'] != 'owner':
@@ -2790,6 +2790,23 @@ async def question_draft(qid: str, body: DraftInput, auth: MARKET_OPERATOR, db: 
         item.created_by = auth['user_id']
     db.commit()
     return public(item)
+
+
+class ManualQuestionDraft(Payload):
+    text: str = Field(min_length=2,max_length=5000)
+    revision: int | None = Field(default=None,ge=1)
+
+
+@app.post('/questions/{qid}/manual-draft')
+def manual_question_draft(qid: str, body: ManualQuestionDraft, auth: OWNER, db: DB):
+    store=active_store(db,auth)
+    can_operate_store(auth,db.get(StoreProfile,store))
+    from .manual_question_draft import save
+    try:
+        draft,job=save(db,qid,store,auth['user_id'],body.text,body.revision)
+    except LookupError as error:raise HTTPException(404,str(error)) from None
+    except RuntimeError as error:raise HTTPException(409,str(error)) from None
+    return {'draft':draft,'verification_job':job}
 
 
 @app.post('/questions/{qid}/publish')
@@ -3978,8 +3995,11 @@ def fitment_question_evidence(question_id: str, body: FitmentEvidenceInput, auth
         if linked.part_number and norm(linked.part_number)!=norm(body.part_number):raise ValueError('Артикул производителя не совпадает с карточкой товара')
         values['product_id']=linked.id
         if linked.marketplace!='wb':values['wb_nm_id']=''
+    expected=(q.wb_account_id,q.product_id,q.text)
     result=save_question_evidence(db,q,p,values)
-    return {'ok':True,**result,'message':'Результат подбора сохранён. Подготовьте новый вариант ответа на вопрос.'}
+    from .fitment_pending_draft import prepare
+    pending=prepare(db,question_id,auth['user_id'],expected)
+    return {'ok':True,**result,**pending,'message':('Подбор и черновик сохранены. Ответ ожидает полной проверки.' if pending.get('draft') else 'Подбор сохранён. Ранее отредактированный ответ сохранён без изменений.' if pending.get('draft_preserved') else 'Подбор сохранён. Наличие альтернативного товара не подтверждено.' if pending.get('stock_unconfirmed') else 'Результат подбора сохранён. Подготовьте новый вариант ответа на вопрос.')}
 
 
 @app.get('/catalog')

@@ -103,6 +103,8 @@ def checkpoint_verdict(verdict, previous, input_key, timestamp, *, manual=False)
 
 def enqueue(db, draft, review, actor_id='', *, manual=False, confirmed_repair=False, targeted=False):
     # Caller holds the draft row lock (or its generation lease).
+    from .manual_question_draft import is_manual,enqueue as enqueue_manual
+    if is_manual(draft):return enqueue_manual(db,draft,review,actor_id)
     if not manual and not confirmed_repair and not targeted:
         from .review_minions import handoff
         return handoff(db, draft, review) or automatic_queue(db, review.wb_account_id)

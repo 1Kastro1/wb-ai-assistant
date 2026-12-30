@@ -177,6 +177,7 @@ def save_question_evidence(db,question,product,body):
     from .uniqom_api import part_scope
     row={'brand':body['brand'].strip(),'part_number':body['part_number'].strip(),'wb_nm_id':body.get('wb_nm_id',''),'category':product.category,'fit':body['fit'],'part_scope':part_scope(product)}
     if body.get('product_id'):row['product_id']=body['product_id']
+    if body.get('fit') and row_product_id(row):row['owner_confirmed']=True
     if not row['brand'] or not row['part_number']:raise ValueError('Нужны бренд и артикул детали')
     if vins:row['vin_hash']=vin_key(db,question.wb_account_id,next(iter(vins)))
     if oe or oems:row['oe_number']=oe or next(iter(oems))
@@ -196,6 +197,18 @@ def save_question_evidence(db,question,product,body):
         if linked and not linked.part_number:linked.part_number=row['part_number']
     db.commit()
     return {'duplicate':bool(old),'reusable_cross':reuse,'fitment':fitment_answer(db,question,product)}
+
+def owner_evidence_record(row,catalog,store):
+    # The owner endpoint has a different immutable digest format than uploaded
+    # CSV and automatic supplier rows. Recognize historical exact owner rows
+    # only when their original bytes, scope and record agree; no heuristic
+    # reinterpretation of imported catalog rows.
+    if (catalog.store_id!=store or catalog.complete or not catalog.verified or not catalog.active
+            or row.get('uniqom_auto') or not row.get('part_scope') or not row.get('product_id')):
+        return False
+    digest=hashlib.sha256(json.dumps([store,catalog.source,catalog.rows],sort_keys=True).encode()).hexdigest()
+    return digest==catalog.digest
+
 
 def fitment_answer(db,question,product):
     store=question.wb_account_id
@@ -263,6 +276,20 @@ def fitment_answer(db,question,product):
     if oem_ambiguous:return result('CONFLICT','Уточните, пожалуйста, оригинальный OEM-номер и марку автомобиля или пришлите VIN либо Frame.')
     context='По данному Frame' if vins and '-' in vins[0] else 'По данному VIN' if vins else 'По указанному OEM' if requested_oem else 'Для указанного автомобиля'
     if current and {r['fit'] for r,_ in current}=={True}:
+        from .uniqom_api import safe_brand, safe_code
+        from .safety import validate_reply
+        exact=[(r,c) for r,c in current if owner_evidence_record(r,c,store) and hashed and r.get('vin_hash')==hashed
+               and row_product_id(r)==product.id and product.marketplace=='wb' and listing_owned(db,store,product)
+               and safe_brand(r.get('brand')) and safe_code(r.get('part_number'))
+               and (not product.brand or norm(product.brand)==norm(r['brand']))
+               and (not product.part_number or norm(product.part_number)==norm(r['part_number']))]
+        if exact and len({(norm(r['brand']),norm(r['part_number'])) for r,c in exact})==1:
+            r,c=exact[0];label,url=product_reference(product)
+            if url.startswith('https://www.wildberries.ru/catalog/'):
+                answer=validate_reply('Добрый день! '+context+' Вам подойдет деталь '+r['brand']+' '+r['part_number']+', '+label+'.')
+                return result('FIT',answer,product_id=product.id,article_label=label,url=url,
+                              owner_exact=True,brand=r['brand'],part_number=r['part_number'],
+                              evidence_ids=sorted({c.digest for _,c in exact}))
         automatic = next((r for r,_ in current if r.get('uniqom_auto')), None)
         if automatic:
             label, url = product_reference(product)
@@ -287,7 +314,11 @@ def fitment_answer(db,question,product):
         extra={'product_id':linked.id}
         if candidate.get('uniqom_auto'):
             extra.update(article_label=reference,url=url,uniqom_api=True)
-        return result('ALTERNATIVE','Добрый день! '+('Этот товар не подходит. ' if current else '')+context+' Вам подойдет деталь '+candidate['brand']+' '+candidate['part_number']+', '+reference+'.',**extra)
+        stock_note=''
+        if hashed and any(r is candidate and owner_evidence_record(r,c,store) for r,c in positives):
+            extra['stock_unconfirmed']=True
+            stock_note=' Наличие товара не подтверждено.'
+        return result('ALTERNATIVE','Добрый день! '+('Этот товар не подходит. ' if current else '')+context+' Вам подойдет деталь '+candidate['brand']+' '+candidate['part_number']+', '+reference+'.'+stock_note,**extra)
     # Only an explicitly complete catalog can establish absence. Missing evidence is never no stock.
     if current and {r['fit'] for r,_ in current}=={False} and any(c.complete for _,c in current):
         return result('UNAVAILABLE','Для данного автомобиля нет товара в наличии.')
@@ -303,6 +334,16 @@ UNIQOM_STALE = 'Подбор Uniqom устарел или товар измен�
 def uniqom_publication_issue(db, question, product, draft):
     """Revalidate positive supplier evidence immediately before publication."""
     saved = (draft.quality or {}).get('fitment') or {}
+    from .manual_question_draft import is_manual,publication_issue
+    if is_manual(draft):return publication_issue(db,question,product,draft)
+    if saved.get('owner_exact') or str(draft.model or '').startswith('catalog-fitment-owner-'):
+        current=fitment_answer(db,question,product);q=draft.quality or {};rules=q.get('owner_rules') or {}
+        if (not current.get('owner_exact') or q.get('passed') is not True or not rules.get('checked_at')
+                or rules.get('checked') is not True or rules.get('passed') is not True
+                or (q.get('reply_supervisor') or {}).get('status')!='clear'
+                or q.get('fitment_owner_proof')!=exact_fitment_proof(question,current,draft.text)):
+            return 'Подбор подтверждён, но текст ответа требует полной проверки правил и независимой проверки.'
+        return ''
     if not saved.get('uniqom_api'):
         return ''
     current = fitment_answer(db, question, product)
@@ -315,3 +356,9 @@ def uniqom_publication_issue(db, question, product, draft):
     if not reference or not re.search(r'(?<!\w)' + re.escape(reference) + r'(?!\w)', draft.text):
         return UNIQOM_STALE
     return ''
+
+
+def exact_fitment_proof(question, fitment, answer):
+    identity = [question.id,question.wb_account_id,question.text,question.product_id,answer]
+    identity += [fitment.get(k) for k in ('status','product_id','article_label','brand','part_number','evidence_ids','text')]
+    return hashlib.sha256(json.dumps(identity,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
