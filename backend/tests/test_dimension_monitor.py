@@ -70,9 +70,9 @@ def enable(on=True):
 def ready():
     # Simulate the passing of six hours, without bypassing cooldown in code.
     with m.Session() as db:
-        cfg=m.state(db,'store');cfg['last_attempt']=0;m.set_setting(db,m.key('store'),cfg)
+        cfg=m.state(db,'store');cfg['last_attempt']=0;cfg['next_allowed']=0;m.set_setting(db,m.key('store'),cfg)
         token=m.decrypt_secret(db.get(m.Account,PREFIX+'store').encrypted_token)
-        m.set_setting(db,m.quota_key(token),{'last':0});db.commit()
+        m.set_setting(db,m.seller_key(token),{'last':0,'next_allowed':0});m.set_setting(db,m.quota_key(token),{'last':0});db.commit()
 
 def local():
     with m.Session() as db:return m.public_state(db,'store')
@@ -163,3 +163,72 @@ def test_integrated_owner_routes_and_connection_reset(client):
         method,url=guard.validate('wb',op)
         assert method=='GET' and url.startswith('https://seller-analytics-api.wildberries.ru/api/analytics/v1/')
         with pytest.raises(ValueError):guard.validate('wb',op,url='https://invalid.example')
+
+def test_due_windows_and_cross_token_rotation(monkeypatch):
+    from app.security import DimensionRateLimit
+    from app.penalty_connection import change
+    from datetime import timedelta
+    import httpx
+    seed();enable()
+    now=datetime.now(timezone.utc)
+    class Clock(datetime):
+        @classmethod
+        def now(cls,tz=None):return now
+    monkeypatch.setattr(m,'datetime',Clock)
+    calls=[]
+    async def fetch(token,operation,params,expected=None):
+        calls.append(operation)
+        if len(calls)==2:raise DimensionRateLimit(httpx.Headers({'X-Ratelimit-Retry':'36000','Retry-After':'23000'}))
+        return 0,[]
+    monkeypatch.setattr(m,'fetch_page',fetch)
+    with m.Session() as db:
+        m.set_setting(db,m.quota_key('retired-secret'),{'last':now.timestamp()-10});db.commit()
+    asyncio.run(m.tick());assert calls==[]
+    now+=timedelta(seconds=21600)
+    asyncio.run(m.tick());assert calls==[m.OPS[0]]
+    now+=timedelta(seconds=899);asyncio.run(m.tick());assert len(calls)==1
+    now+=timedelta(seconds=1);asyncio.run(m.tick());assert calls==list(m.OPS)
+    assert local()['status']=='rate_limit' and 'snapshot' not in local()
+    with m.Session() as db:
+        change(db,'store','user',token=jwt(jti='replacement'));db.commit()
+    enable();now+=timedelta(seconds=35999);asyncio.run(m.tick());assert len(calls)==2
+    now+=timedelta(seconds=1);asyncio.run(m.tick());assert len(calls)==3
+
+def test_concurrent_first_reservation_different_credentials(monkeypatch):
+    from app.security import encrypt_secret
+    from app.db import StoreProfile,Account
+    seed();enable()
+    with m.Session() as db:
+        db.add(StoreProfile(id='another',name='another',provider='wb'))
+        db.add(Account(id='another',encrypted_token=encrypt_secret(jwt(s=4))))
+        db.add(Account(id=PREFIX+'another',encrypted_token=encrypt_secret(jwt(jti='alternate'))))
+        m.configure(db,'another','user',True);db.commit()
+    calls=[]
+    async def fetch(*args):
+        calls.append(args[1])
+        await asyncio.sleep(.05)
+        return 0,[]
+    monkeypatch.setattr(m,'fetch_page',fetch)
+    async def execute():await asyncio.gather(m.tick(),m.tick(),m.tick())
+    asyncio.run(execute());assert calls==[m.OPS[0]]
+
+def test_dimension_rate_http_transport(monkeypatch):
+    import httpx
+    from app.security import guard,DimensionRateLimit
+    calls=[]
+    def handler(req):
+        calls.append(req.method)
+        return httpx.Response(429,headers={'Retry-After':'40000','X-Ratelimit-Retry':'32000'})
+    monkeypatch.setattr(guard,'transport',httpx.MockTransport(handler))
+    with pytest.raises(DimensionRateLimit) as error:
+        asyncio.run(guard.request('wb',m.OPS[0],token='test-token',params=m.window(datetime.now(timezone.utc))))
+    assert error.value.retry_seconds==40000 and calls==['GET']
+    assert DimensionRateLimit({'Retry-After':'garbage'}).retry_seconds==21600
+
+def test_snapshot_window_not_last_check_controls_age():
+    from app.penalty_connection import monitor_readback
+    from datetime import timedelta
+    now=datetime.now(timezone.utc)
+    cfg={'enabled':True,'status':'ok','credential_fingerprint':'b','snapshot':{
+        'checked_at':now.isoformat(),'window':{'dateTo':(now-timedelta(hours=13)).isoformat()}}}
+    assert monitor_readback(cfg,'b','dimensions',now)['status']=='stale'

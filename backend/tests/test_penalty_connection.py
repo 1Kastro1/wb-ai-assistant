@@ -89,8 +89,8 @@ def test_monitor_uses_only_dedicated_even_on_rejection(client,monkeypatch):
     assert calls==[(token,m.OPS[0])]
     with Session() as db:
         assert m.public_state(db,'owner')['status']=='token_or_scope'
-        cfg=m.state(db,'owner');cfg['last_attempt']=0;m.set_setting(db,m.key('owner'),cfg)
-        m.set_setting(db,m.quota_key(token),{'last':0});db.commit()
+        cfg=m.state(db,'owner');cfg['last_attempt']=0;cfg['next_allowed']=0;m.set_setting(db,m.key('owner'),cfg)
+        m.set_setting(db,m.seller_key(token),{'last':0,'next_allowed':0});m.set_setting(db,m.quota_key(token),{'last':0});db.commit()
     asyncio.run(m.tick());assert calls==[(token,m.OPS[0]),(token,m.OPS[0])]
     assert all(t!=old for t,_ in calls)
 
@@ -145,7 +145,7 @@ def test_connection_readback_current_binding_complete_disabled_stale_and_rotatio
         encrypted=c.effective_account(db,'owner').encrypted_token
         binding=m.account_fingerprint(encrypted)
         f.set_setting(db,f.key('owner'),{'enabled':True,'status':'ok','snapshot_binding':binding,'snapshot':{'checked_at':fresh,'coverage_partial':False}})
-        m.set_setting(db,m.key('owner'),{'enabled':True,'status':'ok','credential_fingerprint':binding,'snapshot':{'checked_at':fresh}})
+        m.set_setting(db,m.key('owner'),{'enabled':True,'status':'ok','credential_fingerprint':binding,'snapshot':{'checked_at':fresh,'window':{'dateTo':fresh}}})
         db.commit()
     data=client.get(PATH).json();assert all(v['status']=='confirmed' for v in data['checks'].values());assert binding not in str(data)
     with Session() as db:
@@ -159,7 +159,7 @@ def test_connection_readback_current_binding_complete_disabled_stale_and_rotatio
     with Session() as db:
         old=(now-timedelta(hours=13)).isoformat()
         fc=f.state(db,'owner');fc.update(status='ok',snapshot={'checked_at':old,'coverage_partial':False});f.set_setting(db,f.key('owner'),fc)
-        mc=m.state(db,'owner');mc.update(status='ok',snapshot={'checked_at':old});m.set_setting(db,m.key('owner'),mc);db.commit()
+        mc=m.state(db,'owner');mc.update(status='ok',snapshot={'checked_at':old,'window':{'dateTo':old}});m.set_setting(db,m.key('owner'),mc);db.commit()
     assert all(v['status']=='stale' for v in client.get(PATH).json()['checks'].values())
     assert client.patch(PATH,json={'token':jwt()}).status_code==200
     assert all(v=={'status':'disabled','checked_at':None} for v in client.get(PATH).json()['checks'].values())
