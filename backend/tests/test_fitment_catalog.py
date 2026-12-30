@@ -3,6 +3,7 @@ import asyncio
 import csv
 import io
 import unittest
+from uuid import uuid4
 from unittest.mock import patch,AsyncMock
 from sqlalchemy import select
 from test_review_workbench import WorkbenchTests
@@ -10,7 +11,17 @@ from app.db import Product,Review,StoreListing,FitmentImport,Draft
 from app.fitment_catalog import import_cross_catalog,fitment_answer,parse_rows,oem_numbers
 from app.services import generate_question_draft,propose_publish
 
-VIN='TSMJYBA2S00828853'
+# Deliberately fictitious identifiers, constructed only for disposable tests.
+VIN = 'TEST' + '0' * 13
+OTHER_VIN = 'TEST' + '1' * 13
+FRAME_PREFIX = 'TST' + str(30)
+FRAME_SERIAL = f'{123:07d}'
+FRAME = f'{FRAME_PREFIX}-{FRAME_SERIAL}'
+OTHER_FRAME = f'{FRAME_PREFIX}-{124:07d}'
+COMPACT_PREFIX = 'TST' + str(12)
+COMPACT_SERIAL = f'{123:06d}'
+COMPACT_FRAME = COMPACT_PREFIX + COMPACT_SERIAL
+NORMAL_FRAME = f'{COMPACT_PREFIX}-{COMPACT_SERIAL}'
 
 class FitmentTests(unittest.TestCase):
     setUp=WorkbenchTests.setUp
@@ -48,20 +59,20 @@ class FitmentTests(unittest.TestCase):
         from app.safety import mask_vin
         from app.vehicle_identifiers import vehicle_identifiers
 
-        question_text = 'Подойдёт ли фильтр для Nissan, кузов VAY12000123?'
+        question_text = f'Подойдёт ли фильтр для Nissan, кузов {COMPACT_FRAME}?'
         self.seed(question_text)
-        self.assertEqual(vehicle_identifiers(question_text), ['VAY12-000123'])
-        self.assertEqual(vehicle_identifiers('Артикул VAY12000123'), [])
-        self.assertNotIn('VAY12000123', mask_vin(question_text))
+        self.assertEqual(vehicle_identifiers(question_text), [NORMAL_FRAME])
+        self.assertEqual(vehicle_identifiers('Артикул '+COMPACT_FRAME), [])
+        self.assertNotIn(COMPACT_FRAME, mask_vin(question_text))
         anchor = self.row()
-        anchor.update(vin='VAY12-000123', brand='NISSAN', part_number='AY100NS005', wb_nm_id='')
+        anchor.update(vin=NORMAL_FRAME, brand='NISSAN', part_number='AY100NS005', wb_nm_id='')
         cross = self.row()
         cross.pop('vin')
         cross.update(wb_nm_id='100002', cross_brand='NISSAN', cross_number='AY100NS005')
         self.upload([anchor, cross])
         schedule = {'enabled': True, 'question_drafts_enabled': True}
         with self.factory() as db:
-            db.add(Account(id='owner', encrypted_token='fixture'))
+            db.add(Account(id='owner', encrypted_token=uuid4().hex))
             set_setting(db, 'automation_schedule', schedule)
             enqueue(db, db.get(StoreProfile, 'owner'), schedule)
             db.commit()
@@ -72,7 +83,7 @@ class FitmentTests(unittest.TestCase):
             draft = db.scalar(select(Draft).where(Draft.review_id == 'fit-q'))
             self.assertEqual(draft.quality['fitment']['status'], 'ALTERNATIVE')
             self.assertIn('100002', draft.text)
-            self.assertNotIn('000123', draft.text)
+            self.assertNotIn(COMPACT_SERIAL, draft.text)
             self.assertEqual(db.get(Job, 'fitment_minion:owner').result['confirmed'], 1)
 
     def test_missing_catalog_never_means_no_stock_or_fit(self):
@@ -80,7 +91,7 @@ class FitmentTests(unittest.TestCase):
 
     def test_vehicle_and_vin_without_question_words_routes_to_catalog(self):
         from app.services import question_intent
-        for text in ('Субару форестер vin: JF1SJ5LA3EG137463', VIN, 'VIN: '+VIN.lower()):
+        for text in ('Субару форестер vin: '+OTHER_VIN, VIN, 'VIN: '+VIN.lower()):
             with self.subTest(text=text):self.assertEqual(question_intent(text),'совместимость')
         self.seed(VIN);self.upload([self.row()])
         with self.factory() as db, patch('app.services.ollama.reply_variants',new=AsyncMock()) as model:
@@ -166,6 +177,49 @@ class FitmentTests(unittest.TestCase):
         with self.factory() as db:
             db.add(Review(id='old',wb_review_id='old',product_id='100003',rating=5,text='',wb_account_id='owner'));db.commit()
         row=self.row();row.update(wb_nm_id='100003');self.upload([row]);self.assertEqual(self.answer()['status'],'NEEDS_CATALOG')
+
+    def test_owner_exact_fit_immediately_saves_pending_and_single_check(self):
+        from app.db import Job,Publication,set_setting
+        from app.fitment_catalog import uniqom_publication_issue
+        self.seed(VIN)
+        with self.factory() as db:
+            set_setting(db,'automation_schedule',{'enabled':True,'question_drafts_enabled':False,'publication_questions':False})
+            db.commit()
+        body={'brand':'NITTO','part_number':'4HM-113','wb_nm_id':'100001','source':'https://uniqom.ru/original-catalogs','fit':True}
+        with patch('app.services.ollama.reply_variants',new=AsyncMock()) as model:
+            r=self.client.post('/fitment/questions/fit-q/evidence',json=body)
+            self.assertEqual(r.status_code,200,r.text);model.assert_not_called()
+        result=r.json();self.assertIn('NITTO 4HM-113',result['draft']['text']);self.assertIn('100001',result['draft']['text']);self.assertNotIn(VIN,result['draft']['text'])
+        self.assertFalse(result['draft']['quality']['passed']);self.assertEqual(result['verification_job']['kind'],'single_question_draft')
+        second=self.client.post('/fitment/questions/fit-q/evidence',json=body).json()
+        self.assertEqual(second['draft']['revision'],result['draft']['revision']);self.assertEqual(second['verification_job']['id'],result['verification_job']['id'])
+        with self.factory() as db:
+            q=db.get(Review,'fit-q');d=db.scalar(select(Draft).where(Draft.review_id==q.id))
+            self.assertTrue(d.quality_pending);self.assertEqual(q.status,'manual_review');self.assertFalse(q.is_answered)
+            self.assertTrue(uniqom_publication_issue(db,q,db.get(Product,q.product_id),d))
+            with self.assertRaises(ValueError):propose_publish(db,[q.id])
+            self.assertIsNone(db.scalar(select(Publication)))
+            self.assertEqual(len(list(db.scalars(select(Job)))),1)
+
+    def test_owner_exact_fit_needs_full_supervisor_result(self):
+        from app.fitment_catalog import uniqom_publication_issue
+        self.seed(VIN)
+        body={'brand':'NITTO','part_number':'4HM-113','wb_nm_id':'100001','source':'https://uniqom.ru/original-catalogs','fit':True}
+        self.assertEqual(self.client.post('/fitment/questions/fit-q/evidence',json=body).status_code,200)
+        with self.factory() as db,patch('app.reply_supervisor.check_reply',new=AsyncMock(return_value={'status':'unavailable'})):
+            result=asyncio.run(generate_question_draft(db,db.get(Review,'fit-q')))
+            self.assertFalse(result['quality']['passed'])
+        with self.factory() as db,patch('app.reply_supervisor.check_reply',new=AsyncMock(return_value={'status':'clear','issues':[]})) as supervisor:
+            q=db.get(Review,'fit-q');result=asyncio.run(generate_question_draft(db,q));supervisor.assert_awaited_once()
+            self.assertTrue(result['quality']['passed']);d=db.get(Draft,result['id'])
+            self.assertFalse(uniqom_publication_issue(db,q,db.get(Product,q.product_id),d))
+            d.text+=' Другой артикул.';self.assertTrue(uniqom_publication_issue(db,q,db.get(Product,q.product_id),d))
+
+    def test_owner_alternative_without_marketplace_stock_not_immediately_drafted(self):
+        self.seed(VIN);body={'brand':'NITTO','part_number':'4HM-113','wb_nm_id':'100002','source':'https://uniqom.ru/original-catalogs','fit':True}
+        r=self.client.post('/fitment/questions/fit-q/evidence',json=body)
+        self.assertEqual(r.status_code,200,r.text);self.assertNotIn('draft',r.json());self.assertTrue(r.json()['stock_unconfirmed'])
+        with self.factory() as db:self.assertIsNone(db.scalar(select(Draft).where(Draft.review_id=='fit-q')))
 
     def test_owner_can_save_a_reviewed_uniqom_result_but_not_an_arbitrary_domain(self):
         self.seed();body={'brand':'NITTO','part_number':'00123','wb_nm_id':'100001','source':'https://uniqom.ru/original-catalogs','fit':True}
@@ -269,9 +323,9 @@ class FitmentTests(unittest.TestCase):
             self.assertEqual(db.get(Product,'100001').part_number,'00123')
             imports=list(db.scalars(select(FitmentImport)));self.assertEqual(len(imports),1);self.assertEqual(len(imports[0].rows),3);self.assertNotIn(VIN,str(imports[0].rows)+imports[0].source)
             # A new VIN is never assumed to share the same original OEM.
-            db.get(Review,'fit-q').text='JS2YA4150B6100001';db.commit()
+            db.get(Review,'fit-q').text=OTHER_VIN;db.commit()
         self.assertEqual(self.answer()['status'],'NEEDS_CATALOG')
-        anchor=self.row();anchor.update(vin='JS2YA4150B6100001',brand='SUZUKI',part_number='16510-82703',wb_nm_id='')
+        anchor=self.row();anchor.update(vin=OTHER_VIN,brand='SUZUKI',part_number='16510-82703',wb_nm_id='')
         self.upload([anchor]);self.assertEqual(self.answer()['status'],'FIT')
 
     def test_reusable_cross_requires_paired_oem_and_cannot_reuse_a_negative(self):
@@ -304,41 +358,41 @@ class FitmentTests(unittest.TestCase):
     def test_frame_routes_to_catalog_without_reasking_for_vin(self):
         from app.services import question_intent
         from app.vehicle_identifiers import vehicle_identifiers
-        text='Здравствуйте. На Toyota vellfire AGH30-0000123 подойдут?'
-        self.assertEqual(vehicle_identifiers(text),['AGH30-0000123'])
-        self.assertEqual(question_intent('AGH30-0000123'),'совместимость')
-        self.assertFalse(oem_numbers('AGH30-0000123'))
+        text=f'Здравствуйте. На Toyota vellfire {FRAME} подойдут?'
+        self.assertEqual(vehicle_identifiers(text),[FRAME])
+        self.assertEqual(question_intent(FRAME),'совместимость')
+        self.assertFalse(oem_numbers(FRAME))
         self.seed(text);self.assertEqual(self.answer()['status'],'NEEDS_CATALOG')
         self.assertNotIn('Пришлите',self.answer()['text'])
         pending=self.client.get('/fitment/questions').json()
-        self.assertEqual(next(q for q in pending if q['id']=='fit-q')['vin'],'AGH30-0000123')
+        self.assertEqual(next(q for q in pending if q['id']=='fit-q')['vin'],FRAME)
 
     def test_confirmed_frame_is_exact_private_and_reusable(self):
         from app.safety import mask_vin
-        self.seed('Toyota AGH30-0000123')
-        body={'brand':'NITTO','part_number':'00123','wb_nm_id':'100001','source':'https://uniqom.ru/original-catalogs?identString=AGH30-0000123','fit':True,'oe_brand':'TOYOTA','oe_number':'04465-28520','remember_cross':True}
+        self.seed('Toyota '+FRAME)
+        body={'brand':'NITTO','part_number':'00123','wb_nm_id':'100001','source':'https://uniqom.ru/original-catalogs?identString='+FRAME,'fit':True,'oe_brand':'TOYOTA','oe_number':'04465-28520','remember_cross':True}
         response=self.client.post('/fitment/questions/fit-q/evidence',json=body)
         self.assertEqual(response.status_code,200,response.text)
-        self.assertEqual(self.answer()['text'],'Добрый день! По данному Frame Вам подойдет данный товар.')
+        self.assertEqual(self.answer()['text'],'Добрый день! По данному Frame Вам подойдет деталь NITTO 00123, артикул Wildberries 100001.')
         with self.factory() as db:
             imports=list(db.scalars(select(FitmentImport)))
-            self.assertNotIn('0000123',str([x.rows for x in imports])+str([x.source for x in imports]))
-            db.get(Review,'fit-q').text='Toyota agh30 – 0000123';db.commit()
+            self.assertNotIn(FRAME_SERIAL,str([x.rows for x in imports])+str([x.source for x in imports]))
+            db.get(Review,'fit-q').text=f'Toyota {FRAME_PREFIX.lower()} – {FRAME_SERIAL}';db.commit()
         self.assertEqual(self.answer()['status'],'FIT')
-        with self.factory() as db:db.get(Review,'fit-q').text='Toyota AGH30-0000124';db.commit()
+        with self.factory() as db:db.get(Review,'fit-q').text='Toyota '+OTHER_FRAME;db.commit()
         self.assertEqual(self.answer()['status'],'NEEDS_CATALOG')
-        self.assertNotIn('0000123',mask_vin('Кузов AGH30-0000123'))
+        self.assertNotIn(FRAME_SERIAL,mask_vin('Кузов '+FRAME))
 
     def test_frame_excel_alias_and_multiple_vehicles(self):
-        self.seed('AGH30-0000123')
-        row=self.row();row.pop('vin');row['frame']='AGH30-0000123';self.upload([row])
+        self.seed(FRAME)
+        row=self.row();row.pop('vin');row['frame']=FRAME;self.upload([row])
         self.assertEqual(self.answer()['status'],'FIT')
-        with self.factory() as db:db.get(Review,'fit-q').text='AGH30-0000123 или '+VIN;db.commit()
+        with self.factory() as db:db.get(Review,'fit-q').text=FRAME+' или '+VIN;db.commit()
         self.assertEqual(self.answer()['status'],'NEEDS_VIN')
 
     def test_frame_does_not_replace_oem_or_wb_ids(self):
         from app.vehicle_identifiers import vehicle_identifiers
-        for text in ('OEM 04465-28520','15208-65F0A','WB 143760622','AGH30','2022 год','OEM AGH30-0000123','AGH30-0000123XYZ'):
+        for text in ('OEM 04465-28520','15208-65F0A','WB 143760622',FRAME_PREFIX,'2022 год','OEM '+FRAME,FRAME+'XYZ'):
             with self.subTest(text=text):self.assertFalse(vehicle_identifiers(text))
 
 if __name__=='__main__':unittest.main()

@@ -6,7 +6,7 @@ import FitmentConfirmation from './FitmentConfirmation';
 import UniqomFitment from './UniqomFitment';
 import {vehicleIdentifiers} from './vehicleIdentifiers';
 type Row=Record<string,any>;
-export default function InternetFitment({question,initial,canManage,onChooseOEM,onSaved}:{question:Row;initial?:Row;canManage:boolean;onChooseOEM?:(item:Row)=>void;onSaved?:()=>void}){
+export default function InternetFitment({question,initial,canManage,onChooseOEM,onSaved}:{question:Row;initial?:Row;canManage:boolean;onChooseOEM?:(item:Row)=>void;onSaved?:(result:Row)=>void}){
  const [open,setOpen]=useState(false),[result,setResult]=useState<Row>(initial||{}),[enabled,setEnabled]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const vins=vehicleIdentifiers(question.text||'');
  useEffect(()=>{setResult(initial||{})},[initial,question.id]);
@@ -29,7 +29,7 @@ export default function InternetFitment({question,initial,canManage,onChooseOEM,
  {confirmed&&<p>Результат подтверждён. Фоновая обработка использует его при повторной подготовке ответа.</p>}
  {vins.length===1&&<p><a href={'https://partsouq.com/en/search/all?q='+encodeURIComponent(vins[0])} target="_blank" rel="noopener noreferrer">Открыть VIN / Frame в PartSouq ↗</a></p>}</details>
  <small>Отсутствие результата автоматического поиска не означает отсутствие товара. Подтвердите OEM и аналог в Uniqom, затем сохраните результат ниже.</small>
- {canManage&&result.can_confirm&&result.product&&vins.length===1&&<FitmentConfirmation question={question} product={result.product} onSaved={()=>{refresh().catch(()=>setError('Подбор сохранён, но историю не удалось обновить. Откройте раздел повторно.'));onSaved?.()}}/>}
+ {canManage&&result.can_confirm&&result.product&&vins.length===1&&<FitmentConfirmation question={question} product={result.product} onSaved={saved=>{refresh().catch(()=>setError('Подбор сохранён, но историю не удалось обновить. Откройте раздел повторно.'));onSaved?.(saved)}}/>}
  </details>;
 }
 

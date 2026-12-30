@@ -3,14 +3,23 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=name=>readFileSync(new URL('../app/'+name,import.meta.url),'utf8');
 
-test('only empty review and question drafts render the preparation notice beside native manual actions',()=>{
-  for (const [component,entity] of [['ReviewCard.tsx','r'],['QuestionCard.tsx','q']]) {
-    const source=read(component);
-    assert.match(source,new RegExp(entity+'\\.draft\\?<DraftEditor[^\\n]*:<'+'p className="muted review-preparation-notice">'));
-    assert.match(source,/<details className="review-manual-actions"><summary>Ручные действия с ответом<\/summary>\{manualActions\}<\/details>/);
-    assert.match(source,/disabled=\{(?:blocked|busy\|\|generating\|\|dirty\|\|!canManage\|\|!assistantEnabled)\}/);
-    assert.match(source,/Ответ будет подготовлен в фоновом режиме по расписанию магазина\./);
-  }
+test('empty review drafts retain the preparation notice and native manual actions',()=>{
+  const source=read('ReviewCard.tsx');
+  assert.match(source,/r\.draft\?<DraftEditor[^\n]*:<p className="muted review-preparation-notice">/);
+  assert.match(source,/<details className="review-manual-actions"><summary>Ручные действия с ответом<\/summary>\{manualActions\}<\/details>/);
+  assert.match(source,/disabled=\{blocked\}/);
+  assert.match(source,/Ответ будет подготовлен в фоновом режиме по расписанию магазина\./);
+});
+
+test('empty question drafts expose the manual editor when supported, otherwise the preparation notice',()=>{
+  const source=read('QuestionCard.tsx');
+  assert.match(source,/q\.draft\?<DraftEditor[^\n]*:manualSave\?manualEditor:<p className="muted review-preparation-notice">/);
+  assert.match(source,/Свой ответ<textarea aria-label="Свой ответ"/);
+  assert.match(source,/Сохранение создаёт черновик, не отправляет его покупателю\./);
+  assert.match(source,/await manualSave\(submitted,revision\)/);
+  assert.match(source,/<details className="review-manual-actions"><summary>Ручные действия с ответом<\/summary>\{manualActions\}<\/details>:manualActions/);
+  assert.match(source,/disabled=\{busy\|\|generating\|\|dirty\|\|Boolean\(manualText\.trim\(\)\)\|\|!canManage\|\|!assistantEnabled/);
+  assert.match(source,/Ответ будет подготовлен в фоновом режиме по расписанию магазина\./);
 });
 
 test('preparation panel and manual disclosure have theme-scoped rounded, readable surfaces',()=>{
