@@ -297,3 +297,94 @@ def test_corrected_revision_refuses_unproven_candidate(prepare,change):
     with pytest.raises(ValueError): corrected()
     with Session() as db:
         assert db.get(Publication,'p').status == 'rejected' and db.scalar(select(Job)) is None
+
+
+def certify_ozon(monkeypatch):
+    from app import model_router
+    from app.review_autonomy import evidence_key
+    monkeypatch.setattr(model_router, 'SUPERVISOR_MODEL', 'other-model:1b')
+    with Session() as db:
+        draft, review = db.get(Draft, 'd'), db.get(Review, 'r')
+        product = db.get(Product, review.product_id)
+        rules = services.matching_owner_rules(db, product)
+        facts = services.review_verified_facts(db, review, product, rules)
+        key = evidence_key(review, product, rules, facts, draft.text)
+        draft.quality = {**draft.quality, 'delivery_evidence_key':key,
+                         'independent_review':{'status':'clear','input_key':key,'model':'other-model:1b','mode':'enforce'}}
+        db.commit()
+
+
+def test_corrected_ozon_requires_exact_receipt_before_new_revision(prepare, monkeypatch):
+    _, _, calls = prepare('ozon')
+    set_corrected()
+    certify_ozon(monkeypatch)
+    assert corrected()['status'] == 'queued'
+    assert calls == ['review','review_comments']
+    with Session() as db:
+        pub, draft = db.get(Publication,'p'), db.get(Draft,'d')
+        receipt = setting(db, setting(db,recovery.key(pub))['blocked_readback'])
+        assert receipt['attempt']['revision'] == 3 and receipt['attempt']['text'] != draft.text
+        assert recovery.can_retry(db,pub,db.get(Review,'r'),schedule=setting(db,'automation_schedule'))
+        job_id = db.scalar(select(Job)).id
+        new_text = draft.text
+    class Fake:
+        async def publish(self, db, review, message):
+            calls.append(message)
+            return {'state':'accepted','comment_id':'new-provider-id'}
+    monkeypatch.setattr(services,'provider_for',lambda _:Fake())
+    asyncio.run(queue.run_step(job_id))
+    assert calls == ['review','review_comments','review','review_comments',new_text]
+    with Session() as db:
+        pub = db.get(Publication,'p')
+        attempt = setting(db,recovery.key(pub))
+        assert pub.status == 'answer_pending' and not db.get(Review,'r').is_answered
+        assert attempt['revision'] == 4 and attempt['comment_id'] == 'new-provider-id'
+        assert db.get(Action,'old').payload['items'][0]['revision'] == 3
+        assert setting(db,attempt['blocked_origin'])['attempt']['revision'] == 3
+
+
+@pytest.mark.parametrize('bad', ['no_independent','old_evidence','not_absent','comment_id','same_text','stale_rules','extra_audit'])
+def test_corrected_ozon_denies_unproven_evidence(prepare, monkeypatch, bad):
+    _, comments, _ = prepare('ozon')
+    set_corrected()
+    certify_ozon(monkeypatch)
+    with Session() as db:
+        draft = db.get(Draft,'d')
+        if bad == 'no_independent': draft.quality = {**draft.quality, 'independent_review':{}}
+        if bad == 'old_evidence': draft.quality = {**draft.quality, 'delivery_evidence_key':'old'}
+        if bad == 'not_absent': comments['comments'] = [{'id':'existing','is_owner':True,'text':'already replied'}]
+        if bad == 'comment_id':
+            action = db.get(Action,'old')
+            action.result = {**action.result, 'items':[{'review_id':'r','status':'rejected','comment_id':'receipt'}]}
+        if bad == 'same_text': draft.text = db.get(Action,'old').payload['items'][0]['text']
+        if bad == 'stale_rules':
+            from app.db import Memory
+            db.add(Memory(id='changed-rule',kind='REVIEW_RULE',text='Обязательно укажите телефон.',scope='global'))
+        if bad == 'extra_audit':
+            first = db.scalar(select(Audit))
+            db.add(Audit(provider='ozon',operation='publish',host='other',status='200',timestamp=first.timestamp))
+        db.commit()
+    with pytest.raises(ValueError): corrected()
+    with Session() as db:
+        assert db.get(Publication,'p').status == 'rejected' and db.scalar(select(Job)) is None
+
+
+@pytest.mark.parametrize('bad', ['rotated_account','new_rule','removed_independent','changed_old_action','changed_old_audit'])
+def test_corrected_ozon_queued_receipt_cannot_outlive_changed_proof(prepare, monkeypatch, bad):
+    prepare('ozon')
+    set_corrected()
+    certify_ozon(monkeypatch)
+    assert corrected()['status'] == 'queued'
+    with Session() as db:
+        pub, draft, review = db.get(Publication,'p'), db.get(Draft,'d'), db.get(Review,'r')
+        if bad == 'rotated_account': db.get(Account,'s').encrypted_token = 'rotated'
+        if bad == 'new_rule':
+            from app.db import Memory
+            db.add(Memory(id='changed-rule',kind='REVIEW_RULE',text='Обязательно укажите телефон.',scope='global'))
+        if bad == 'removed_independent': draft.quality = {**draft.quality,'independent_review':{}}
+        if bad == 'changed_old_action':
+            action = db.get(Action,'old')
+            action.result = {**action.result,'additional':'changed'}
+        if bad == 'changed_old_audit': db.scalar(select(Audit)).status = '200'
+        db.flush()
+        assert not recovery.can_retry(db,pub,review,schedule=setting(db,'automation_schedule'))
