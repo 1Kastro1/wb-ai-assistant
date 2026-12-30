@@ -181,3 +181,31 @@ def test_readback_pending_check_is_bounded_and_reason_sanitized():
     r=c.monitor_readback(cfg,'bound','fbs',now)
     assert 'reason' not in r and 'stage' not in r
     assert c.monitor_readback(cfg,'new-binding','fbs',now)=={'status':'pending','checked_at':None}
+
+def test_partial_fbs_connection_shows_only_current_safe_aggregates(client):
+    from app import fbs_monitor as f
+    from datetime import datetime,timezone,timedelta
+    primary();assert client.patch(PATH,json={'token':jwt()}).status_code==200
+    now=datetime.now(timezone.utc)
+    with Session() as db:
+        binding=m.account_fingerprint(c.effective_account(db,'owner').encrypted_token)
+    snap={'checked_at':now.isoformat(),'coverage_partial':True,'orders':12,'status_unknown':3,
+          'issue_ids':{'status_unknown':['PRIVATE']}}
+    cfg={'enabled':True,'status':'ok','last_check':now.isoformat(),'snapshot_binding':binding,'check_binding':binding,'snapshot':snap}
+    def read():
+        with Session() as db:
+            f.set_setting(db,f.key('owner'),cfg);db.commit()
+        response=client.get(PATH);assert response.status_code==200 and 'PRIVATE' not in response.text
+        return response.json()['checks']['fbs']
+    assert read()=={'status':'partial','checked_at':now.isoformat(),'orders_read':12,'unclear_orders':3}
+    snap['status_causes']={'missing':2,'unrecognized':1,'conflict':0,'extra':'PRIVATE'}
+    assert read()['status_causes']=={'missing':2,'unrecognized':1}
+    snap['status_causes']['missing']=3;assert 'status_causes' not in read()
+    cfg.update(status='partial',failure_stage='fbs_reshipment',failure_reason='order_id_type')
+    snap['redispatch_error']={'stage':'fbs_reshipment','reason':'PRIVATE'}
+    r=read();assert r['reshipment_unchecked'] and r['stage']=='fbs_reshipment' and r['unclear_orders']==3
+    for invalid in [True,-1,'PRIVATE',13,0]:
+        snap['status_unknown']=invalid;r=read();assert 'unclear_orders' not in r and 'orders_read' not in r
+    snap['status_unknown']=3;snap['checked_at']=(now-timedelta(minutes=11)).isoformat()
+    r=read();assert r['status']=='stale' and 'unclear_orders' not in r and 'reshipment_unchecked' not in r
+    cfg['snapshot_binding']='different';assert read()=={'status':'pending','checked_at':None}

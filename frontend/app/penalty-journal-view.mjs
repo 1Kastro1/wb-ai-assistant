@@ -37,3 +37,14 @@ export function sortJournal(rows, sort='recent'){
   return t(b)-t(a)||String(a.id).localeCompare(String(b.id));
  });
 }
+
+// A subtotal from accepted WB rows is not a complete period total. Never
+// reconstruct either from displayed cases (deduplication and paging differ).
+export function financeHeader(t,unavailable=false){
+ const none={amounts:null,kind:'unknown'};
+ if(unavailable||!t||!Number.isSafeInteger(t.included)||t.included<1||!Number.isSafeInteger(t.excluded)||t.excluded<0||!t.period?.dateFrom||!t.period?.dateTo||!t.checked_at)return none;
+ const valid=x=>x&&[x.charged,x.reversed,x.remaining].every(v=>typeof v==='string'&&/^\d+(?:\.\d{1,2})?$/.test(v));
+ const current=['complete','ok','verified'].includes(t.status);
+ if(current&&t.excluded===0&&valid(t))return {amounts:t,kind:'complete'};
+ return valid(t.observed)?{amounts:t.observed,kind:current?'partial':'last_snapshot'}:none;
+}

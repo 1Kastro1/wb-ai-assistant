@@ -21,3 +21,15 @@ test('archive is read-only history, excluded from current filters and finance',(
  assert(journalMatches(row,'archive'));for(const filter of ['all','queue','sent','reversed','evidence'])assert(!journalMatches(row,filter));
  assert(!awaitingReversal(row));assert.equal(confirmedAmount(row),null);
 });
+
+test('finance cards distinguish complete, subtotal, stale and unknown; never add candidates', async()=>{
+ const {financeHeader}=await import('../app/penalty-journal-view.mjs');
+ const observed={charged:'768.00',reversed:'0.00',remaining:'768.00'};
+ const t={...observed,status:'ok',included:1,excluded:0,observed,checked_at:'2026-03-10',period:{dateFrom:'2026-02-01',dateTo:'2026-03-01'}};
+ assert.equal(financeHeader(t).kind,'complete');
+ const q={...t,charged:null,reversed:null,remaining:null,excluded:4};
+ assert.deepEqual(financeHeader(q),{kind:'partial',amounts:observed});
+ assert.equal(financeHeader({...q,status:'failed'}).kind,'last_snapshot');
+ for(const bad of [{...q,included:0},{...q,observed:null},{...q,observed:{...observed,charged:null}}])assert.equal(financeHeader(bad).amounts,null);
+ assert.equal(financeHeader(t,true).amounts,null);
+});

@@ -117,3 +117,5 @@
 .notification-preview-empty{margin:0;padding:14px;color:#69758a;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
 .shell .notification-preview-all{margin:8px 12px 12px;padding:9px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center;min-height:38px;white-space:normal;overflow-wrap:anywhere;color:#6340a9;border-color:#e4daf6;background:#f6f1ff;font-size:12px;font-weight:650}
 @media(max-width:380px){.notification-popover-heading,.notification-preview-item{padding:10px}.notification-preview-item{gap:7px}}
+
+.shell p.fbs-notice-text{white-space:pre-line}

@@ -79,6 +79,9 @@ class EgressGuard:
         ('uniqom', 'goodoems'): ('GET', 'https://uniqom.ru/api/v2.1/goodoems.json'),
         ('wb', 'dimension_measurements'): ('GET', 'https://seller-analytics-api.wildberries.ru/api/analytics/v1/warehouse-measurements'),
         ('wb', 'dimension_penalties'): ('GET', 'https://seller-analytics-api.wildberries.ru/api/analytics/v1/measurement-penalties'),
+        ('wb', 'fbs_supply'): ('GET', 'https://marketplace-api.wildberries.ru/api/v3/supplies/{supply_id}'),
+        ('wb', 'fbs_members'): ('GET', 'https://marketplace-api.wildberries.ru/api/marketplace/v3/supplies/{supply_id}/order-ids'),
+        ('wb', 'fbs_offices'): ('GET', 'https://marketplace-api.wildberries.ru/api/v3/offices'),
         ('wb', 'fbs_new'): ('GET', 'https://marketplace-api.wildberries.ru/api/v3/orders/new'),
         ('wb', 'fbs_orders'): ('GET', 'https://marketplace-api.wildberries.ru/api/v3/orders'),
         ('wb', 'fbs_status'): ('POST', 'https://marketplace-api.wildberries.ru/api/v3/orders/status'),
@@ -130,6 +133,7 @@ class EgressGuard:
             raise ValueError('Соединение заблокировано: неизвестный провайдер или операция')
         if url is not None:
             allowed = re.escape(endpoint[1]).replace(r'\{business_id\}', r'[0-9]+').replace(r'\{category_id\}', r'[0-9]+').replace(r'\{token\}', r'[^/]+')
+            allowed = allowed.replace(r'\{supply_id\}', r'WB-[A-Za-z0-9][A-Za-z0-9_-]{0,95}')
             if not re.fullmatch(allowed, url):
                 raise ValueError('Соединение заблокировано: адрес не разрешён')
         if operation in ('publish', 'question_publish'):
@@ -169,6 +173,8 @@ class EgressGuard:
             url = url or template
             if '{' not in template and url != template:
                 raise ValueError('Соединение заблокировано: адрес не разрешён')
+            if operation in ('fbs_supply','fbs_members'):
+                self.validate(provider, operation, url=url)
             if provider == 'yandex':
                 self.validate(provider, operation, url=url)
             if provider == 'telegram' and not re.fullmatch(r'https://api\.telegram\.org/bot[^/]+/sendMessage', url):
@@ -179,7 +185,7 @@ class EgressGuard:
                        httpx.Timeout(min(6, timeout_seconds or 6), connect=4) if provider == 'uniqom' else
                        httpx.Timeout(60, connect=10, write=30, pool=10))
             async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False, transport=self.transport) as client:
-                attempts = 1 if provider in ('ollama', 'uniqom') or operation in ('publish', 'question_publish', 'fbs_orders', 'fbs_new', 'fbs_status', 'fbs_reshipment', 'dimension_measurements', 'dimension_penalties') else 3
+                attempts = 1 if provider in ('ollama', 'uniqom') or operation in ('publish', 'question_publish', 'fbs_orders', 'fbs_new', 'fbs_status', 'fbs_reshipment', 'fbs_supply', 'fbs_members', 'fbs_offices', 'dimension_measurements', 'dimension_penalties') else 3
                 for attempt in range(attempts):
                     safe_headers = dict(headers or {})
                     if token:

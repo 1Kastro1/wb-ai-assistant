@@ -80,6 +80,8 @@ def order_id(row, field='id', stage=None):
 async def collect(token, *, current, request=guard.request, monotonic=time.monotonic, sleep=asyncio.sleep):
     # A store is polled serially. Pace start times to WB's seller limit;
     # guarded read operations do not retry an upstream failure themselves.
+    from . import fbs_supply_report as supplies
+    started=time.monotonic()
     last=None
     async def read(operation, **kw):
         nonlocal last
@@ -105,6 +107,7 @@ async def collect(token, *, current, request=guard.request, monotonic=time.monot
     # A 7-day window is a stated coverage boundary, not a complete order history.
     now = int(current.timestamp())
     items, cursor, seen = {}, 0, set()
+    current_supplies={}
     def remember_order(row,stage):
         oid=order_id(row,stage=stage)
         if row.get('deliveryType','fbs') != 'fbs':
@@ -112,6 +115,8 @@ async def collect(token, *, current, request=guard.request, monotonic=time.monot
             if oid in items:conflicts.add(oid)
             return
         if oid in other_types:conflicts.add(oid)
+        sid=supplies.supply_id(row.get('supplyId'))
+        if sid:current_supplies[oid]=sid if oid not in current_supplies or current_supplies[oid]==sid else None
         remember(items,oid,row,('createdAt','cargoType','isPickupPointShipmentAllowed'))
     for _ in range(MAX_PAGES):
         packet = await read('fbs_orders', params={'limit':1000,'next':cursor,'dateFrom':now-7*86400,'dateTo':now})
@@ -151,18 +156,21 @@ async def collect(token, *, current, request=guard.request, monotonic=time.monot
     # interchangeable with supplierStatus=complete.
     redispatch_error=None
     try:
-        redispatch = {order_id(row,'orderID','fbs_reshipment') for row in records(await read('fbs_reshipment'),'orders','fbs_reshipment')}
+        repeat_rows=records(await read('fbs_reshipment'),'orders','fbs_reshipment')
+        redispatch = {order_id(row,'orderID','fbs_reshipment') for row in repeat_rows}
     except ValueError as exc:
         # The three prior read stages are independent evidence. For malformed
         # reshipment rows only, retain their metrics; never infer zero or retain
         # a partial count from rows preceding the malformed one.
         if getattr(exc,'fbs_stage',None)!='fbs_reshipment' or str(exc) not in FAILURE_REASONS:
             raise
+        repeat_rows=None
         redispatch=None
         redispatch_error={'stage':'fbs_reshipment','reason':str(exc)}
     result = dict(checked_at=current.isoformat(),window_days=7,orders=len(items),
                   pvz_denied=0,pvz_unknown=0,awaiting_acceptance=0,
                   age_warning=0,status_unknown=0,time_unknown=0,
+                  status_causes=dict(missing=0,conflict=0,unrecognized=0),
                   redispatch=len(redispatch) if redispatch is not None else None)
     if redispatch_error:result['redispatch_error']=redispatch_error
     issue_ids = {'redispatch': sorted(redispatch)[:50]} if redispatch is not None else {}
@@ -172,6 +180,7 @@ async def collect(token, *, current, request=guard.request, monotonic=time.monot
         if len(bucket)<50:bucket.append(oid)
     for oid,row in items.items():
         if oid in conflicts:
+            result['status_causes']['conflict']+=1
             count('status_unknown',oid);continue
         status=statuses.get(oid,{})
         supplier,wb=status.get('supplierStatus'),status.get('wbStatus')
@@ -179,6 +188,7 @@ async def collect(token, *, current, request=guard.request, monotonic=time.monot
             'waiting','sorted','sold','canceled','canceled_by_client','declined_by_client',
             'defect','ready_for_pickup','postponed_delivery','accepted_by_carrier','sent_to_carrier',
             'delivering_by_carrier','canceled_by_carrier'):
+            result['status_causes']['missing' if oid not in statuses else 'unrecognized']+=1
             count('status_unknown',oid);continue
         if supplier not in ACTIVE or wb not in PENDING_WB:
             continue
@@ -195,6 +205,7 @@ async def collect(token, *, current, request=guard.request, monotonic=time.monot
         elif (current-created).total_seconds()>=AGE_WARNING_HOURS*3600:
             count('age_warning',oid)
     result['coverage_partial']=bool(conflicts or result['status_unknown'] or redispatch_error)
+    result['supply_report']=await supplies.build(read,current_supplies,statuses,conflicts,repeat_rows,43-(time.monotonic()-started),current)
     result['order_ids']=issue_ids
     return result
 
@@ -250,6 +261,35 @@ def plan(db, current):
         candidates.append((float(cfg.get('last_attempt',0)),store.id,account.encrypted_token,cfg['owner_id']))
     return sorted(candidates)
 
+def assessment_lines(result):
+    lines=[]
+    if result['status_unknown']:
+        lines.append(f"Не удалось определить статус заданий: {result['status_unknown']} из {result['orders']}.")
+    if result['redispatch'] is None:
+        lines.append('Не удалось проверить повторные отгрузки.')
+    report=result.get('supply_report') or {}
+    rows=report.get('rows',[])
+    partial=[r for r in rows if r['processed']>0 and r['waiting']>0]
+    if partial:
+        lines.append(f"Частично принятые поставки до сегодняшнего дня: {sum(r['waiting'] for r in partial)} товаров ожидают приёмки по {len(partial)} проверенным поставкам. Только проверенная выборка.")
+    if result['redispatch'] and (not report or report.get('limited') or report.get('checked',0)<report.get('candidates',0) or report.get('unlinked') or report.get('undated') or any(r['outside'] or r['unknown'] for r in rows)):
+        lines.append('Список повторных отгрузок WB требует сверки по поставкам.')
+
+    for field,label in (
+        ('pvz_denied','Заказы, которые нельзя сдать в ПВЗ'),
+        ('age_warning',f'Заказы в ожидании, созданные {AGE_WARNING_HOURS} ч назад или раньше'),
+        ('pvz_unknown','Заказы, для которых неизвестно, можно ли сдать их в ПВЗ'),
+        ('time_unknown','Заказы, для которых нельзя оценить время ожидания')):
+        if result[field]:
+            lines.append(f"{label}: {result[field]}.")
+    return lines
+
+def assessment_message(result):
+    lines=assessment_lines(result)
+    lines.append('Один заказ может попасть в несколько строк. Эти числа не подтверждают штраф.')
+    return '\n'.join(lines)
+
+
 def update_failure_message(error):
     if error=='token_or_scope':
         return 'WB не разрешил чтение данных FBS (401/403). Проверьте подключение выбранного магазина и право «Маркетплейс» у ключа WB. После исправления мониторинг повторит запрос автоматически.'
@@ -299,17 +339,14 @@ async def tick():
             if error=='rate_limit':cfg['last_attempt']=time.time()  # full five-minute store cooldown after response
             message=update_failure_message(error)
         else:
+            if (result.get('supply_report') or {}).get('rate_limited'):cfg['last_attempt']=time.time()
             partial_error=result.get('redispatch_error')
             cfg.update(status='partial' if partial_error else 'ok',snapshot=result,snapshot_binding=fingerprint(encrypted))
             if partial_error:
                 cfg.update(failure_reason=partial_error['reason'],failure_stage=partial_error['stage'])
-            reshipment='не проверена' if result['redispatch'] is None else str(result['redispatch'])
-            message=(f"Повторная отгрузка: {reshipment}; без допуска ПВЗ: {result['pvz_denied']}; "
-                     f"не принято WB: {result['awaiting_acceptance']}; возраст ≥ {AGE_WARNING_HOURS} ч: {result['age_warning']}. "
-                     f"Неизвестны статус/допуск/время: {result['status_unknown']}/{result['pvz_unknown']}/{result['time_unknown']}. "
-                     "Это сигналы для проверки, не доказательство штрафа. Неизвестные данные не считаются нормой.")
+            message=assessment_message(result)
         set_setting(db,key(store_id),cfg)
-        if error or result.get('coverage_partial') or any(result[k] for k in ('redispatch','pvz_denied','awaiting_acceptance','age_warning','pvz_unknown','time_unknown','status_unknown')):
+        if error or assessment_lines(result):
             # In-app only: external Telegram selects only severity error.
             # Notification visibility is user-scoped, not store-scoped, in this app.
             report_incident(db,NOTICE,'Контроль FBS',message,'warning',store_id,user_id)

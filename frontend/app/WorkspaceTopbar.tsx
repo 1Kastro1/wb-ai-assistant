@@ -29,7 +29,7 @@ export function NotificationPreview({data={},stores=[],error='',onOpen,onClose,i
    const date=new Date(item.created_at);
    return <article key={item.id} className={'notification-preview-item'+(!item.read?' is-unread':'')}>
     <span className={'notification-preview-icon '+(item.severity==='error'?'critical':'attention')} aria-hidden="true"><AppIcon name="Уведомления"/></span>
-    <div><h3>{item.title}{!item.read&&<span className="notification-unread-dot" aria-label="Непрочитанное"/>}</h3><p>{item.message}</p><small>{store?.name||(item.store_id?'Магазин':'Сервер ассистента')}{Number.isNaN(date.getTime())?'':' · '+date.toLocaleString('ru-RU')}</small></div>
+    <div><h3>{item.title}{!item.read&&<span className="notification-unread-dot" aria-label="Непрочитанное"/>}</h3><p className={['incident:fbs_monitor','resolved:fbs_monitor'].includes(item.kind)?'fbs-notice-text':undefined}>{item.message}</p><small>{store?.name||(item.store_id?'Магазин':'Сервер ассистента')}{Number.isNaN(date.getTime())?'':' · '+date.toLocaleString('ru-RU')}</small></div>
    </article>;
   })}</div>:!error&&<p className="notification-preview-empty">{loaded?'Нет активных проблем.':'Загружаем уведомления…'}</p>}
   <button type="button" className="notification-preview-all" onClick={onOpen}>Все уведомления <span aria-hidden="true">→</span></button>

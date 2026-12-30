@@ -92,6 +92,31 @@ def test_automatic_candidates_not_queued_and_exact_id_financial_readback(client,
     assert state['candidates']==[] and state['items'][0]['financial']['amount']=='100.00'
     assert state['items'][0]['status']=='queued' and state['items'][0]['id']==item['id']
 
+def test_journal_snapshot_observations_do_not_imply_complete_totals_or_appeal(client,monkeypatch):
+    setup()
+    period={'dateFrom':'2026-03-01T00:00:00Z','dateTo':'2026-03-30T00:00:00Z'}
+    row={'nm_id':'101','measurement_id':'201','amount':'768.00','reversal':'0.00','financial_status':'none',
+         'charged_at':'2026-03-10T00:00:00Z','warehouse_match':'missing'}
+    duplicate={**row,'measurement_id':'202'}
+    ambiguous={**row,'measurement_id':'203','reversal':None}
+    earlier={**row,'measurement_id':'204','charged_at':'2026-01-15T00:00:00Z'}
+    monitor={'status':'pending_pages','snapshot':{'window':period,'checked_at':period['dateTo'],'penalties':[row,duplicate,duplicate,ambiguous,earlier]}}
+    monkeypatch.setattr(j.dimension_monitor,'public_state',lambda db,store:monitor)
+    result=client.get(PATH)
+    assert result.status_code==200
+    state=result.json(); totals=state['analytics']['dimensions']
+    assert totals['included']==1 and totals['excluded']==4
+    assert totals['exclusion_reasons']=={'duplicate_or_conflict':2,'unverified_amount':1,'outside_charge_window':1}
+    assert totals['observed']=={'charged':'768.00','reversed':'0.00','remaining':'768.00'}
+    assert totals['charged'] is totals['remaining'] is totals['reversed'] is None
+    assert totals['period']==period and totals['checked_at']==period['dateTo']
+    assert not state['items'] and len(state['candidates'])==1 and state['candidates'][0]['status']=='needs_evidence'
+    assert state['analytics']['fbs'] is None
+    monitor['snapshot']['penalties']=[ambiguous]
+    totals=client.get(PATH).json()['analytics']['dimensions']
+    assert totals['observed'] is None and totals['charged'] is None
+
+
 def test_old_connection_archive_no_cross_dedup_or_financial_link(client,monkeypatch):
     setup();old=enqueue(client).json();assert old['archived'] is False and 'credential_binding' not in old
     row={'nm_id':'100001','measurement_id':'900001','charged_at':'2026-12-10T00:00:00.123456+00:00','amount':'100.00','reversal':'100.00','financial_status':'full'}

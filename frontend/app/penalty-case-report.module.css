@@ -2,3 +2,5 @@
 .head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .head>div{flex:1 1 270px;min-width:0}.head h3,.section h4{margin:0;font-size:inherit;font-weight:650}.head p,.note{margin:5px 0 0;font-size:.86em;opacity:.85;line-height:1.45}
 .section{display:grid;gap:8px;min-width:0;padding:10px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px 16px;margin:0}.grid>div{min-width:0}.grid dt{font-size:.82em;opacity:.78;line-height:1.35}.grid dd{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45;font-weight:500}.wide{grid-column:1/-1}
+
+.message{box-sizing:border-box;width:100%;min-width:0;resize:vertical;font:inherit;line-height:1.55}.help{font-size:.9em}.help p{margin:0 0 .5em;line-height:1.45}
