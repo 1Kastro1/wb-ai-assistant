@@ -51,6 +51,13 @@ def admissible(db, publication, review, state, schedule):
         _scope(db, review, schedule, receipt['actor_id'], receipt['store_id'])
         draft = db.get(Draft, state['draft_id'])
         store = db.get(StoreProfile, review.wb_account_id)
+        if 'corrected_revision' in receipt:
+            action = db.get(Action, publication.action_id)
+            audit = db.get(Audit, receipt['audit_id'])
+            if (not draft or draft.revision != receipt['corrected_revision']
+                    or not action or receipt['old_action'] != live_canary.fingerprint([action.payload, action.result, action.status])
+                    or not audit or receipt['old_audit'] != live_canary.fingerprint([audit.timestamp, audit.host, audit.status, audit.provider, audit.operation])):
+                return False
         return bool(draft and draft.review_id == review.id and store
             and receipt['publication_id'] == publication.id
             and receipt['closed_at'] == setting(db, RETIREMENT, {}).get('closed_at')
@@ -64,17 +71,17 @@ def admissible(db, publication, review, state, schedule):
         return False
 
 
-def _candidate(db, publication_id, actor_id, store_id, *, lock=False):
+def _candidate(db, publication_id, actor_id, store_id, *, lock=False, corrected_revision=None):
     if not all(isinstance(value, str) and value.strip() for value in (publication_id, actor_id, store_id)):
         raise ValueError(DENIED)
     try:
-        return _load_candidate(db, publication_id, actor_id, store_id, lock=lock)
+        return _load_candidate(db, publication_id, actor_id, store_id, lock=lock, corrected_revision=corrected_revision)
     except (AttributeError, KeyError, TypeError, IndexError, OverflowError):
         # Older JSON may predate the attempt schema. Never infer missing proof.
         raise ValueError(DENIED) from None
 
 
-def _load_candidate(db, publication_id, actor_id, store_id, *, lock):
+def _load_candidate(db, publication_id, actor_id, store_id, *, lock, corrected_revision=None):
     def get(model, pk):
         return db.get(model, pk, with_for_update=lock, populate_existing=True)
 
@@ -128,10 +135,27 @@ def _load_candidate(db, publication_id, actor_id, store_id, *, lock):
     draft = get(Draft, original.get('draft_id'))
     if (not draft or draft.review_id != review.id or item.get('kind') != 'review'
             or item.get('rating') != review.rating or not draft.text.strip()
-            or any(item.get(k) != v or original.get(k) != v for k, v in
-                   {'review_id': review.id, 'draft_id': draft.id, 'revision': draft.revision,
-                    'text': draft.text}.items())):
+            or any(item.get(k) != original.get(k) for k in ('review_id', 'draft_id', 'revision', 'text'))
+            or type(original.get('revision')) is not int or original['revision'] < 1
+            or not isinstance(original.get('text'), str) or not original['text'].strip()):
         raise ValueError(DENIED)
+    if corrected_revision is None:
+        if original['revision'] != draft.revision or original['text'] != draft.text:
+            raise ValueError(DENIED)
+    else:
+        # Only an explicit, newer WB revision that has passed the ordinary
+        # quality pipeline; the old Action and attempt are still compared
+        # byte for byte, and remain archived when the new Action is created.
+        from .review_context import context_current
+        quality = draft.quality or {}
+        verdict = quality.get('owner_rules') or {}
+        if (review.marketplace != 'wb' or type(corrected_revision) is not int
+                or draft.revision != corrected_revision or corrected_revision <= original['revision']
+                or quality.get('passed') is not True or verdict.get('passed') is not True
+                or verdict.get('checked') is not True
+                or not context_current(review, draft.text, verdict)
+                or not (live_canary.utc(original['updated_at']) < live_canary.utc(verdict.get('checked_at')) <= live_canary.utc(now()))):
+            raise ValueError(DENIED)
     # Legacy network audit has no action ID. Require both the attempt-specific
     # guard exception and exactly one corroborating local block in its interval.
     closed = setting(db, RETIREMENT, {}).get('closed_at')
@@ -146,14 +170,18 @@ def _load_candidate(db, publication_id, actor_id, store_id, *, lock):
         raise ValueError(DENIED)
     proof = dict(attempt=original, publication_id=pub.id, scheduled_job_id=pub.scheduled_job_id,
                  store_id=store.id, actor_id=actor_id, audit_id=audit[0].id, closed_at=closed,
-                 binding=_binding(pub, review, draft, schedule), previous=previous)
+                 binding=_binding(pub, review, draft, schedule), previous=previous,
+                 **({'corrected_revision': corrected_revision,
+                     'old_action': live_canary.fingerprint([action.payload, action.result, action.status]),
+                     'old_audit': live_canary.fingerprint([audit[0].timestamp, audit[0].host, audit[0].status, audit[0].provider, audit[0].operation])}
+                    if corrected_revision is not None else {}))
     return proof, pub, review, draft, schedule, store
 
 
-async def reconcile_blocked(publication_id, *, actor_id, store_id):
+async def reconcile_blocked(publication_id, *, actor_id, store_id, corrected_revision=None):
     """One explicit ID, no marketplace writes. Revalidate under locks after I/O."""
     with Session() as db:
-        proof, _, review, _, schedule, _ = _candidate(db, publication_id, actor_id, store_id)
+        proof, _, review, _, schedule, _ = _candidate(db, publication_id, actor_id, store_id, corrected_revision=corrected_revision)
         db.commit()
         try:
             await asyncio.wait_for(live_canary.remote_preflight(db, review,
@@ -164,7 +192,7 @@ async def reconcile_blocked(publication_id, *, actor_id, store_id):
     with Session() as db:
         if db.get_bind().dialect.name == 'sqlite':
             db.execute(text('BEGIN IMMEDIATE'))
-        current, pub, review, draft, schedule, store = _candidate(db, publication_id, actor_id, store_id, lock=True)
+        current, pub, review, draft, schedule, store = _candidate(db, publication_id, actor_id, store_id, lock=True, corrected_revision=corrected_revision)
         if current != proof:
             raise ValueError(STALE)
         receipt = 'blocked-publication-readback:' + str(uuid4())
