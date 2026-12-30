@@ -25,9 +25,13 @@ class ComplaintIntent:
     local_operation_key: str
 
 
-def prepare_intent(review, draft):
+def prepare_intent(review, draft, *, db=None):
     """Build a local intent only; this is not a WB request schema."""
     from .complaint_automation import proof, stale
+    if db is not None:
+        from .complaint_observations import is_reported
+        if is_reported(db, review):
+            raise ValueError('Жалоба уже подана в WB. Повторная подача не требуется.')
     from .complaint_agent import proposal, POLICY_VERSION as AI_POLICY
     from .complaint_automation import candidate, POLICY_VERSION as RULE_POLICY
     if (review.marketplace != 'wb' or not review.wb_account_id or not review.wb_review_id

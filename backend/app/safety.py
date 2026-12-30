@@ -173,6 +173,9 @@ def rule_reply(review, product, revision=0, facts=None):
     specific = specific_review_case(review, product)
     if specific:
         return specific['answer']
+    from .wrong_delivery_observation import reply as wrong_delivery_reply
+    if result := wrong_delivery_reply(review, analysis):
+        return result
     if review_intent(message) == 'WRONG_ITEM' and len(analysis['complaints']) <= 1:
         return 'Здравствуйте! Приносим искренние извинения за то, что вам пришёл не тот товар. Понимаем ваше разочарование: вы ожидали получить именно выбранный товар. Спасибо, что сообщили нам об этой ситуации.'
     if review.risk == 'HIGH':
@@ -241,6 +244,10 @@ def safe_fallback_reply(review, product, revision=0, facts=None):
         approved=current_guidance(review,product,facts)
         if approved:return approved[revision % len(approved)]
         return 'Здравствуйте! Спасибо за отзыв. Нам жаль, что качество товара Вас не устроило. ' + CLARIFICATION
+    from .review_context import buyer_message
+    from .wrong_delivery_observation import reply as wrong_delivery_reply
+    if result := wrong_delivery_reply(review, analyze_customer_message(buyer_message(review), review.rating)):
+        return result
     from .partition_review_concern import fallback as partition_fallback
     if detailed:=partition_fallback(review):return detailed
     guidance = product_usage_reply(review, product, facts if facts is not None else (getattr(product, 'facts', None) or []), revision)

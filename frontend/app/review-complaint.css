@@ -73,7 +73,7 @@
 .complaint-stars {display:inline-flex;gap:2px;white-space:nowrap;line-height:1.3;font-size:17px;color:#c1c1cf}
 .complaint-stars .filled {color:#eb8450}
 .complaint-status {display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere;padding:4px 8px;border-radius:7px;background:#eef0f5;color:#525c71;font-size:11px;font-weight:600}
-.complaint-status.pending {background:#fff1dc;color:#78501b}
+.complaint-status.pending,.complaint-status.wb_reported {background:#fff1dc;color:#78501b}
 .complaint-status.approved {background:#e6f4eb;color:#216239}
 .complaint-status.rejected {background:#fce8e9;color:#9c2a38}
 .complaint-state {min-height:160px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:9px;padding:24px;text-align:center;border:1px solid #e7e6ee;border-radius:14px;background:#fff;color:#70778a;font-size:13px;overflow-wrap:anywhere}
@@ -257,7 +257,7 @@ html[data-motion=off] .shell dialog.complaint-drawer[open] {animation:none!impor
   & .complaint-stars {color:var(--theme-muted)}
   & .complaint-stars .filled {color:var(--theme-warn)}
   & :is(.complaint-status,.complaint-origin) {color:var(--theme-muted);background:var(--theme-soft);border-radius:999px;font-size:12px}
-  & :is(.complaint-status.pending,.complaint-origin.stale) {background:var(--theme-warn-bg);color:var(--theme-warn)}
+  & :is(.complaint-status.pending,.complaint-status.wb_reported,.complaint-origin.stale) {background:var(--theme-warn-bg);color:var(--theme-warn)}
   & .complaint-status.approved {background:var(--theme-ok-bg);color:var(--theme-ok)}
   & .complaint-status.rejected {background:var(--complaint-error-paper);color:var(--complaint-error-ink)}
   & .complaint-state {min-height:144px;color:var(--theme-muted)}
@@ -307,3 +307,6 @@ html[data-motion=off] .shell dialog.complaint-drawer[open] {animation:none!impor
   .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .reviews-workspace :is(.review-complaints-list,dialog.complaint-drawer,.review-complaint) :is(.complaint-filter-trigger,.complaint-refresh,.complaint-ai-action,.complaint-close,.review-complaint-actions button,.review-complaint>summary,.complaint-review-extra>summary,.review-complaints-filters button,.complaints-draft-tab) {min-height:44px}
   .shell.experience-shell.workspace-design[data-layout=studio][data-glass-theme] .reviews-workspace :is(.review-complaints-list,dialog.complaint-drawer,.review-complaint) :is(input[type=search],textarea,select) {font-size:16px}
 }
+
+.complaint-hidden-action {margin-top:14px}
+.complaint-hidden-action p {font-size:12px;line-height:1.55;margin:6px 0}

@@ -83,6 +83,15 @@ def reserve_fresh_text_check(db, statement, baseline, current, due_at, account_i
         peer.cancel_requested == False, peer.status != 'cancelled')
     if account_ids is not None:
         history = history.where(peer.result['account_id'].as_string().in_(account_ids))
+    # Time-based cooldown alone allows every fresh turn to be borrowed again
+    # when I/O and other slices between decisions take more than one minute.
+    # After a loan, this exact fresh batch must run before lending again.
+    borrowed = None
+    if baseline.kind == 'drafts':
+        last_fresh_turn = state.get('last_served_at') or baseline.created_at
+        borrowed = history.where(peer_served > last_fresh_turn)
+        if db.scalar(borrowed.limit(1)):
+            return None
     # The normal dispatcher records last_served_at when a slice finishes,
     # including a completed job. A long model call cannot consume the next
     # reserved turn immediately; all ordinary lanes retain that interval.
@@ -121,7 +130,8 @@ def reserve_fresh_text_check(db, statement, baseline, current, due_at, account_i
     # proof falls back to ordinary rotation, never loses its existing job.
     rank = case((continuing,0),(func.coalesce(served,'')=='',1),else_=2)
     return db.scalar(candidates.where(recent_review_target(Job,current,due_at,fresh_text_proof=True),
-        ~recently_served.correlate(None).exists(),~direct_waiting.correlate(None).exists())
+        ~recently_served.correlate(None).exists(),~direct_waiting.correlate(None).exists(),
+            *([~borrowed.correlate(None).exists()] if borrowed is not None else []))
         .order_by(case((newest==prefer_newest,0),else_=1),rank,
             case((continuing,served),else_='').desc(),
             case((newest & (rank==1),Job.created_at),else_='').desc(),

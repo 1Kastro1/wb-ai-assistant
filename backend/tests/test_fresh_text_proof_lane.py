@@ -231,6 +231,13 @@ def assert_dense_fresh_completion(db, *, unrelated=0):
                 selected=queue_policy.next_job(db,account_ids=[store]); cost.append((time.monotonic()-start)*1000)
             finally:
                 if unrelated and i==0:event.remove(connection,'after_cursor_execute',capture)
+            # A fresh batch which has not received a turn since the last
+            # targeted slice now consumes its own turn first. Do not model
+            # this as a completed proof or change cohort alternation.
+            if selected.id == gen.id:
+                gen.result={**gen.result,'last_served_at':now[0].isoformat()}
+                db.flush()
+                selected=queue_policy.next_job(db,account_ids=[store])
             assert selected.id==expected[0].id, i
             if unrelated and i==0:
                 # Record only aggregate plan metrics, not query payloads or
@@ -264,7 +271,12 @@ def assert_dense_fresh_completion(db, *, unrelated=0):
         assert youngest[0].status==oldest[0].status=='completed'
         # Completed service history still alternates; the next fresh review
         # does not have to wait behind those 572 other first-pass jobs.
-        assert queue_policy.next_job(db,account_ids=[store]).id==cohort[-1][0].id
+        selected=queue_policy.next_job(db,account_ids=[store])
+        if selected.id==gen.id:
+            gen.result={**gen.result,'last_served_at':now[0].isoformat()}
+            db.flush()
+            selected=queue_policy.next_job(db,account_ids=[store])
+        assert selected.id==cohort[-1][0].id
     assert all(j.attempts==0 and j.status=='queued' for j,_,_ in cohort if j.id not in chosen)
     if unrelated:
         from statistics import median
@@ -298,6 +310,10 @@ def assert_progress_preference_guards(db):
     progress(malformed[2],1,'not-a-number')
     progress(ongoing[2],1,current.timestamp()+86400)
     pending(older[2]);pending(newest[2]);db.flush()
+    # Give the fresh job its own intervening slice after the prior proof
+    # receipts; this test isolates proof ranking, not generation fairness.
+    gen.result={**gen.result,'last_served_at':(current-timedelta(seconds=90)).isoformat()}
+    db.flush()
     # All historical scopes aside, a progressing valid proof wins against
     # unstarted freshest when the older cohort has no due candidate.
     older[0].result={**older[0].result,'retry_at':current.timestamp()+3600}
@@ -330,6 +346,7 @@ def assert_progress_preference_guards(db):
     # The old-receipt job is due and must receive the opposite cohort slot
     # based on last service, rather than its deceptively fresh job timestamp.
     older[0].result={**older[0].result,'retry_at':0}
+    gen.result={**gen.result,'last_served_at':(current-timedelta(seconds=90)).isoformat()}
     db.flush();assert queue_policy.next_job(db,account_ids=[store]).id==older[0].id
     assert queue_policy.newest_at_service(((current-timedelta(hours=23,minutes=59)).isoformat(),
         current.isoformat(),(current-timedelta(hours=23,minutes=59)).isoformat(),''))
@@ -345,7 +362,7 @@ def test_progress_preference_guards():
 
 def assert_service_time_rollover(db):
     current,store,_,(unused,review,draft),target=populate(db,prefix='rollover-',count=0)
-    unused.status='completed';saturated(db,current,store)
+    unused.status='completed';gen,_=saturated(db,current,store)
     previous=target('previous-completed',receipt_days=1.0007,created_days=1.0007,
         job_minutes=1441,job_fields={'status':'completed','attempts':5})
     previous[0].result={**previous[0].result,'last_served_at':(current-timedelta(minutes=2)).isoformat()}
@@ -355,9 +372,11 @@ def assert_service_time_rollover(db):
     newest=target('real-newest',receipt_days=0.01,created_days=0.01,job_minutes=8)
     future=target('future-buyer-date',receipt_days=-1,created_days=-1,job_minutes=6)
     for item in (older,newest,future):pending(item[2])
+    gen.result={**gen.result,'last_served_at':(current-timedelta(seconds=90)).isoformat()}
     db.flush();assert queue_policy.next_job(db,account_ids=[store]).id==older[0].id
     older[0].status='completed';older[0].result={**older[0].result,
         'last_served_at':(current-timedelta(seconds=61)).isoformat()}
+    gen.result={**gen.result,'last_served_at':(current-timedelta(seconds=60)).isoformat()}
     db.flush();assert queue_policy.next_job(db,account_ids=[store]).id==newest[0].id
     # A missing receipt is not a reason to ignore a valid immutable creation
     # date, and conversely an invalid creation date leaves a valid receipt.
@@ -376,3 +395,48 @@ def assert_service_time_rollover(db):
 
 def test_service_time_rollover():
     with Session() as db:assert_service_time_rollover(db)
+
+
+def test_slow_intervening_io_cannot_borrow_every_fresh_generation_turn():
+    from sqlalchemy import select
+    with Session() as db:
+        current,store,_,(proof,review,draft),target=populate(db,prefix='slow-io-loan-',count=0)
+        pending(draft)
+        fresh,_=saturated(db,current,store)
+        statement=select(Job).where(Job.status=='queued')
+        assert queue_policy.reserve_fresh_text_check(db,statement,fresh,current,current.timestamp(),[store]).id==proof.id
+        # One proof has completed a slice; the next scheduling decision is
+        # delayed by ongoing marketplace I/O beyond the wall-clock cooldown.
+        proof.result={**proof.result,'last_served_at':current.isoformat()}
+        db.flush()
+        later=current+timedelta(seconds=90)
+        assert queue_policy.reserve_fresh_text_check(db,statement,fresh,later,later.timestamp(),[store]) is None
+        # Fresh batch is actually served; prove the lending lane resumes.
+        fresh.result={**fresh.result,'last_served_at':later.isoformat()}
+        db.flush()
+        assert queue_policy.reserve_fresh_text_check(db,statement,fresh,later,later.timestamp(),[store]).id==proof.id
+
+
+def test_dispatch_runs_waiting_fresh_batch_despite_slow_nonmodel_interval():
+    from datetime import datetime
+    from unittest.mock import patch
+    from types import SimpleNamespace
+    with Session() as db:
+        current,store,_,(proof,review,draft),target=populate(db,prefix='slow-io-dispatch-',count=0)
+        pending(draft)
+        fresh,minion=saturated(db,current,store)
+        minion.status='completed'
+        now=[current]
+        class Frozen(datetime):
+            @classmethod
+            def now(cls,tz=None):return now[0]
+        with patch.object(queue_policy,'datetime',Frozen),patch.object(queue_policy,'time',SimpleNamespace(time=lambda:now[0].timestamp())):
+            assert queue_policy.next_job(db,account_ids=[store]).id==proof.id
+            proof.result={**proof.result,'last_served_at':now[0].isoformat()}
+            db.flush()
+            now[0]+=timedelta(seconds=90)
+            assert queue_policy.next_job(db,account_ids=[store]).id==fresh.id
+            fresh.result={**fresh.result,'last_served_at':now[0].isoformat()}
+            db.flush()
+            now[0]+=timedelta(seconds=90)
+            assert queue_policy.next_job(db,account_ids=[store]).id==proof.id
