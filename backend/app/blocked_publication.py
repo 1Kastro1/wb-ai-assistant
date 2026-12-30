@@ -6,7 +6,7 @@ from uuid import uuid4
 from sqlalchemy import select, text
 
 from . import live_canary, scheduled_publication as queue
-from .db import (Account, Action, Audit, Draft, Publication, Review, Session, Setting,
+from .db import (Account, Action, Audit, Draft, Publication, Product, Review, Session, Setting,
                  StoreProfile, User, now, setting, set_setting)
 from .pending_canary import RETIREMENT
 from .publication_reconciliation import account_identity, key
@@ -42,6 +42,29 @@ def _binding(publication, review, draft, schedule):
         draft.id, draft.revision, draft.text, draft.quality])
 
 
+def _ozon_corrected_proof(db, review, draft, original, action):
+    """Require independent, current evidence even if ordinary automation is off."""
+    from .review_autonomy import evidence_key, independent_clear
+    from .review_context import context_current
+    from .services import matching_owner_rules, review_verified_facts
+    quality = draft.quality or {}
+    verdict = quality.get('owner_rules') or {}
+    product = db.get(Product, review.product_id)
+    if (not product or not action or draft.text == original.get('text')
+            or any('comment_id' in item for item in (action.result or {}).get('items', []))
+            or quality.get('passed') is not True or verdict.get('checked') is not True
+            or verdict.get('passed') is not True or verdict.get('technical_error')
+            or verdict.get('issues') or verdict.get('violations')
+            or not context_current(review, draft.text, verdict)
+            or not (live_canary.utc(original['updated_at']) < live_canary.utc(verdict.get('checked_at')) <= live_canary.utc(now()))):
+        return False
+    rules = matching_owner_rules(db, product)
+    facts = review_verified_facts(db, review, product, rules)
+    expected = evidence_key(review, product, rules, facts, draft.text)
+    return (quality.get('delivery_evidence_key') == expected
+            and independent_clear(quality.get('independent_review'), expected))
+
+
 def admissible(db, publication, review, state, schedule):
     """Only the scheduler may use a fresh, exact receipt. Generic retry stays off."""
     if not schedule or publication.confirmed_at or state.get('retryable') is not False:
@@ -57,6 +80,8 @@ def admissible(db, publication, review, state, schedule):
             if (not draft or draft.revision != receipt['corrected_revision']
                     or not action or receipt['old_action'] != live_canary.fingerprint([action.payload, action.result, action.status])
                     or not audit or receipt['old_audit'] != live_canary.fingerprint([audit.timestamp, audit.host, audit.status, audit.provider, audit.operation])):
+                return False
+            if review.marketplace == 'ozon' and not _ozon_corrected_proof(db, review, draft, state, action):
                 return False
         return bool(draft and draft.review_id == review.id and store
             and receipt['publication_id'] == publication.id
@@ -143,18 +168,20 @@ def _load_candidate(db, publication_id, actor_id, store_id, *, lock, corrected_r
         if original['revision'] != draft.revision or original['text'] != draft.text:
             raise ValueError(DENIED)
     else:
-        # Only an explicit, newer WB revision that has passed the ordinary
+        # Only an explicit, newer revision that has passed the ordinary
         # quality pipeline; the old Action and attempt are still compared
         # byte for byte, and remain archived when the new Action is created.
         from .review_context import context_current
         quality = draft.quality or {}
         verdict = quality.get('owner_rules') or {}
-        if (review.marketplace != 'wb' or type(corrected_revision) is not int
+        if (review.marketplace not in ('wb', 'ozon') or type(corrected_revision) is not int
                 or draft.revision != corrected_revision or corrected_revision <= original['revision']
                 or quality.get('passed') is not True or verdict.get('passed') is not True
                 or verdict.get('checked') is not True
                 or not context_current(review, draft.text, verdict)
                 or not (live_canary.utc(original['updated_at']) < live_canary.utc(verdict.get('checked_at')) <= live_canary.utc(now()))):
+            raise ValueError(DENIED)
+        if review.marketplace == 'ozon' and not _ozon_corrected_proof(db, review, draft, original, action):
             raise ValueError(DENIED)
     # Legacy network audit has no action ID. Require both the attempt-specific
     # guard exception and exactly one corroborating local block in its interval.
