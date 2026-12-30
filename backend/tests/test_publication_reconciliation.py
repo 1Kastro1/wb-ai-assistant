@@ -102,11 +102,15 @@ def reserve(provider='ozon', status='uncertain', store_id='store', text='Здр�
 @pytest.mark.parametrize('remote,state', [('published', 'published'), ('answer_pending', 'answer_pending'),
     ('absent', 'uncertain'), ('unknown', 'uncertain'), ('rejected', 'rejected'), ('mismatch', 'mismatch')])
 def test_reconciliation_never_regenerates_or_reposts_and_keeps_edited_draft(monkeypatch, remote, state):
-    jid = reserve()
+    jid = reserve(status='in_flight')
+    with Session() as db:
+        recovery.record_outcome(db, db.get(Publication,'store'), db.get(Review,'store'),
+                                {'state':'accepted','comment_id':'receipt'})
+        db.commit()
     async def evidence(db, review, snapshot):
         assert snapshot['text'] == 'Здравствуйте! Спасибо за отзыв.'
         assert snapshot['revision'] == 7 and snapshot['external_id'] == '12345'
-        return {'state': remote}
+        return {'state': remote, 'comment_id':'receipt', 'text':snapshot['text']}
     monkeypatch.setattr(recovery, 'remote_evidence', evidence)
     publish = AsyncMock(); monkeypatch.setattr(integrations.ozon, 'publish', publish)
     with Session() as db:
@@ -282,3 +286,59 @@ def test_many_uncertain_attempts_coalesce_into_one_store_reader_and_back_off(mon
         assert db.get(Job, jid).status == 'queued'
         assert db.get(Job, jid).result['retry_at'] > time.time()
         assert all(p.status == 'uncertain' for p in db.scalars(select(Publication)))
+
+
+@pytest.mark.parametrize('remote,observed,expected', [
+    ('published','receipt','published'), ('answer_pending','receipt','answer_pending'),
+    ('rejected','receipt','rejected'), ('published','another','mismatch'),
+    ('published','','uncertain'), ('answer_pending','','uncertain'),
+])
+def test_ordinary_ozon_receipt_survives_every_readback(remote, observed, expected):
+    reserve(status='in_flight', text='saved')
+    with Session() as db:
+        pub, review = db.get(Publication,'store'), db.get(Review,'store')
+        assert recovery.record_outcome(db,pub,review,{'state':'accepted','comment_id':'receipt'}) == 'answer_pending'
+        assert recovery.record_outcome(db,pub,review,{'state':remote,'comment_id':observed,'text':'saved'}) == expected
+        assert setting(db,recovery.key(pub))['comment_id'] == 'receipt'
+        assert bool(pub.confirmed_at) == review.is_answered == (expected == 'published')
+        assert not recovery.can_retry(db,pub,review)
+
+
+def test_ordinary_ozon_accepted_receipt_never_makes_a_rejected_read_retryable():
+    reserve(status='in_flight')
+    with Session() as db:
+        pub, review = db.get(Publication,'store'), db.get(Review,'store')
+        recovery.record_outcome(db,pub,review,{'state':'accepted','comment_id':'receipt'})
+        recovery.record_outcome(db,pub,review,error=PublicationError('test',outcome='rejected',retryable=True))
+        assert setting(db,recovery.key(pub))['comment_id'] == 'receipt'
+        assert pub.status != 'retryable' and not recovery.can_retry(db,pub,review)
+
+
+def test_historical_ozon_without_create_receipt_cannot_adopt_matching_text(monkeypatch):
+    reserve(text='saved')
+    with Session() as db:
+        pub, review = db.get(Publication,'store'), db.get(Review,'store')
+        monkeypatch.setattr(integrations,'store_credentials',lambda *args:(None,'mock'))
+        request = AsyncMock(); monkeypatch.setattr(integrations.guard,'request',request)
+        assert asyncio.run(recovery.remote_evidence(db,review,setting(db,recovery.key(pub)))) == {'state':'unknown'}
+        request.assert_not_awaited()
+        assert recovery.record_outcome(db,pub,review,{'state':'published','comment_id':'untrusted','text':'saved'}) == 'uncertain'
+        assert not setting(db,recovery.key(pub))['comment_id']
+        assert not pub.confirmed_at and not review.is_answered and not recovery.can_retry(db,pub,review)
+
+
+@pytest.mark.parametrize('ids,outcome', [
+    ({'id':'receipt'},'published'), ({'comment_id':'receipt'},'published'),
+    ({'id':'other'},'mismatch'), ({},'mismatch'), ({'id':'receipt','comment_id':'other'},'error'),
+])
+def test_ordinary_ozon_reads_provider_receipt_not_just_matched_text(monkeypatch,ids,outcome):
+    from app.ozon_reviews import seller_reply
+    comment = {'is_owner':True,'text':'saved','review_id':'review','status':'PUBLISHED',**ids}
+    monkeypatch.setattr(integrations.guard,'request',AsyncMock(return_value={'comments':[comment],'has_next':False}))
+    check = seller_reply({},'review',expected_text='saved',comment_id='receipt',include_receipt=True)
+    if outcome == 'error':
+        with pytest.raises(ValueError): asyncio.run(check)
+    else:
+        response = asyncio.run(check)
+        assert response['state'] == outcome
+        assert response.get('comment_id') == ('receipt' if outcome == 'published' else None)

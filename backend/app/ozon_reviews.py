@@ -20,7 +20,15 @@ def _count(value):
 
 
 async def seller_reply(headers, review_id, cancelled=None, *, expected_text=None, comment_id=None,
-                       strict_absence=False, expected_count=None):
+                       strict_absence=False, expected_count=None, include_receipt=False):
+    def receipt(comment):
+        if not include_receipt:
+            return {}
+        ids = [comment[k] for k in ('id', 'comment_id') if k in comment]
+        if not comment_id or not ids or any(value != comment_id for value in ids):
+            raise ValueError('Ozon не подтвердил идентификатор отправленного комментария')
+        return {'comment_id': ids[0]}
+
     offset, seen, pending, rejected, mismatch = 0, set(), None, None, False
     for _ in range(100):
         if cancelled and cancelled():
@@ -88,14 +96,14 @@ async def seller_reply(headers, review_id, cancelled=None, *, expected_text=None
                     unknown = True; continue
                 published.append(comment)
             elif status in ('PENDING', 'MODERATION', 'ON_MODERATION', 'PROCESSING'):
-                pending = pending or {'state':'answer_pending', 'text':text}
+                pending = pending or {'state':'answer_pending', 'text':text, **receipt(comment)}
             elif status in ('REJECTED', 'DECLINED'):
-                rejected = rejected or {'state':'answer_rejected', 'text':text}
+                rejected = rejected or {'state':'answer_rejected', 'text':text, **receipt(comment)}
             else:
                 unknown = True
         if published:
             value = max(published, key=lambda c: str(c.get('published_at') or ''))
-            return {'state':'published', 'text':str(value['text']).strip()}
+            return {'state':'published', 'text':str(value['text']).strip(), **receipt(value)}
         if unknown:
             raise ValueError('Статус комментария продавца Ozon не распознан; нужна сверка')
         if payload.get('has_next') is False or (len(comments) < 100 and not payload.get('has_next')):

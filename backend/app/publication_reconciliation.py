@@ -90,6 +90,10 @@ def schedule_reconciliation(db, publication, review, *, delay=30, resume=False):
         'message': 'Сверяем результат отправки с маркетплейсом'}))
 
 
+def _receipt_id(value):
+    return isinstance(value, str) and bool(value) and value == value.strip()
+
+
 def record_outcome(db, publication, review, result=None, error=None):
     state = dict(setting(db, key(publication), {}) or {})
     if error is not None:
@@ -97,7 +101,8 @@ def record_outcome(db, publication, review, result=None, error=None):
         action=db.get(Action,publication.action_id)
         canary=state.get('live_canary') is True or bool(action and (action.payload or {}).get('live_canary'))
         if canary: state['live_canary']=True
-        retryable = not canary and 'blocked_origin' not in state and isinstance(error, PublicationError) and error.retryable
+        accepted_ozon = review.marketplace == 'ozon' and not canary and bool(state.get('comment_id'))
+        retryable = not accepted_ozon and not canary and 'blocked_origin' not in state and isinstance(error, PublicationError) and error.retryable
         # A safe retry remains subject to a new Action and all current checks.
         status = 'retryable' if retryable and outcome in ('not_sent', 'rejected') else (
             'rejected' if outcome in ('not_sent', 'rejected') else 'uncertain')
@@ -142,6 +147,21 @@ def record_outcome(db, publication, review, result=None, error=None):
                     comment_id=''
                     if status in ('published','answer_pending'):
                         status='uncertain'
+        elif review.marketplace == 'ozon':
+            pinned = state.get('comment_id')
+            if not pinned and raw_status == 'accepted' and publication.status == 'in_flight' and _receipt_id(comment_id):
+                pass  # Only the initial create response can establish a receipt.
+            else:
+                observed_id, comment_id = comment_id, pinned or ''
+                if observed_id and observed_id != pinned:
+                    status = 'mismatch' if pinned else 'uncertain'
+                elif status in ('published', 'answer_pending', 'rejected'):
+                    if not _receipt_id(pinned) or observed_id != pinned:
+                        status = 'uncertain'
+                    elif not isinstance(result.get('text'), str) or not result['text'].strip():
+                        status = 'uncertain'
+                    elif result['text'].strip() != state.get('text', '').strip():
+                        status = 'mismatch'
         state.update(outcome=status, comment_id=comment_id, retryable=False)
     publication.status = status
     if status == 'published':
@@ -216,12 +236,11 @@ async def remote_evidence(db, review, state):
     _, token = store_credentials(db, store.id)
     if store.provider == 'ozon':
         from .ozon_reviews import seller_reply
-        if state.get('live_canary') is True:
-            comment_id=state.get('comment_id')
-            if not isinstance(comment_id,str) or not comment_id or comment_id!=comment_id.strip():
-                return {'state':'unknown'}  # no accepted ID, no exact readback proof
+        if not _receipt_id(state.get('comment_id')):
+            return {'state':'unknown'}  # no accepted ID, no exact readback proof
         evidence = await seller_reply(OzonProvider().headers(store, token), external_id,
-                                      expected_text=expected, comment_id=state.get('comment_id'))
+                                      expected_text=expected, comment_id=state['comment_id'],
+                                      **({} if state.get('live_canary') else {'include_receipt': True}))
         if evidence.get('state') == 'answer_rejected':
             evidence = {**evidence, 'state': 'rejected'}
         return evidence

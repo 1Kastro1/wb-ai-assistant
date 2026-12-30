@@ -2181,7 +2181,13 @@ async def confirm_action(db, action_id, manual_ack=False, actor_id='', *, bulk_a
                     status='no_write_already_present' if isinstance(evidence,dict) and evidence.get('state')=='published' else 'no_write_not_confirmed'
                 else:
                     status = record_outcome(db, job, review, evidence)
-                results.append({'review_id': review.id, 'status': status})
+                item_result = {'review_id': review.id, 'status': status}
+                if not live_canary and review.marketplace == 'ozon' and status == 'answer_pending':
+                    from .publication_reconciliation import key as attempt_key
+                    receipt = (setting(db, attempt_key(job), {}) or {}).get('comment_id')
+                    if receipt:
+                        item_result['comment_id'] = receipt
+                results.append(item_result)
             except ValueError as error:
                 publication_error = error
                 status = record_outcome(db, job, review, error=error)
