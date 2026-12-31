@@ -82,6 +82,9 @@ async def lifespan(app):
             db.add(User(id='owner', username='owner', display_name='Владелец', password_hash=legacy_hash, role='owner', position='Владелец', permissions=['*'], store_ids=['*'], enabled=True, must_change_password=False))
         if not setting(db, 'active_store'):
             set_setting(db, 'active_store', 'owner')
+        if os.environ.get('WB_BACKGROUND_ROLE') != 'worker':
+            from .external_answer_intake import invalidate_startup
+            invalidate_startup(db)
         if os.environ.get('WB_BACKGROUND_ROLE') == 'api':
             recover_inflight_publications(db)
         db.commit()
@@ -292,6 +295,56 @@ def active_store(db, auth):
     if not db.get(StoreProfile, store_id):
         store_id = db.scalar(select(StoreProfile.id).order_by(StoreProfile.created_at).limit(1)) or ''
     return store_id
+
+
+# Feature-gated, quarantine-only external answer workflow. The role requests
+# have a unique per-lease capability, never an owner session or WB token.
+from . import external_answer_intake as external_intake
+
+
+@app.post('/external-answer-intake/activate')
+def external_answer_activate(body: external_intake.ActivationInput, auth: OWNER, db: DB):
+    return external_intake.activate(db,auth['user_id'],body)
+
+
+@app.post('/external-answer-intake/deactivate')
+def external_answer_deactivate(body: external_intake.ActivationInput, auth: OWNER, db: DB):
+    return external_intake.deactivate(db,auth['user_id'],body)
+
+
+@app.post('/external-answer-intake/preview')
+def external_answer_preview(body: external_intake.Selection, auth: OWNER, db: DB):
+    return external_intake.preview(db,active_store(db,auth),body)
+
+
+@app.post('/external-answer-intake/selected')
+def external_answer_selected(body: external_intake.Selected, auth: OWNER, db: DB):
+    return external_intake.create(db, auth['user_id'], active_store(db, auth), body)
+
+
+@app.get('/external-answer-intake/{lease_id}/owner')
+def external_answer_owner(lease_id: str, auth: OWNER, db: DB):
+    return external_intake.inspect(db, auth['user_id'], lease_id)
+
+
+@app.post('/external-answer-intake/{lease_id}/revoke')
+def external_answer_revoke(lease_id: str, auth: OWNER, db: DB):
+    return external_intake.revoke(db, auth['user_id'], lease_id)
+
+
+@app.get('/external-answer-intake/{lease_id}/context/{role}')
+def external_answer_context(lease_id: str, role: Literal['author','reviewer'], request: Request, db: DB):
+    return external_intake.context(db, lease_id, role, request.headers.get('x-reply-lease'))
+
+
+@app.post('/external-answer-intake/{lease_id}/candidate')
+def external_answer_candidate(lease_id: str, body: external_intake.AuthorResult, request: Request, db: DB):
+    return external_intake.submit(db, lease_id, request.headers.get('x-reply-lease'), body)
+
+
+@app.post('/external-answer-intake/{lease_id}/verdict')
+def external_answer_verdict(lease_id: str, body: external_intake.ReviewResult, request: Request, db: DB):
+    return external_intake.check(db, lease_id, request.headers.get('x-reply-lease'), body)
 
 
 class Payload(BaseModel):

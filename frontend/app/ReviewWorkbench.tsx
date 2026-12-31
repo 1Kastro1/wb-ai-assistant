@@ -2,11 +2,13 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {hasCustomerText} from './CustomerReview';
 import AppIcon from './AppIcon';
+import ExternalAnswerIntake from './ExternalAnswerIntake';
+import {externalSelection} from './external-answer-broker.mjs';
 
 type Review=Record<string,any>;
 const name=(review:Review)=>review.product?.name||'Товар без названия';
 
-export default function ReviewWorkbench({kind="reviews",reviews,selected,canManage,loading,hasError,onToggle,renderDetail,controls,footer}:{kind?:"reviews"|"questions";reviews:Review[];selected:string[];canManage:boolean;loading:boolean;hasError:boolean;onToggle:(id:string)=>void;renderDetail:(review:Review)=>ReactNode;controls:ReactNode;footer:ReactNode}){
+export default function ReviewWorkbench({kind="reviews",reviews,selected,canManage,loading,hasError,onToggle,renderDetail,controls,footer,externalOwnerStore}:{kind?:"reviews"|"questions";reviews:Review[];selected:string[];canManage:boolean;loading:boolean;hasError:boolean;onToggle:(id:string)=>void;renderDetail:(review:Review)=>ReactNode;controls:ReactNode;footer:ReactNode;externalOwnerStore?:string}){
   const questions=kind==="questions";
   const [openId,setOpenId]=useState<string|null>(null);
   const [pointerSwap,setPointerSwap]=useState(false);
@@ -16,6 +18,7 @@ export default function ReviewWorkbench({kind="reviews",reviews,selected,canMana
   const focus=useRef<'detail'|'list'|null>(null);
   const lastOpened=useRef<string|null>(null);
   const active=reviews.find(item=>item.id===openId);
+  const pilot=externalOwnerStore&&canManage&&active?externalSelection(active,externalOwnerStore,kind):null;
   useEffect(()=>{
     if(active&&focus.current==='detail'){
       focus.current=null;
@@ -57,6 +60,7 @@ export default function ReviewWorkbench({kind="reviews",reviews,selected,canMana
     </section>
     <section id="review-workbench-detail" className="workbench-detail" aria-labelledby="selected-review-heading" onKeyDown={event=>{if(event.key==='Escape'&&active&&!event.defaultPrevented&&!(event.target as HTMLElement).closest('dialog[open]')){event.preventDefault();event.stopPropagation();close()}}}>
       <header className="workbench-panel-heading"><h2 id="selected-review-heading" tabIndex={-1} ref={heading}>{questions?(active?'Ответ на вопрос':'Карточка вопроса'):(active?'Ответ на отзыв':'Карточка отзыва')}</h2>{active&&<button className="workbench-back" type="button" onClick={close}>{questions?'К списку вопросов':'К списку отзывов'}</button>}</header>
+      {pilot&&<ExternalAnswerIntake key={JSON.stringify(pilot)} selection={pilot}/>}
       {active?<div key={active.id} className="workbench-detail-content" data-pointer-swap={pointerSwap}>{renderDetail(active)}</div>:<div className="workbench-detail-empty"><AppIcon name={questions?'Вопросы':'Отзывы'}/><strong>{questions?'Выберите вопрос':'Выберите отзыв'}</strong><p>Здесь появятся текст покупателя, история и действия с ответом.</p></div>}
     </section>
   </div>;

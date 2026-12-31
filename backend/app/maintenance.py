@@ -45,6 +45,7 @@ def _strip_authentication(connection):
     for table in AUTH_TABLES:
         if _table_exists(connection,table):connection.execute('DELETE FROM '+table)
     connection.execute("DELETE FROM app_settings WHERE key='password_hash'")
+    connection.execute("DELETE FROM app_settings WHERE key='external-answer-intake-v1:activation'")
     # Runtime leases must never block resumed work after restoring a copy.
     if _table_exists(connection, 'generation_claims'):
         connection.execute('DELETE FROM generation_claims')
@@ -185,6 +186,7 @@ def portable_restore(source_path, password):
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('test_mode','true')")
             # Restoring a historical backup is not consent to an experimental route.
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('editorial_action_cards_enabled','false')")
+            target.execute("DELETE FROM app_settings WHERE key='external-answer-intake-v1:activation'")
             # A restored snapshot must never revive a live one-shot approval.
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('live-canary-approval-v1',?)", ('{"status":"restore_blocked"}',))
             # Restored product facts cannot rearm a historical owner-type receipt.
@@ -256,6 +258,7 @@ def restore(name):
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('test_mode','true')")
             # Restoring a historical backup is not consent to an experimental route.
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('editorial_action_cards_enabled','false')")
+            target.execute("DELETE FROM app_settings WHERE key='external-answer-intake-v1:activation'")
             # A restored snapshot must never revive a live one-shot approval.
             target.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('live-canary-approval-v1',?)", ('{"status":"restore_blocked"}',))
             # Restored product facts cannot rearm a historical owner-type receipt.
