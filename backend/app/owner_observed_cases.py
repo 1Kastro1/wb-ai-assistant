@@ -128,6 +128,17 @@ def reply(review, product, facts):
     return None
 
 
+def approved_observation(review, product, facts, body):
+    """Rebuild the whole owner text from the current product, never from a saved assertion."""
+    if (getattr(review, 'manual', False) or not getattr(product, 'id', None)
+            or product.id != getattr(review, 'product_id', None)
+            or product.marketplace != review.marketplace
+            or classify(review, product) not in ('odor','clean','grease','faded')):
+        return False
+    expected = reply(review, product, facts)
+    return bool(expected and body == expected and not issues(review, product, facts, body))
+
+
 def issues(review,product,facts,answer):
     case=classify(review,product)
     if not case:return []

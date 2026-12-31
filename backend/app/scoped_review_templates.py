@@ -34,7 +34,7 @@ def allowed(db, scope, review, product, answer, rules):
     if not isinstance(scope,dict) or not product or review.product_id!=product.id or not 1<=review.rating<=3:return False
     try:actual,facts=current_scope(db,product,review.marketplace)
     except ValueError:return False
-    return actual==scope and grounded_candidate(answer,product,facts,review=review,rules=rules)
+    return actual==scope and grounded_candidate(answer,product,facts,review=review,rules=rules,exact_scope=True)
 
 
 def validate_creation(db, scope, answer, brand, category, complaint):
@@ -49,7 +49,7 @@ def validate_creation(db, scope, answer, brand, category, complaint):
     for phrase in complaint.splitlines():
         r=SimpleNamespace(product_id=p.id,marketplace=scope['marketplace'],rating=1,text=phrase,sections={},risk='NORMAL',manual=False,safety_critical=False)
         if not complete_trigger_matches(r,phrase,product=p):raise ValueError('Описание жалобы неоднозначно или не является полной подтверждённой фразой.')
-        if not grounded_candidate(answer,p,facts,review=r,rules=rules):raise ValueError('Ответ содержит формулировку или действие без подтверждения текущей жалобой либо сведениями именно этого товара.')
+        if not grounded_candidate(answer,p,facts,review=r,rules=rules,exact_scope=True):raise ValueError('Ответ содержит формулировку или действие без подтверждения текущей жалобой либо сведениями именно этого товара.')
 
 
 def requires_scope(answer):

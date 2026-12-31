@@ -193,7 +193,7 @@ def _fact_label(value):
     return None
 
 
-def grounded_candidate(answer, product, facts, *, shared=False, review=None, rules=()):
+def grounded_candidate(answer, product, facts, *, shared=False, review=None, rules=(), exact_scope=False):
     from .owner_reply_policy import anonymous_opening,constraints
     if same_name_generic(answer,rules,review):return True
     if shared and not exact_product_identity(product):return False
@@ -201,6 +201,10 @@ def grounded_candidate(answer, product, facts, *, shared=False, review=None, rul
     if not shared and review is not None and shortage_approved_answer(review,product,answer):return True
     signature=constraints(rules)['signature']
     body=answer.removesuffix('\n'+signature) if signature else answer
+    if exact_scope and not shared and review is not None:
+        from .owner_observed_cases import approved_observation
+        if approved_observation(review,product,facts,body):
+            return True
     body=anonymous_opening(body)
     parts=[norm(sentence) for sentence in re.split(r'(?<=[.!?])\s+|\n+',body) if sentence.strip()]
     if not parts:return False

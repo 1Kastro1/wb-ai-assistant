@@ -181,7 +181,7 @@ def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
             from .scoped_review_templates import allowed,scoped_body
             scope=item.get('product_scope')
             if scope and not allowed(db,scope,review,product,reply,rules) or not scope and scoped_body(db,reply,rules=rules):continue
-            if not grounded_candidate(reply,product,facts,review=review,rules=rules):
+            if not grounded_candidate(reply,product,facts,review=review,rules=rules,exact_scope=bool(scope)):
                 continue
             if not text_issues(reply) and not reusable_context_issues(review, reply) and not fact_issues(reply, facts, product) and matches_review_tone(review, reply) and not same_answer(reply, previous) and not local_issues(reply, rules, review) and assess(reply)['passed']:
                 return reply
