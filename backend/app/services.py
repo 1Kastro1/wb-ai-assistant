@@ -535,7 +535,8 @@ def assess_reply(review, product, reply, verified_facts=None):
         breakdown['substance']['score'] = 15
     else:
         issues.append('ответ должен быть содержательным, без лишней длины')
-    if any(x in lowered for x in ('спасибо', 'благодар')):
+    from .owner_observed_cases import shortage_approved_answer
+    if any(x in lowered for x in ('спасибо', 'благодар')) or shortage_approved_answer(review,product,reply):
         score += 10
         breakdown['courtesy']['score'] = 10
     else:

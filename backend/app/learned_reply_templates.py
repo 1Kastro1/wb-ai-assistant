@@ -157,7 +157,11 @@ def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
         categories = _review_categories(review)
         message = buyer_message(review)
         for item in sorted((item for item in edits.values() if item.get('manual')),
+                           # An explicit scenario still wins. Within ordinary complaints,
+                           # try the exact product scope before newer generic alternatives.
+                           # Its scope and every content gate are still checked below.
                            key=lambda item: (not bool(item.get('scenario')),
+                                             not bool(item.get('product_scope')),
                                              not bool(item.get('complaint')), not bool(item['brand']),
                                              -item['created_at'])):
             if item['brand'] and item['brand'].casefold() != brand:
@@ -167,9 +171,11 @@ def edited_candidate(db, review, product, rules, facts, assess, *, previous=''):
             if scenario := item.get('scenario'):
                 if warranty_cases(message, product) != {scenario}:
                     continue
-            elif item.get('complaint') and not complete_trigger_matches(review,item['complaint'],positive=item['category']=='Положительный отзыв'):
+            elif item.get('complaint') and not complete_trigger_matches(review,item['complaint'],positive=item['category']=='Положительный отзыв', product=product):
                 continue
-            if (item.get('complaint') or item.get('scenario') or item.get('category') not in ('Оценка без текста','Вопрос в отзыве','Первые впечатления','Положительный отзыв')) and uncertain_complaint(review):
+            from .template_candidate_safety import owner_observed_trigger
+            reviewed = bool(item['category'] in (COMPLAINT_CATEGORY,'Недостача или комплектация') and owner_observed_trigger(review,item.get('complaint',''),product))
+            if (item.get('complaint') or item.get('scenario') or item.get('category') not in ('Оценка без текста','Вопрос в отзыве','Первые впечатления','Положительный отзыв')) and uncertain_complaint(review) and not reviewed:
                 continue
             reply = item['text']
             from .scoped_review_templates import allowed,scoped_body

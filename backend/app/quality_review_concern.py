@@ -117,7 +117,9 @@ def trusted_guidance_context(db,review,product,rules):
     # Avoid acquiring extra product evidence for unrelated review types.
     from .partial_cleaning import observed
     from .review_context import buyer_message
-    if product is None or not (legacy_cleaner_observation(review) or observed(buyer_message(review))):return None
+    from .owner_observed_cases import classify
+    if product is None or not (legacy_cleaner_observation(review) or observed(buyer_message(review))
+            or classify(review,product) in ("clean","grease","faded")):return None
     from .services import review_verified_facts
     return review_verified_facts(db,review,product,rules)
 
