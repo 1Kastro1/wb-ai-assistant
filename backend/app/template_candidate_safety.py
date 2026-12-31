@@ -28,13 +28,34 @@ def _resolved_or_uncertain(value):
     return any(not re.search(r'\bне\s*$',value[:match.start()]) for match in _FOUND_OR_CHANGED.finditer(value))
 
 
-def complete_trigger_matches(review,complaint,*,positive=False):
+def owner_observed_trigger(review, complaint, product):
+    """Reviewed whole-message equivalence only; never substring/reordered tokens."""
+    if product is None or getattr(review,'manual',False) or getattr(review,'safety_critical',False):
+        return False
+    if not complaint or getattr(review,'product_id',None)!=getattr(product,'id',None):
+        return False
+    from types import SimpleNamespace
+    from .owner_observed_cases import classify,shortage_observation,SHORTAGE_TRIGGERS
+    if shortage_observation(review,product) and any(norm(line) in SHORTAGE_TRIGGERS for line in complaint.splitlines()):return True
+    current=classify(review,product)
+    if not current:return False
+    for line in complaint.splitlines():
+        # Use the same context and classification on each complete alternative.
+        configured=SimpleNamespace(text=line,sections={},marketplace=review.marketplace,
+            product_id=review.product_id,rating=review.rating,risk=review.risk,
+            safety_critical=False,manual=False)
+        if classify(configured,product)==current:return True
+    return False
+
+
+def complete_trigger_matches(review,complaint,*,positive=False,product=None):
     """Complete configured assertion, not a phrase hidden in negation/history.
 
     Permit only explicit whole alternatives, the existing last-word rotation,
     and reviewed neutral receipt prefixes or short positive praise tails.
     Unknown additional text goes to fresh generation.
     """
+    if not positive and owner_observed_trigger(review,complaint,product):return True
     value=norm(buyer_message(review))
     if uncertain_complaint(review):return False
     if positive:
@@ -172,12 +193,18 @@ def _fact_label(value):
     return None
 
 
-def grounded_candidate(answer, product, facts, *, shared=False, review=None, rules=()):
+def grounded_candidate(answer, product, facts, *, shared=False, review=None, rules=(), exact_scope=False):
     from .owner_reply_policy import anonymous_opening,constraints
     if same_name_generic(answer,rules,review):return True
     if shared and not exact_product_identity(product):return False
+    from .owner_observed_cases import shortage_approved_answer
+    if not shared and review is not None and shortage_approved_answer(review,product,answer):return True
     signature=constraints(rules)['signature']
     body=answer.removesuffix('\n'+signature) if signature else answer
+    if exact_scope and not shared and review is not None:
+        from .owner_observed_cases import approved_observation
+        if approved_observation(review,product,facts,body):
+            return True
     body=anonymous_opening(body)
     parts=[norm(sentence) for sentence in re.split(r'(?<=[.!?])\s+|\n+',body) if sentence.strip()]
     if not parts:return False

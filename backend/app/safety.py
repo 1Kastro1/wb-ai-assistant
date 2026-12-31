@@ -170,6 +170,9 @@ def rule_reply(review, product, revision=0, facts=None):
     if not message.strip():
         from .rule_execution import low_rating_body, positive_body
         return 'Добрый день! ' + (positive_body(review, revision) if review.rating >= 4 else low_rating_body(review, revision))
+    from .owner_observed_cases import reply as owner_observed_reply
+    if observed := owner_observed_reply(review, product, facts):
+        return observed
     specific = specific_review_case(review, product)
     if specific:
         return specific['answer']
@@ -234,6 +237,9 @@ def rule_reply(review, product, revision=0, facts=None):
 
 
 def safe_fallback_reply(review, product, revision=0, facts=None):
+    from .owner_observed_cases import reply as owner_observed_reply
+    if observed := owner_observed_reply(review, product, facts):
+        return observed
     specific = specific_review_case(review, product)
     if specific:
         return specific['answer']

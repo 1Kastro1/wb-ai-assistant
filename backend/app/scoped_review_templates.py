@@ -9,8 +9,9 @@ def current_scope(db, product, marketplace):
     if not product or marketplace not in ('wb','ozon','yandex') or product.marketplace!=marketplace:
         raise ValueError('Выберите точный товар на указанной площадке.')
     article_set={normalized_article(product,a) for a in manufacturer_articles(product)}
-    if len(article_set)!=1 or not all(str(value or '').strip() for value in (product.brand,product.category,product.name)):
-        raise ValueError('Нужны однозначные бренд, категория и артикул производителя.')
+    missing=[field for field,value in (('бренд',product.brand),('категория',product.category),('название',product.name)) if not str(value or '').strip()]
+    if len(article_set)!=1:missing.append('артикул производителя отсутствует' if not article_set else 'противоречивые артикулы производителя')
+    if missing:raise ValueError('Не удалось однозначно определить товар: '+', '.join(missing)+'.')
     article=next(iter(article_set));facts=local_product_facts(db,product)
     instruction=any(f.get('kind')=='instruction' and f.get('verification_status')=='VERIFIED' and f.get('source_type') in ('manufacturer','supplier') and f.get('applicability_scope')!='brand_category' and normalized_article(product,f.get('manufacturer_article'))==article and str(f.get('source','')).startswith('https://') for f in facts)
     identity=any(f.get('verification_status')=='VERIFIED' and (str(f.get('source','')).startswith('Карточка WB:') or f.get('source')=='Карточка товара' and f.get('source_type')=='marketplace') and article in {normalized_article(product,m) for m in re.findall(r'(?:^|\n)Артикул производителя\s*:\s*([^\n]+)',str(f.get('text','')),re.I)} for f in product.facts or [])
@@ -33,7 +34,7 @@ def allowed(db, scope, review, product, answer, rules):
     if not isinstance(scope,dict) or not product or review.product_id!=product.id or not 1<=review.rating<=3:return False
     try:actual,facts=current_scope(db,product,review.marketplace)
     except ValueError:return False
-    return actual==scope and grounded_candidate(answer,product,facts,review=review,rules=rules)
+    return actual==scope and grounded_candidate(answer,product,facts,review=review,rules=rules,exact_scope=True)
 
 
 def validate_creation(db, scope, answer, brand, category, complaint):
@@ -47,7 +48,8 @@ def validate_creation(db, scope, answer, brand, category, complaint):
     rules=matching_owner_rules(db,p)
     for phrase in complaint.splitlines():
         r=SimpleNamespace(product_id=p.id,marketplace=scope['marketplace'],rating=1,text=phrase,sections={},risk='NORMAL',manual=False,safety_critical=False)
-        if not complete_trigger_matches(r,phrase) or not grounded_candidate(answer,p,facts,review=r,rules=rules):raise ValueError('Ответ должен соответствовать жалобе и подтверждённой инструкции товара.')
+        if not complete_trigger_matches(r,phrase,product=p):raise ValueError('Описание жалобы неоднозначно или не является полной подтверждённой фразой.')
+        if not grounded_candidate(answer,p,facts,review=r,rules=rules,exact_scope=True):raise ValueError('Ответ содержит формулировку или действие без подтверждения текущей жалобой либо сведениями именно этого товара.')
 
 
 def requires_scope(answer):

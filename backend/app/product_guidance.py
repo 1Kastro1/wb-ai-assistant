@@ -189,6 +189,9 @@ def product_usage_reply(review, product, facts, revision=0):
         return None
     complaints = set(analysis['complaints'])
     name = (getattr(product, 'name', '') + ' ' + getattr(product, 'category', '')).lower()
+    from .owner_observed_cases import reply as owner_observed_reply
+    if observed := owner_observed_reply(review, product, facts):
+        return observed
     if is_cleaner(product) and partial_cleaning.observed(buyer_message(review)):
         return partial_cleaning.reply(product, facts)
     if (fusso_instruction(product) and 'SURFACE_MARKS' in complaints

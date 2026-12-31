@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 import zipfile
@@ -1898,26 +1899,27 @@ async def scheduler_maintenance():
 
 
 async def scheduler_loop():
+    logger = logging.getLogger(__name__)
     maintenance_task = None
     try:
         while True:
             await asyncio.sleep(30)
-            scheduler_state = 'ok'
+            scheduler_error = None
             try:
                 queue_scheduled_jobs()
                 # Backups may wait for the batch lock for a long time. Their
                 # separate task must not prevent the next scheduled sync tick.
-                if maintenance_task is None or maintenance_task.done():
-                    if maintenance_task:
-                        maintenance_task.result()
+                if maintenance_task is not None and maintenance_task.done():
+                    # A failed task must not raise again on every later tick.
+                    finished, maintenance_task = maintenance_task, None
+                    finished.result()
+                if maintenance_task is None:
                     maintenance_task = asyncio.create_task(scheduler_maintenance())
                 if not job_dispatch_lock.locked():
                     asyncio.create_task(run_job_queue())
             except Exception as error:
-                scheduler_state = 'error'
-                with Session() as db:
-                    set_setting(db, 'scheduler_status', {'state': 'error', 'checked_at': now(), 'last_error': type(error).__name__})
-                    db.commit()
+                scheduler_error = type(error).__name__
+                logger.warning('Scheduler tick failed: %s', scheduler_error)
             model_state = 'ok'
             try:
                 result = await asyncio.wait_for(ollama.health_check(), timeout=5)
@@ -1925,15 +1927,21 @@ async def scheduler_loop():
                     model_state = 'unavailable'
             except Exception:
                 model_state = 'unavailable'
-            with Session() as db:
-                previous = setting(db, 'worker_heartbeat', {}) or {}
-                heartbeat = {'at': now(), 'scheduler': scheduler_state, 'model': model_state}
-                release = os.environ.get('WB_RELEASE_SHA', '')
-                if re.fullmatch(r'[0-9a-f]{40}', release):
-                    heartbeat['revision'] = release
-                notification_center.safely(db, notification_center.observe_runtime, heartbeat, previous)
-                set_setting(db, 'worker_heartbeat', heartbeat)
-                db.commit()
+            try:
+                # Roll back the entire observation on failure. Only the next
+                # regular tick may advance the heartbeat or schedule more work.
+                with Session.begin() as db:
+                    if scheduler_error:
+                        set_setting(db, 'scheduler_status', {'state': 'error', 'checked_at': now(), 'last_error': scheduler_error})
+                    previous = setting(db, 'worker_heartbeat', {}) or {}
+                    heartbeat = {'at': now(), 'scheduler': 'error' if scheduler_error else 'ok', 'model': model_state}
+                    release = os.environ.get('WB_RELEASE_SHA', '')
+                    if re.fullmatch(r'[0-9a-f]{40}', release):
+                        heartbeat['revision'] = release
+                    notification_center.safely(db, notification_center.observe_runtime, heartbeat, previous)
+                    set_setting(db, 'worker_heartbeat', heartbeat)
+            except Exception as error:
+                logger.warning('Scheduler heartbeat failed: %s', type(error).__name__)
     finally:
         if maintenance_task:
             maintenance_task.cancel()
